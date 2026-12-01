@@ -1,0 +1,138 @@
+"""Brouillon de CV et de lettre (section 6 de la spec ``cv``) : schéma pydantic et export JSON.
+
+Le brouillon est ce que rédige le LLM (ou Claude, avec la Skill). Il ne contient ni identité, ni
+parcours, ni titres, dates ou clients d'accomplissements : le rendu les recopie depuis ``cv.yaml``
+à partir des ``id``. Ce module ne fait que valider la **structure** ; les contrôles de contenu
+(sources, chiffres, compétences, présentation, longueur…) appartiennent au vérificateur (étape 3).
+
+Tous les champs sont obligatoires (aucune valeur par défaut) : le schéma reste ainsi utilisable
+comme ``response_format`` strict d'OpenRouter pour la rédaction par LLM. Les messages d'erreur ne
+reprennent jamais une valeur saisie.
+"""
+
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from vigie.cv.source import Id
+
+# Une source citée par une phrase : un `id` du CV de référence, ou « offer » (lettre seulement ;
+# cette restriction est un contrôle du vérificateur).
+Source = Id
+Sources = Annotated[
+    list[Source], Field(min_length=1, description="`id` des sources citées (au moins une).")
+]
+Reformulation = Annotated[
+    str | None,
+    Field(
+        min_length=1,
+        description="Reformulation d'un seul accomplissement ; null : texte source recopié.",
+    ),
+]
+
+
+class DraftError(Exception):
+    """Brouillon illisible ou invalide. Le message ne contient jamais de valeur saisie."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SummaryLine(_Strict):
+    text: str = Field(min_length=1)
+    sources: Sources
+
+
+class Highlights(_Strict):
+    """Mises en gras de la page 1 : appliquées par le gabarit, jamais par du balisage."""
+
+    jobs: list[Source] = Field(description="`id` d'emplois de `career` à mettre en gras.")
+    terms: list[str] = Field(
+        description="Termes pris dans `sectors`, une description de `career` ou un `client`."
+    )
+
+
+class SkillsLine(_Strict):
+    group: str = Field(min_length=1, description="Nom d'un groupe de `skills_groups`.")
+    items: list[str] = Field(description="Compétences de ce groupe, dans l'ordre souhaité.")
+
+
+class AchievementChoice(_Strict):
+    source: Source = Field(description="`id` de l'accomplissement choisi.")
+    text: Reformulation
+
+
+class LetterParagraph(_Strict):
+    text: str = Field(min_length=1)
+    sources: Sources
+
+
+class Draft(_Strict):
+    offer_uid: str = Field(min_length=1)
+    cv_hash: str = Field(pattern=r"^[0-9a-f]{64}$", description="`cv_hash` du CV de référence.")
+    language: Literal["fr", "en"]
+    headline: str = Field(min_length=1, description="Titre de la page 1.")
+    summary: list[SummaryLine]
+    highlights: Highlights
+    skills: list[SkillsLine]
+    layout: Literal["chronological", "key_first"]
+    key_achievements: list[AchievementChoice] = Field(
+        description="Section « Expériences clés » ; vide si `layout` vaut `chronological`."
+    )
+    achievements: list[AchievementChoice]
+    letter: list[LetterParagraph] = Field(description="Vide si aucune lettre n'est demandée.")
+    gaps: list[str] = Field(description="Compétences manquantes signalées par `match`.")
+    rationale: str = Field(
+        description="Pourquoi cette présentation et ce choix ; affiché dans le rapport seulement."
+    )
+
+
+def draft_json_schema() -> dict[str, Any]:
+    """Schéma JSON du brouillon (utile à la Skill et au ``response_format`` du LLM)."""
+    return Draft.model_json_schema()
+
+
+def draft_json_schema_text() -> str:
+    """Schéma sérialisé de façon stable (clés dans l'ordre de définition, fin de ligne finale)."""
+    return json.dumps(draft_json_schema(), indent=2, ensure_ascii=False) + "\n"
+
+
+def _format_errors(exc: ValidationError) -> str:
+    lines = [
+        f"  - {'.'.join(str(part) for part in err['loc']) or '(racine)'} : {err['msg']}"
+        for err in exc.errors(include_input=False, include_url=False)
+    ]
+    return "Brouillon invalide :\n" + "\n".join(lines)
+
+
+def load_draft_text(text: str) -> Draft:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise DraftError(f"JSON invalide (ligne {exc.lineno}, colonne {exc.colno})") from None
+    if not isinstance(data, dict):
+        raise DraftError("Brouillon invalide : le document doit être un objet JSON")
+    try:
+        return Draft.model_validate(data)
+    except ValidationError as exc:
+        raise DraftError(_format_errors(exc)) from None
+
+
+def load_draft_file(path: Path) -> Draft:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise DraftError(f"Brouillon illisible : {exc.strerror}") from None
+    return load_draft_text(text)
+
+
+def ensure_matches_cv(draft: Draft, cv_hash: str) -> None:
+    """Refuse un brouillon écrit pour une autre version du CV de référence (section 6)."""
+    if draft.cv_hash != cv_hash:
+        raise DraftError(
+            "Brouillon refusé : cv_hash différent de celui du CV de référence courant "
+            "(régénérer le contexte et le brouillon)"
+        )
