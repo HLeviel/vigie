@@ -24,7 +24,7 @@ concurrency:
 
 env:
   # Version de Vigie : un tag du dépôt public, jamais `main` (la même que dans radar.yml).
-  VIGIE_REF: v0.3.0
+  VIGIE_REF: v0.4.0
 
 jobs:
   import:
