@@ -64,3 +64,21 @@ digest:
 #     candidates:
 #       - { provider: openrouter, model: "cohere/embed-5-pro", dimensions: 1536 }
 #     llm_models: []             # modèles OpenRouter comparés en plus de `llm.model`
+
+# CV adapté et lettre de motivation (module cv).
+# Décommenter après avoir créé profile/cv.yaml (modèle : config/cv.example.yaml).
+# cv:
+#   enabled: true
+#   source: profile/cv.yaml
+#   language: auto               # auto, fr ou en
+#   order: recent_first          # ordre chronologique de la page 2 : recent_first ou oldest_first
+#   key_max: 3                   # accomplissements au plus dans « Expériences clés pour ce poste »
+#   weights: { semantic: 0.7, lexical: 0.3 }
+#   letter: { enabled: true, max_words: 250 }
+#   llm:                         # rédaction par LLM (OpenRouter), désactivée par défaut ; modèle libre
+#     enabled: false
+#     model: "<fournisseur>/<modèle>"   # identifiant OpenRouter, obligatoire si enabled
+#     temperature: 0.2
+#     max_tokens: 3000
+#     max_repairs: 2
+#   verify: { llm_check: false }

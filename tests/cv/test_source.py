@@ -1,0 +1,193 @@
+from pathlib import Path
+
+import pytest
+
+from vigie.cv.source import CvSourceError, compare_with_profile, load_cv_file, load_cv_text
+from vigie.match.profile import load_profile_file
+
+ROOT = Path(__file__).parents[2]
+EXAMPLE_CV = ROOT / "config" / "cv.example.yaml"
+EXAMPLE_PROFILE = ROOT / "config" / "profile.example.yaml"
+
+MINIMAL = """
+identity: {name: "A B", headline: "Dév"}
+career:
+  - id: job.a
+    title: "Dév"
+    employer: "Acme"
+    start: 2020-01
+    end: 2022-12
+    description: "Éditeur (clients : Zeta Corp, Omega)."
+    sectors: [logiciel]
+achievements:
+  - id: ach.a
+    job: job.a
+    client: "Zeta Corp"
+    start: 2021-01
+    end: 2021-06
+    title: "Un titre"
+    text: "Fait une chose."
+    skills: [Python, RAG]
+skills_groups:
+  - {name: "IA", items: [Python, RAG]}
+"""
+
+
+def test_example_is_valid_and_rich_enough_for_later_steps() -> None:
+    cv = load_cv_file(EXAMPLE_CV)
+    assert len(cv.achievements) >= 15
+    assert len(cv.career) == 3 and cv.career[0].end is None
+    lengths = sorted(len(a.text) for a in cv.achievements)
+    assert lengths[0] < 90 and lengths[-1] > 280  # de une à quatre lignes environ
+    freelance_clients = {a.client for a in cv.achievements if a.job == "job.freelance"}
+    assert len(freelance_clients - {None}) >= 3
+    # des accomplissements anciens (avant 2016) liés à l'IA, pour tester la section clé plus tard
+    old_ai = [
+        a
+        for a in cv.achievements
+        if a.end is not None and a.end < "2016-01" and {"machine learning", "nlp"} & set(a.skills)
+    ]
+    assert len(old_ai) >= 2
+    assert len(cv.cv_hash) == 64
+
+
+def test_example_is_fictive() -> None:
+    text = EXAMPLE_CV.read_text()
+    assert "example.com" in text and "Exemple" in text
+
+
+def test_skills_use_the_match_synonym_table() -> None:
+    cv = load_cv_text(MINIMAL)
+    assert cv.achievements[0].skills == ["python", "retrieval augmented generation"]
+    assert cv.skills_groups[0].items == ["python", "retrieval augmented generation"]
+
+
+def test_description_is_normalized_and_optional() -> None:
+    cv = load_cv_text(MINIMAL.replace('"Éditeur (clients', '"  Éditeur   (clients'))
+    assert cv.career[0].description == "Éditeur (clients : Zeta Corp, Omega)."
+    without = MINIMAL.replace('    description: "Éditeur (clients : Zeta Corp, Omega)."\n', "")
+    without = without.replace('    client: "Zeta Corp"\n', "")
+    assert load_cv_text(without).career[0].description == ""
+
+
+def test_hash_ignores_identity_formatting_and_skill_order() -> None:
+    base = load_cv_text(MINIMAL)
+    other = MINIMAL.replace('{name: "A B", headline: "Dév"}', '{name: "Z", headline: "Autre"}')
+    other = other.replace("skills: [Python, RAG]", "skills: [rag, python]")
+    other = other.replace("items: [Python, RAG]", "items: [rag, python]")
+    assert load_cv_text(other).cv_hash == base.cv_hash
+    assert load_cv_text(MINIMAL).cv_hash == base.cv_hash  # stable d'un chargement à l'autre
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("Fait une chose.", "Fait autre chose."),
+        ('title: "Un titre"', 'title: "Autre titre"'),
+        ("start: 2021-01", "start: 2021-02"),
+        ("sectors: [logiciel]", "sectors: [santé]"),
+        ('employer: "Acme"', 'employer: "Autre"'),
+        ("items: [Python, RAG]", "items: [Python]"),
+    ],
+)
+def test_hash_changes_with_content(old: str, new: str) -> None:
+    assert load_cv_text(MINIMAL.replace(old, new)).cv_hash != load_cv_text(MINIMAL).cv_hash
+
+
+def test_hash_depends_on_the_order_of_jobs_and_achievements() -> None:
+    cv = load_cv_file(EXAMPLE_CV)
+    shuffled = cv.model_copy(update={"achievements": list(reversed(cv.achievements))})
+    assert shuffled.cv_hash != cv.cv_hash
+
+
+@pytest.mark.parametrize(
+    "old, new, message",
+    [
+        ("id: ach.a", "id: job.a", "identifiants non uniques"),
+        ("id: job.a", "id: Job A", "identifiant attendu"),
+        ("start: 2020-01", "start: 2020-13", "mois attendu"),
+        ("end: 2022-12", "end: 2019-12", "postérieur"),
+        ("end: 2021-06", "end: 2020-12", "postérieur"),
+        ("job: job.a", "job: job.zz", "emploi de rattachement inconnu"),
+        ("start: 2021-01", "start: 2019-12", "début antérieur"),
+        ("end: 2021-06", "end: 2023-01", "fin postérieure"),
+        ("end: 2021-06", "end: null", "fin postérieure"),
+        ('client: "Zeta Corp"', 'client: "zeta corp"', "client absent"),
+        ('client: "Zeta Corp"', 'client: "Autre SA"', "client absent"),
+        ('    title: "Un titre"\n', "", "title"),
+        ("    skills: [Python, RAG]\n", "    skills: [Python, RAG]\n    extra: 1\n", "extra"),
+        ('text: "Fait une chose."', 'text: "   "', "vide"),
+        ('employer: "Acme"', 'company: "Acme"', "employer"),
+    ],
+)
+def test_invalid_documents_are_refused_without_echoing_values(
+    old: str, new: str, message: str
+) -> None:
+    assert old in MINIMAL
+    with pytest.raises(CvSourceError, match=message) as err:
+        load_cv_text(MINIMAL.replace(old, new))
+    text = str(err.value)
+    for value in ("Acme", "Zeta Corp", "Fait une chose", "Un titre", "zeta corp", "Autre SA"):
+        assert value not in text
+
+
+def test_open_ended_job_accepts_open_ended_achievement() -> None:
+    text = MINIMAL.replace("end: 2022-12", "end: null").replace("end: 2021-06", "end: null")
+    cv = load_cv_text(text)
+    assert cv.career[0].end is None and cv.achievements[0].end is None
+
+
+def test_old_sections_are_gone() -> None:
+    for key in ("experiences", "projects"):
+        with pytest.raises(CvSourceError, match=key):
+            load_cv_text(MINIMAL + f"\n{key}: []\n")
+
+
+def test_missing_identity_and_bad_yaml() -> None:
+    with pytest.raises(CvSourceError, match="identity"):
+        load_cv_text("summary: []")
+    with pytest.raises(CvSourceError, match="YAML invalide"):
+        load_cv_text("a: [")
+    with pytest.raises(CvSourceError, match="dictionnaire"):
+        load_cv_text("- 1")
+
+
+def test_unreadable_file_message_has_no_path(tmp_path: Path) -> None:
+    with pytest.raises(CvSourceError) as err:
+        load_cv_file(tmp_path / "secret-name.yaml")
+    assert "secret-name" not in str(err.value)
+
+
+def test_compare_with_profile_reports_each_divergence() -> None:
+    cv = load_cv_text(MINIMAL)
+    profile = load_profile_file(EXAMPLE_PROFILE)
+    first = profile.experiences[0]
+    same = profile.model_copy(
+        update={
+            "experiences": [
+                first.model_copy(
+                    update={"title": "Dév", "company": "ACME", "start": "2020-01", "end": "2022-12"}
+                )
+            ]
+        }
+    )
+    assert compare_with_profile(cv, same) == []
+    shifted = same.model_copy(
+        update={
+            "experiences": [
+                same.experiences[0].model_copy(
+                    update={"title": "Autre", "start": "2019-01", "end": "2021-01"}
+                ),
+                first.model_copy(update={"company": "Ailleurs"}),
+            ]
+        }
+    )
+    assert compare_with_profile(cv, shifted) == [
+        "emploi 1 du CV (profil : 1) : intitulé différent",
+        "emploi 1 du CV (profil : 1) : début différent",
+        "emploi 1 du CV (profil : 1) : fin différente",
+        "expérience 2 du profil : absente du parcours du CV",
+    ]
+    assert compare_with_profile(cv, profile.model_copy(update={"experiences": []})) == [
+        "emploi 1 du CV : employeur absent du profil"
+    ]

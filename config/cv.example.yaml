@@ -1,0 +1,211 @@
+# CV de référence (module cv). Entièrement fictif : personne, entreprises, clients et chiffres
+# inventés. Le vrai fichier vit dans le dépôt privé d'exécution (profile/cv.yaml), jamais ici.
+# Un `id` ne change jamais quand le texte change : les brouillons de CV le citent.
+identity:                         # jamais envoyé au LLM
+  name: "Camille Exemple"
+  headline: "Ingénieur IA"        # titre par défaut, adaptable
+  email: "camille@example.com"
+  phone: "+33 6 00 00 00 00"
+  location: "Lyon"
+  links: ["https://github.com/exemple"]
+
+summary:                          # phrases sources de l'accroche
+  - id: sum.1
+    text: "Ingénieur data et IA, 15 ans d'expérience en production."
+  - id: sum.2
+    text: "Spécialisé en RAG et en déploiement sur AWS."
+
+career:                           # parcours professionnel (page 1), du plus récent au plus ancien
+  - id: job.freelance
+    title: "Consultant data et IA indépendant"
+    employer: "Indépendant"
+    location: "Lyon"
+    start: 2019-01
+    end: null                     # null = en cours
+    description: >
+      Missions pour des PME de l'industrie, de la santé, de la logistique et de l'énergie
+      (clients : Alpha Industrie, Beta Santé, Gamma Logistique, Delta Énergie).
+    sectors: [industrie, santé, logistique, énergie]
+  - id: job.exemple
+    title: "Co-fondateur, CTO"
+    employer: "Exemple SAS"
+    location: "Lyon"
+    start: 2015-03
+    end: 2018-12
+    description: "Éditeur de logiciels de mise en relation par vidéo."
+    sectors: [logiciel]
+  - id: job.modele
+    title: "Data scientist"
+    employer: "Modèle SA"
+    location: "Paris"
+    start: 2010-09
+    end: 2015-02
+    description: "Groupe d'assurance, équipe de modélisation."
+    sectors: [assurance]
+
+achievements:                     # accomplissements (page 2), de une à quatre lignes environ
+  # --- Indépendant ---
+  - id: ach.alpha-rag
+    job: job.freelance
+    client: "Alpha Industrie"
+    start: 2024-02
+    end: 2024-09
+    title: "Moteur de recherche documentaire RAG"
+    text: "Conception d'un moteur RAG sur 40 000 documents, temps de réponse divisé par 3."
+    skills: [rag, python, aws]
+    text_en: "Built a RAG engine over 40,000 documents, cutting response time by 3x."
+  - id: ach.alpha-agent
+    job: job.freelance
+    client: "Alpha Industrie"
+    start: 2025-01
+    end: 2025-06
+    title: "Assistant de maintenance à base d'agents"
+    text: >
+      Conception d'un assistant à base d'agents LLM pour les techniciens de maintenance :
+      recherche dans les manuels, aide au diagnostic et rédaction des comptes rendus
+      d'intervention. Déploiement sur AWS auprès de 25 techniciens, avec évaluation continue
+      des réponses sur un jeu de 200 questions annotées.
+    skills: [llm, rag, aws, python]
+  - id: ach.alpha-eval
+    job: job.freelance
+    client: "Alpha Industrie"
+    start: 2024-10
+    end: 2024-12
+    title: "Évaluation d'un assistant"
+    text: "Mise en place d'un jeu d'évaluation de 200 questions et d'un score de fidélité."
+    skills: [llm, python]
+  - id: ach.beta-nlp
+    job: job.freelance
+    client: "Beta Santé"
+    start: 2022-03
+    end: 2022-11
+    title: "Classification de comptes rendus"
+    text: >
+      Classification automatique de 120 000 comptes rendus médicaux par spécialité, avec un
+      modèle de traitement du langage naturel entraîné sur données anonymisées.
+    skills: [nlp, python, machine learning]
+  - id: ach.beta-anon
+    job: job.freelance
+    client: "Beta Santé"
+    start: 2023-02
+    end: 2023-04
+    title: "Anonymisation"
+    text: "Chaîne d'anonymisation des documents avant tout traitement."
+    skills: [nlp, python]
+  - id: ach.gamma-forecast
+    job: job.freelance
+    client: "Gamma Logistique"
+    start: 2021-01
+    end: 2021-12
+    title: "Prévision des volumes"
+    text: >
+      Modèle de prévision des volumes de colis par plateforme, erreur moyenne réduite de 18 %
+      par rapport à la méthode en place.
+    skills: [machine learning, python]
+  - id: ach.gamma-mlops
+    job: job.freelance
+    client: "Gamma Logistique"
+    start: 2021-06
+    end: 2021-12
+    title: "Mise en production"
+    text: >
+      Industrialisation du modèle de prévision : pipeline d'entraînement planifié,
+      suivi des dérives et reprise automatique en cas d'échec, sur AWS.
+    skills: [mlops, aws, ci/cd]
+  - id: ach.delta-anomaly
+    job: job.freelance
+    client: "Delta Énergie"
+    start: 2020-02
+    end: 2020-10
+    title: "Détection d'anomalies"
+    text: >
+      Détection d'anomalies sur les capteurs de 12 sites de production d'énergie, avec
+      alertes envoyées à l'équipe d'exploitation.
+    skills: [machine learning, python]
+  - id: ach.delta-dashboard
+    job: job.freelance
+    client: "Delta Énergie"
+    start: 2019-03
+    end: 2019-09
+    title: "Tableau de bord"
+    text: "Tableau de bord de suivi de la production."
+    skills: [sql]
+  - id: ach.training
+    job: job.freelance
+    start: 2022-01
+    end: 2022-06
+    title: "Formation à l'IA générative"
+    text: "Conception et animation d'une formation de 2 jours sur les LLM pour des ingénieurs."
+    skills: [llm, formation]
+  - id: ach.vigie
+    job: job.freelance
+    start: 2025-09
+    end: null
+    title: "Vigie, copilote de recherche d'emploi"
+    text: >
+      Copilote de recherche d'emploi : collecte quotidienne d'offres, scoring évalué sur un jeu
+      annoté, génération de CV vérifiée par le code.
+    skills: [python, github actions, embeddings, llm]
+  # --- Exemple SAS ---
+  - id: ach.exemple-team
+    job: job.exemple
+    start: 2015-03
+    end: 2018-12
+    title: "Direction technique"
+    text: "Encadrement d'une équipe de 4 développeurs, mise en place de l'intégration continue."
+    skills: [management, ci/cd]
+  - id: ach.exemple-search
+    job: job.exemple
+    start: 2016-02
+    end: 2017-03
+    title: "Recherche sémantique"
+    text: >
+      Moteur de recherche sémantique des profils par plongements de mots, premier usage de
+      l'apprentissage automatique dans le produit. Précision à 10 résultats passée de 31 % à
+      58 % sur un jeu de requêtes annotées.
+    skills: [embeddings, machine learning, python]
+  - id: ach.exemple-video
+    job: job.exemple
+    start: 2015-06
+    end: 2016-01
+    title: "Mise en relation par vidéo"
+    text: "Architecture de la plateforme de mise en relation par vidéo."
+    skills: [architecture]
+  # --- Modèle SA ---
+  - id: ach.modele-nn
+    job: job.modele
+    start: 2012-03
+    end: 2013-06
+    title: "Réseaux de neurones pour la fraude"
+    text: >
+      Détection de fraude à la déclaration de sinistre par réseaux de neurones, en avance sur
+      les pratiques du secteur : 22 % de cas suspects supplémentaires repérés sur un an,
+      validés par les gestionnaires, avec une revue humaine systématique avant tout refus.
+    skills: [machine learning, python]
+  - id: ach.modele-forecast
+    job: job.modele
+    start: 2013-09
+    end: 2014-12
+    title: "Modèles de prévision"
+    text: "Mise en production de 6 modèles de prévision de la demande."
+    skills: [machine learning, sql]
+  - id: ach.modele-nlp
+    job: job.modele
+    start: 2011-02
+    end: 2012-01
+    title: "Classification de courriers"
+    text: >
+      Classification automatique des courriers entrants par traitement du langage naturel,
+      pour un tri en moitié moins de temps.
+    skills: [nlp, python]
+
+skills_groups:                    # ligne de compétences de la page 1, par groupe
+  - { name: "IA", items: [rag, embeddings, llm, nlp, machine learning] }
+  - { name: "Cloud et production", items: [aws, ci/cd, mlops] }
+  - { name: "Langages", items: [python, sql] }
+education:                        # recopié tel quel, jamais généré
+  - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2010 }
+certifications:
+  - { id: cert.1, name: "AWS Certified Exemple", year: 2024 }
+languages:
+  - { name: "Anglais", level: "C1" }

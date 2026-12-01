@@ -44,13 +44,13 @@ La collecte, le dédoublonnage et les filtres appartiennent à `radar`. Les troi
 
 ## Modules
 
-Spécifications : module `radar` : [`docs/specs/radar.md`](docs/specs/radar.md) ; module `match` : [`docs/specs/match.md`](docs/specs/match.md).
+Spécifications : module `radar` : [`docs/specs/radar.md`](docs/specs/radar.md) ; module `match` : [`docs/specs/match.md`](docs/specs/match.md) ; module `cv` : [`docs/specs/cv.md`](docs/specs/cv.md).
 
 | Module | Rôle | Statut |
 |---|---|---|
 | `radar` | Veille quotidienne des offres, sans LLM | Lots M1 et M2 implémentés ; exécution réelle vérifiée le 24/11/2026 (dépôt privé `vigie-run`, digest reçu, état S3 relu à l'exécution suivante). Alertes email : France Travail vérifié, APEC, WTTJ et LinkedIn non (#16). API France Travail : en attente d'accès (#19) |
 | `match` | Score offre/profil en étages (règles, embeddings, LLM), évaluation precision@k | En cours : étapes 1 à 8 : profil, `vigie match check`, score hybride explicable, fournisseurs d'embeddings `local` et `bedrock`, intégré à `radar run` et au digest (tri par score, code de sortie 6), annotation (`vigie match label`, en interactif ou par fichier CSV dans un tableur, avec trois workflows pour `vigie-run`) et évaluation (`vigie match eval`, rapport Markdown + SVG). Jamais exécuté pour de vrai : aucune offre réelle n'est encore annotée, donc aucun rapport réel ; fournisseurs testés avec des doubles. L'étage LLM (réévaluation des meilleures offres via OpenRouter, modèle choisi par la configuration) est écrit et testé avec un faux serveur mais **n'a jamais été exécuté contre le vrai service** et n'est pas évalué : il reste désactivé tant que `hybrid+llm` n'a pas prouvé un gain |
-| `cv` | CV et lettre adaptés, packagés en Agent Skill | Prévu |
+| `cv` | CV de deux pages et lettre adaptés, packagés en Agent Skill | En cours : étape 1 sur 10 de la [spec](docs/specs/cv.md) 1.1 : CV de référence `cv.yaml` (parcours `career`, accomplissements rattachés à un emploi, groupes de compétences ; schéma strict, empreinte `cv_hash`, exemple fictif) et `vigie cv check` (cohérence du parcours avec `profile.yaml` signalée sans échec). Ni gabarit, ni mesure des lignes, ni vérificateur, ni rendu, ni rédaction par LLM pour l'instant |
 | `agent` | Agent LangChain, validation humaine avant action | Prévu |
 
 Seul `radar` est implémenté ; `match`, `cv` et `agent` sont prévus. Le détail de ce qui est vérifié ou non est dans la [spécification](docs/specs/radar.md) et dans les issues étiquetées `à-vérifier`.
