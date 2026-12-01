@@ -7,15 +7,10 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from vigie.match.embedders import base
 from vigie.match.embedders.base import EmbedderError, build_embedder
-from vigie.match.embedders.bedrock import (
-    COHERE_MAX_TEXTS,
-    DIMENSIONS,
-    BedrockEmbedder,
-)
+from vigie.match.embedders.bedrock import DIMENSIONS, MAX_TEXTS, BedrockEmbedder
 from vigie.match.embedders.local import LocalEmbedder, load_sentence_transformer
 
-TITAN = "amazon.titan-embed-text-v2:0"
-COHERE = "cohere.embed-multilingual-v3"
+MODEL = "cohere.embed-v4"
 
 
 # --- registre -------------------------------------------------------------------------------------
@@ -30,7 +25,7 @@ def test_both_providers_are_registered() -> None:
 def test_build_embedder_uses_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     client = FakeBedrock()
     monkeypatch.setitem(base.REGISTRY, "bedrock", lambda model: BedrockEmbedder(model, client))
-    assert build_embedder("bedrock", TITAN).name == f"bedrock:{TITAN}"
+    assert build_embedder("bedrock", MODEL).name == f"bedrock:{MODEL}"
 
 
 # --- local ----------------------------------------------------------------------------------------
@@ -126,47 +121,89 @@ def test_unreadable_model_is_a_safe_error(monkeypatch: pytest.MonkeyPatch) -> No
     assert "chemin-secret" not in str(exc.value)
 
 
-# --- bedrock --------------------------------------------------------------------------------------
+# --- bedrock : Cohere Embed v4 (seul modèle pris en charge) ------------------------------------
 
 
 class FakeBedrock:
-    """Répond au format de la famille demandée (Titan : ``embedding`` ; Cohere : ``embeddings``)."""
+    """Répond au format documenté ; ``by_type`` : forme « par type » (``embeddings.float``)."""
 
-    def __init__(self, vector: list[float] | None = None) -> None:
+    def __init__(self, vector: list[float] | None = None, by_type: bool = False) -> None:
         self.vector = vector if vector is not None else [0.5] * DIMENSIONS
+        self.by_type = by_type
         self.calls: list[dict[str, Any]] = []
 
     def invoke_model(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(kwargs)
-        request = json.loads(kwargs["body"])
-        if "texts" in request:
-            payload: dict[str, Any] = {"embeddings": [self.vector for _ in request["texts"]]}
-        else:
-            payload = {"embedding": self.vector}
+        texts = json.loads(kwargs["body"])["texts"]
+        vectors = [self.vector for _ in texts]
+        payload = (
+            {"response_type": "embeddings_by_type", "embeddings": {"float": vectors}}
+            if self.by_type
+            else {"response_type": "embeddings_floats", "embeddings": vectors}
+        )
         return {"body": io.BytesIO(json.dumps(payload).encode())}
 
 
-def test_bedrock_sends_the_documented_titan_v2_request() -> None:
+def test_request_follows_the_documented_cohere_v4_format() -> None:
     client = FakeBedrock()
-    embedder = BedrockEmbedder(TITAN, client)
-    vectors = embedder.embed(["texte a", "texte b"], "document")
-    assert len(vectors) == 2 and len(vectors[0]) == embedder.dim == DIMENSIONS
-    first = client.calls[0]
-    assert first["modelId"] == TITAN
-    assert first["contentType"] == first["accept"] == "application/json"
-    assert json.loads(first["body"]) == {
-        "inputText": "texte a",
-        "dimensions": DIMENSIONS,
-        "normalize": True,
+    embedder = BedrockEmbedder(MODEL, client)
+    assert embedder.name == f"bedrock:{MODEL}" and embedder.dim == DIMENSIONS == 1024
+    vectors = embedder.embed(["a", "b", "c"], "query")
+    assert len(vectors) == 3 and len(vectors[0]) == 1024
+    assert len(client.calls) == 1
+    call = client.calls[0]
+    assert call["modelId"] == MODEL
+    assert call["contentType"] == call["accept"] == "application/json"
+    assert json.loads(call["body"]) == {
+        "texts": ["a", "b", "c"],
+        "input_type": "search_query",
+        "embedding_types": ["float"],
+        "output_dimension": 1024,
     }
-    assert embedder.name == f"bedrock:{TITAN}"
 
 
-@pytest.mark.parametrize("model", ["cohere.embed-english-v3", "autre", ""])
-def test_other_model_families_are_refused_not_guessed(model: str) -> None:
+@pytest.mark.parametrize("model", ["cohere.embed-v4", "cohere.embed-v4:0"])
+def test_both_documented_identifiers_are_accepted_and_sent_as_given(model: str) -> None:
+    client = FakeBedrock()
+    BedrockEmbedder(model, client).embed(["a"], "document")
+    assert client.calls[0]["modelId"] == model
+
+
+def test_documents_use_search_document() -> None:
+    client = FakeBedrock()
+    BedrockEmbedder(MODEL, client).embed(["a"], "document")
+    assert json.loads(client.calls[0]["body"])["input_type"] == "search_document"
+
+
+def test_large_batches_are_split_at_the_documented_limit() -> None:
+    client = FakeBedrock()
+    texts = [f"t{n}" for n in range(MAX_TEXTS + 5)]
+    vectors = BedrockEmbedder(MODEL, client).embed(texts, "document")
+    assert len(vectors) == len(texts) and MAX_TEXTS == 96
+    assert [len(json.loads(c["body"])["texts"]) for c in client.calls] == [MAX_TEXTS, 5]
+
+
+def test_both_documented_response_shapes_are_read() -> None:
+    for by_type in (False, True):
+        vectors = BedrockEmbedder(MODEL, FakeBedrock(by_type=by_type)).embed(["a", "b"], "query")
+        assert len(vectors) == 2 and len(vectors[0]) == DIMENSIONS
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "amazon.titan-embed-text-v2:0",
+        "cohere.embed-multilingual-v3",
+        "cohere.embed-english-v3",
+        "cohere.embed-v3",
+        "autre",
+        "",
+    ],
+)
+def test_other_models_are_refused_not_guessed(model: str) -> None:
     with pytest.raises(EmbedderError) as exc:
         BedrockEmbedder(model, FakeBedrock())
-    assert "Titan" in str(exc.value) and "Cohere" in str(exc.value)
+    assert "Cohere Embed v4" in str(exc.value)
 
 
 def client_error(code: str, message: str = "texte-aws-confidentiel") -> ClientError:
@@ -181,32 +218,41 @@ class Failing:
         raise self.error
 
 
-def test_bedrock_errors_expose_only_the_aws_error_code() -> None:
-    embedder = BedrockEmbedder(TITAN, Failing(client_error("AccessDeniedException")))
+def test_errors_expose_only_the_aws_error_code() -> None:
+    embedder = BedrockEmbedder(MODEL, Failing(client_error("AccessDeniedException")))
     with pytest.raises(EmbedderError) as exc:
         embedder.embed(["texte-offre"], "document")
     assert "AccessDeniedException" in str(exc.value)
-    assert "texte-aws-confidentiel" not in str(exc.value)
-    assert "texte-offre" not in str(exc.value)
+    assert "texte-aws-confidentiel" not in str(exc.value) and "texte-offre" not in str(exc.value)
 
 
-def test_bedrock_transport_error_is_generic() -> None:
-    embedder = BedrockEmbedder(TITAN, Failing(BotoCoreError()))
+def test_transport_error_is_generic() -> None:
     with pytest.raises(EmbedderError):
-        embedder.embed(["x"], "document")
+        BedrockEmbedder(MODEL, Failing(BotoCoreError())).embed(["x"], "document")
 
 
-@pytest.mark.parametrize("payload", [b"pas du json", b"{}", b'{"embedding": "abc"}', b"[1]"])
-def test_bedrock_malformed_response_is_refused(payload: bytes) -> None:
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"pas du json",
+        b"[1]",
+        b"{}",
+        b'{"embeddings": [[1.0]]}',  # un vecteur pour deux textes
+        b'{"embeddings": "abc"}',
+        b'{"embeddings": [["x"], ["y"]]}',
+        b'{"embeddings": {"int8": [[1], [2]]}}',  # le type demandé (float) est absent
+    ],
+)
+def test_malformed_or_miscounted_response_is_refused(payload: bytes) -> None:
     class Bad:
         def invoke_model(self, **_kwargs: Any) -> Any:
             return {"body": io.BytesIO(payload)}
 
     with pytest.raises(EmbedderError):
-        BedrockEmbedder(TITAN, Bad()).embed(["x"], "document")
+        BedrockEmbedder(MODEL, Bad()).embed(["a", "b"], "document")
 
 
-def test_bedrock_client_is_created_lazily_and_region_errors_are_safe(
+def test_client_is_created_lazily_and_region_errors_are_safe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import boto3
@@ -218,7 +264,7 @@ def test_bedrock_client_is_created_lazily_and_region_errors_are_safe(
         return FakeBedrock()
 
     monkeypatch.setattr(boto3, "client", fake_client)
-    embedder = BedrockEmbedder(TITAN)
+    embedder = BedrockEmbedder(MODEL)
     assert created == []  # rien avant le premier appel
     embedder.embed(["x"], "document")
     embedder.embed(["y"], "document")
@@ -229,56 +275,4 @@ def test_bedrock_client_is_created_lazily_and_region_errors_are_safe(
 
     monkeypatch.setattr(boto3, "client", no_region)
     with pytest.raises(EmbedderError):
-        BedrockEmbedder(TITAN).embed(["x"], "document")
-
-
-# --- bedrock : Cohere Embed Multilingual v3 -----------------------------------------------
-
-
-def test_cohere_sends_one_batched_request_with_the_input_type() -> None:
-    client = FakeBedrock()
-    embedder = BedrockEmbedder(COHERE, client)
-    assert embedder.name == f"bedrock:{COHERE}"
-    vectors = embedder.embed(["a", "b", "c"], "query")
-    assert len(vectors) == 3 and len(vectors[0]) == DIMENSIONS
-    assert len(client.calls) == 1
-    request = json.loads(client.calls[0]["body"])
-    assert request["texts"] == ["a", "b", "c"]
-    assert request["input_type"] == "search_query"
-    assert request["truncate"] == "END"
-    assert client.calls[0]["modelId"] == COHERE
-
-
-def test_cohere_documents_use_search_document() -> None:
-    client = FakeBedrock()
-    BedrockEmbedder(COHERE, client).embed(["a"], "document")
-    assert json.loads(client.calls[0]["body"])["input_type"] == "search_document"
-
-
-def test_cohere_splits_large_batches() -> None:
-    client = FakeBedrock()
-    texts = [f"t{n}" for n in range(COHERE_MAX_TEXTS + 5)]
-    vectors = BedrockEmbedder(COHERE, client).embed(texts, "document")
-    assert len(vectors) == len(texts)
-    assert [len(json.loads(c["body"])["texts"]) for c in client.calls] == [COHERE_MAX_TEXTS, 5]
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [b'{"embeddings": [[1.0]]}', b'{"embeddings": "abc"}', b'{"embeddings": [["x"]]}', b"{}"],
-)
-def test_cohere_malformed_or_miscounted_response_is_refused(payload: bytes) -> None:
-    class Bad:
-        def invoke_model(self, **_kwargs: Any) -> Any:
-            return {"body": io.BytesIO(payload)}
-
-    with pytest.raises(EmbedderError):
-        BedrockEmbedder(COHERE, Bad()).embed(["a", "b"], "document")
-
-
-def test_cohere_errors_expose_only_the_aws_error_code() -> None:
-    embedder = BedrockEmbedder(COHERE, Failing(client_error("ThrottlingException")))
-    with pytest.raises(EmbedderError) as exc:
-        embedder.embed(["texte-offre"], "document")
-    assert "ThrottlingException" in str(exc.value)
-    assert "texte-offre" not in str(exc.value)
+        BedrockEmbedder(MODEL).embed(["x"], "document")

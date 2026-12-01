@@ -538,3 +538,9 @@ def test_model_readme_documents_the_llm_stage_and_its_privacy() -> None:
         assert needle in text, needle
     # aucun identifiant de modèle réel dans la documentation du modèle de dépôt
     assert "<fournisseur>/<modèle>" in text
+
+
+def test_model_readme_documents_only_cohere_embed_v4_for_bedrock() -> None:
+    text = (MODEL / "README.md").read_text()
+    assert "seul Cohere Embed v4" in text and "cohere.embed-v4" in text and "1024" in text
+    assert "titan" not in text.lower() and "embed-multilingual" not in text.lower()

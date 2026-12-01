@@ -159,11 +159,12 @@ doivent être activés dans Bedrock) :
 }
 ```
 
-Le modèle est celui de `match.embeddings.model` ; seuls Amazon Titan Text Embeddings V2
-(`amazon.titan-embed-text-v2…`) et Cohere Embed Multilingual v3 (`cohere.embed-multilingual-v3…`)
-sont pris en charge pour l'instant. Les modèles de fournisseurs tiers (Cohere) doivent en plus être
-activés dans la console Bedrock (non vérifié ici). Un profil d'inférence
-interrégional demanderait d'autres ARN : non couvert ici.
+Le modèle est celui de `match.embeddings.model` ; **seul Cohere Embed v4** est pris en charge
+(identifiant `cohere.embed-v4` ou `cohere.embed-v4:0`, tel que ta console Bedrock l'affiche : la
+documentation AWS écrit les deux), en 1024 dimensions. Remplace `<ID_DU_MODELE>` par cet identifiant.
+Comme c'est un modèle d'un fournisseur tiers, il doit en plus être activé dans la console Bedrock (non
+vérifié ici). Si Bedrock exige un profil d'inférence pour ce modèle dans ta région, il faudra autoriser
+l'ARN du profil et celui des modèles sous-jacents : la documentation AWS n'en parle pas, non couvert ici.
 
 ```bash
 aws iam put-role-policy --role-name vigie-radar --policy-name bedrock-access \
@@ -195,7 +196,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.4.0
+  VIGIE_REF: v0.5.0
 ```
 
 Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
