@@ -573,3 +573,32 @@ def test_bedrock_policy_in_the_readme_lists_the_profile_and_each_destination_reg
         for region in ("us-east-1", "us-east-2", "us-west-1", "us-west-2")
     ]
     assert "*" not in json.dumps(resources)  # jamais de joker
+
+
+def test_model_readme_documents_openrouter_embeddings_and_their_limits() -> None:
+    text = (MODEL / "README.md").read_text()
+    for needle in (
+        "embeddings OpenRouter",
+        "POST https://openrouter.ai/api/v1/embeddings",
+        "**dimension** viennent de la configuration",
+        "obligatoire",
+        'provider.data_collection: "deny"',
+        "`provider.require_parameters` n'est **pas** envoyé",
+        "openrouter:<modèle>@<dimension>",
+        "Jamais exécuté contre le vrai service",
+    ):
+        assert needle in text, needle
+
+
+def test_model_readme_states_the_embed_5_pro_caveats_and_the_billed_tokens() -> None:
+    text = (MODEL / "README.md").read_text()
+    for needle in (
+        "tous deux en 1536 dimensions",
+        "puis par\nCohere",
+        "pas disponible avec le routage européen d'OpenRouter",
+        "embedding_calls",
+        "embeddings facturés : appels=",
+        "match:embeddings",
+        "96 textes par requête par défaut",
+    ):
+        assert needle in text, needle

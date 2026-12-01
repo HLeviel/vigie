@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from vigie.match.config import MatchConfig, WeightsConfig
-from vigie.match.embedders.base import Embedder, Kind
+from vigie.match.embedders.base import Embedder, EmbedUsage, Kind
 from vigie.match.embedders.cache import embed_cached
 from vigie.match.evaluation import variants as v
 from vigie.match.evaluation.dataset import DatasetStats, EvalItem, split, stats
@@ -46,6 +46,10 @@ class TimedEmbedder:
         self.dim = inner.dim
         self.seconds = 0.0
         self.texts = 0
+        self.prompt_tokens = (
+            0  # jetons d'entrée renvoyés par l'API (fournisseurs facturés au jeton)
+        )
+        self.calls = 0
 
     def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
         start = time.perf_counter()
@@ -54,6 +58,10 @@ class TimedEmbedder:
         finally:
             self.seconds += time.perf_counter() - start
             self.texts += len(texts)
+            usage = getattr(self._inner, "last_usage", None)
+            if isinstance(usage, EmbedUsage):
+                self.prompt_tokens += usage.prompt_tokens
+                self.calls += usage.calls
 
 
 class TimedJudge:
@@ -266,7 +274,9 @@ def evaluate(
                 llm_candidates=llm.llm_candidates if llm else 0,
                 llm_assessed=llm.llm_assessed if llm else 0,
                 llm_calls=llm.llm_calls if llm else 0,
-                prompt_tokens=llm.prompt_tokens if llm else 0,
+                prompt_tokens=(
+                    llm.prompt_tokens if llm else embedder.prompt_tokens if embedder else 0
+                ),
                 completion_tokens=llm.completion_tokens if llm else 0,
                 seconds_per_call=llm.seconds_per_call if llm else None,
             )

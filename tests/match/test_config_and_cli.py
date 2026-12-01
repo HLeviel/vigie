@@ -26,9 +26,25 @@ def test_commented_example_block_is_valid_once_uncommented() -> None:
     lines = EXAMPLE_RADAR.read_text().splitlines()
     start = lines.index("# match:")
     block = "\n".join(line.removeprefix("# ") for line in lines[start:] if line.startswith("#"))
-    cfg = load_config_text(SEARCHES + block.replace("<id du modèle>", "modele-fictif"))
+    cfg = load_config_text(SEARCHES + block)
     assert cfg.match is not None
-    assert cfg.match.embeddings.model == "modele-fictif"
+    emb = cfg.match.embeddings
+    # Bedrock (Cohere Embed v4) contre OpenRouter (Cohere Embed 5 Pro), tous deux en 1536 (spec 1.4)
+    assert (emb.provider, emb.model, emb.region, emb.dimensions) == (
+        "bedrock",
+        "us.cohere.embed-v4:0",
+        "us-west-1",
+        1536,
+    )
+    [candidate] = cfg.match.evaluation.candidates
+    assert (candidate.provider, candidate.model, candidate.dimensions) == (
+        "openrouter",
+        "cohere/embed-5-pro",
+        1536,
+    )
+    assert emb.embedder_name == "bedrock:us.cohere.embed-v4:0@1536"
+    assert candidate.embedder_name == "openrouter:cohere/embed-5-pro@1536"
+    assert cfg.match.llm.model == "mistralai/mistral-large-4-0" and not cfg.match.llm.enabled
     assert cfg.match.weights.semantic == 0.7
 
 

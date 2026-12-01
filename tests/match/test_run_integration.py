@@ -446,3 +446,55 @@ def test_digest_command_shows_stored_llm_scores(
     assert result.exit_code == 0, result.output
     text = out.read_text()
     assert "recommandation : postuler" in text and "score 95/100" in text
+
+
+# --- embeddings facturés au jeton ----------------------------------------------------------------
+
+
+def test_billed_embeddings_are_reported_in_the_console_run_sources_and_digest_footer(
+    menv: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vigie.match.embedders.base import EmbedUsage
+
+    class Billed(FakeEmbedder):
+        def __init__(self) -> None:
+            super().__init__(name="local:fictif")
+            self.last_usage = EmbedUsage()
+
+        def embed(self, texts: list[str], kind: str) -> list[list[float]]:  # type: ignore[override]
+            self.last_usage = EmbedUsage(calls=1, texts=len(texts), prompt_tokens=7 * len(texts))
+            return super().embed(texts, kind)
+
+    menv.embedder = Billed()  # type: ignore[attr-defined]
+    source(monkeypatch, menv)
+    result = menv.run()
+    assert result.exit_code == 0, result.output
+    assert "embeddings facturés : appels=2 textes=" in result.output and "jetons=" in result.output
+    with sqlite3.connect(menv.db) as conn:
+        calls, texts, tokens = conn.execute(
+            "SELECT COUNT(*), SUM(texts), SUM(prompt_tokens) FROM embedding_calls"
+        ).fetchone()
+        row = conn.execute(
+            "SELECT fetched, new FROM run_sources WHERE source = 'match:embeddings'"
+        ).fetchone()
+    assert calls == 2 and tokens == 7 * texts and row == (texts, 2)
+    [digest] = menv.sender.digests
+    lines = [line.text for line in digest.run_lines]
+    assert f"match:embeddings : textes {texts}, appels 2, jetons {tokens} en entrée" in lines
+    for forbidden in ("Ingénieur IA", "Comptable", "python"):
+        assert forbidden not in result.output
+
+
+def test_no_billed_embeddings_means_no_extra_line(
+    menv: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source(monkeypatch, menv)
+    result = menv.run()
+    assert "embeddings facturés" not in result.output
+    with sqlite3.connect(menv.db) as conn:
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM run_sources WHERE source = 'match:embeddings'"
+            ).fetchone()[0]
+            == 0
+        )

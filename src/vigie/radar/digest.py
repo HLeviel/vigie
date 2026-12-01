@@ -21,7 +21,7 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import ValidationError
 
 from vigie.match.scoring import ScoreDetails
-from vigie.match.store import LlmCallStore, ScoreStore, ScoringKey
+from vigie.match.store import EmbeddingCallStore, LlmCallStore, ScoreStore, ScoringKey
 from vigie.radar.config import DigestConfig
 from vigie.radar.models import ContractType, Offer
 from vigie.radar.store import Store
@@ -184,7 +184,11 @@ class SourceSummary:
     llm_usage: tuple[int, int, int] | None = None  # (appels, jetons d'entrée, jetons de sortie)
 
     def render(self, escape: Callable[[str], str] = lambda text: text) -> str:
-        if self.source == "match:llm":  # étage LLM : compteurs et jetons seulement
+        if self.source == "match:embeddings":  # embeddings facturés : compteurs et jetons
+            line = f"match:embeddings : textes {self.fetched}, appels {self.new}"
+            if self.llm_usage is not None:
+                line += f", jetons {self.llm_usage[1]} en entrée"
+        elif self.source == "match:llm":  # étage LLM : compteurs et jetons seulement
             line = (
                 f"match:llm : candidates {self.fetched}, évaluées {self.new}, "
                 f"en cache {self.duplicates}, invalides {self.filtered}"
@@ -295,6 +299,17 @@ def _error_type(message: str | None) -> str | None:
     return str(message).split(":", 1)[0] if message else None
 
 
+def _usage_of(store: Store, run_id: str, source: str) -> tuple[int, int, int] | None:
+    """Jetons d'une ligne de rapport : (appels, entrée, sortie) pour ``match:llm`` ;
+    (appels, jetons d'entrée, 0) pour ``match:embeddings`` ; ``None`` sinon."""
+    if source == "match:llm":
+        return LlmCallStore(store).totals(run_id)
+    if source == "match:embeddings":
+        calls, _texts, tokens = EmbeddingCallStore(store).totals(run_id)
+        return calls, tokens, 0
+    return None
+
+
 def _run_summary(store: Store) -> RunSummary | None:
     runs = store.recent_runs(1)
     if not runs:
@@ -313,9 +328,7 @@ def _run_summary(store: Store) -> RunSummary | None:
                 errors=int(s["errors"]),
                 failed=s["error_message"] is not None,
                 error_type=str(s["error_message"]).split(":", 1)[0] if s["error_message"] else None,
-                llm_usage=LlmCallStore(store).totals(str(last["run_id"]))
-                if s["source"] == "match:llm"
-                else None,
+                llm_usage=_usage_of(store, str(last["run_id"]), str(s["source"])),
             )
             for s in last["sources"]
         ),

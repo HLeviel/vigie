@@ -1,6 +1,6 @@
 # Spécification : module `vigie/match`
 
-> Version 1.3, 1er décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
+> Version 1.4, 1er décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
 > Prérequis : `docs/specs/radar.md` (1.5). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si un modèle ou une API ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -114,7 +114,7 @@ Raisons stockées sous forme de codes : `pref:contract`, `pref:remote`, `pref:sa
 Interfaces communes, un fichier par fournisseur, enregistrées dans un registre (même principe que les sources de `radar`) :
 ```python
 class Embedder(Protocol):
-    name: str  # ex. "local:<modèle>", "bedrock:<modèle>"
+    name: str  # ex. "local:<modèle>", "bedrock:<modèle>@<dim>", "openrouter:<modèle>@<dim>"
     dim: int
 
     def embed(self, texts: list[str], kind: Literal["query", "document"]) -> list[list[float]]: ...
@@ -128,11 +128,12 @@ class Judge(Protocol):  # M3
 - `kind` permet les préfixes ou modes propres à certains modèles (requête / document).
 - Les vecteurs sont normalisés (norme 1) avant stockage.
 
-### Embeddings (M1) : deux fournisseurs, pour pouvoir les comparer
+### Embeddings (M1) : trois fournisseurs, pour pouvoir les comparer
 | Fournisseur | Exécution | Candidats à évaluer (disponibilité et noms exacts à vérifier) |
 |---|---|---|
 | `local` | `sentence-transformers` sur CPU, dépendance optionnelle `vigie[local]` | modèles multilingues (français et anglais) de la famille E5 ou BGE, taille small ou base |
 | `bedrock` | AWS Bedrock, authentification OIDC existante | **Cohere Embed v4** uniquement (détail ci-dessous) |
+| `openrouter` | API d'embeddings d'OpenRouter, même clé que l'étage LLM | **Cohere Embed 5 Pro** (`cohere/embed-5-pro`) ; tout autre modèle d'embedding d'OpenRouter par simple configuration |
 
 - Le modèle par défaut est choisi **par l'évaluation** (M2) ; tant qu'elle n'est pas faite, aucun défaut n'est imposé : le modèle est obligatoire dans la configuration.
 - `local` : modèle téléchargé une fois et mis en cache ; dans `vigie-run`, le cache Actions est acceptable ici (un modèle se retélécharge sans perte de données).
@@ -152,10 +153,22 @@ Amazon Titan Text Embeddings V2 et Cohere Embed Multilingual v3 ne sont plus pro
 - **Accès au modèle** : Embed v4 est un modèle tiers facturé via AWS Marketplace. Son activation se fait une fois, depuis la console, par un utilisateur administrateur ; le rôle de `vigie-run` ne reçoit aucune permission Marketplace.
 - **Localisation des données** : avec le profil `us.`, le profil et les offres sont traités dans des régions américaines. Pour les garder en Europe, utiliser `eu-west-1` avec `cohere.embed-v4:0`, ou une région européenne avec `eu.cohere.embed-v4:0`. Le README de `examples/vigie-run/` le signale ; le choix reste dans la configuration de `vigie-run`.
 
+#### OpenRouter : Cohere Embed 5 Pro
+Comparaison voulue : **Cohere Embed v4 via Bedrock contre Cohere Embed 5 Pro via OpenRouter, tous deux en 1536 dimensions**, pour que seul le modèle (et son fournisseur) diffère.
+- **Appel** : `POST https://openrouter.ai/api/v1/embeddings` (format compatible OpenAI) avec le client OpenRouter de l'étage LLM (même secret `OPENROUTER_API_KEY`, mêmes timeouts et retries, en-tête `Authorization` masqué). Corps : `model`, `input` (liste de textes), `dimensions`, `encoding_format: "float"`.
+- **Modèle** : lu dans `embeddings.model` (forme `fournisseur/modèle`), jamais écrit dans le code. Contrairement à Bedrock, aucune famille n'est imposée : tout modèle d'embedding d'OpenRouter est accepté, et `vigie match check` vérifie seulement la forme de l'identifiant.
+- **Dimension** : `embeddings.dimensions`, **obligatoire** pour ce fournisseur (pas de défaut implicite, les modèles n'ont pas tous le même). Embed 5 Pro accepte de 256 à 2048 d'après la fiche OpenRouter ; la valeur retenue pour la comparaison est 1536. Le code vérifie que chaque vecteur reçu a la dimension demandée et refuse sinon.
+- **Requête ou document** : Embed 5 distingue `search_query` et `search_document` (`search_document` par défaut). Vérifier dans la référence de l'API d'OpenRouter si ce paramètre peut être transmis. S'il peut l'être, l'envoyer selon `kind` comme pour Bedrock ; sinon, **s'arrêter et demander** avant d'implémenter (la comparaison avec Bedrock, qui l'utilise, serait biaisée).
+- **Confidentialité** : envoyer `provider.data_collection: "deny"` si l'API d'embeddings accepte l'objet `provider` (à vérifier dans la référence ; sinon le signaler dans la PR). Le README précise que les offres et le profil transitent par OpenRouter puis par Cohere, et qu'Embed 5 Pro n'est pas disponible avec le routage européen d'OpenRouter.
+- **Lots** : 96 textes au plus par appel par défaut, sauf limite documentée différente.
+- **Coût** : jetons renvoyés par l'API enregistrés par appel et totalisés dans le rapport d'exécution, comme pour l'étage LLM.
+- **Nom de l'embedder** : `openrouter:<modèle>@<dimension>`.
+
 ### LLM (M3) : OpenRouter
 Un seul fournisseur, **OpenRouter**, pour pouvoir **changer de modèle par simple configuration**, sans modifier le code (une seule clé d'API pour tous les modèles). L'interface `Judge` reste générique : un autre fournisseur pourra s'ajouter plus tard.
 - Appel : `POST https://openrouter.ai/api/v1/chat/completions` (format compatible OpenAI), clé dans le secret `OPENROUTER_API_KEY`, client HTTP commun de `radar` (timeouts, retries, en-tête `Authorization` masqué).
-- **Modèle** : identifiant OpenRouter libre dans la configuration (forme `fournisseur/modèle`, par exemple `anthropic/…` ou `openai/…`). Aucun identifiant de modèle n'est écrit dans le code ; `vigie match check` refuse une configuration LLM activée sans modèle.
+- **Modèle** : identifiant OpenRouter libre dans la configuration (forme `fournisseur/modèle`). Aucun identifiant de modèle n'est écrit dans le code ; `vigie match check` refuse une configuration LLM activée sans modèle.
+- **Modèle retenu** dans `vigie-run` : **Mistral Large 4** (`mistralai/mistral-large-4-0`), qui prend en charge les sorties structurées par schéma JSON. Ce choix vit dans la configuration de `vigie-run` et dans les exemples de `examples/vigie-run/`, jamais dans le code. `config/radar.example.yaml` peut le citer comme exemple.
 - **Sortie structurée** : `response_format` de type `json_schema` en mode strict, schéma généré depuis le modèle pydantic de `Assessment`, et `provider.require_parameters: true` pour que la requête ne parte que vers un fournisseur qui respecte le schéma. Si le modèle choisi ne le permet pas, OpenRouter renvoie une erreur : l'étage LLM est alors ignoré pour l'exécution (score hybride conservé), avec un message clair qui nomme le paramètre en cause, jamais l'offre.
 - **Confidentialité** : `provider.data_collection: "deny"` dans chaque requête, pour exclure les fournisseurs qui conservent ou réutilisent les données. Vérifier aussi les réglages de confidentialité du compte OpenRouter avant activation. Le README signale que le profil et les offres envoyés au LLM transitent par OpenRouter puis par le fournisseur du modèle.
 - **Coût** : `max_tokens` fixé par la configuration ; l'usage renvoyé par l'API (jetons d'entrée et de sortie) est enregistré par appel et totalisé dans le rapport d'exécution (compteurs seulement). Le budget de la section 4 s'applique.
@@ -170,32 +183,36 @@ match:
   enabled: true
   profile: profile/profile.yaml
   embeddings:
-    provider: local            # local ou bedrock
-    model: "<id du modèle>"    # obligatoire tant que l'évaluation n'a pas fixé de défaut
-                               # bedrock : us.cohere.embed-v4:0 depuis us-west-1
-    region: us-west-1          # bedrock, optionnel : défaut = région de la session AWS
-    dimensions: 1536           # bedrock, optionnel : 256, 512, 1024 ou 1536
+    provider: bedrock          # local, bedrock ou openrouter
+    model: "us.cohere.embed-v4:0"   # obligatoire tant que l'évaluation n'a pas fixé de défaut
+    region: us-west-1          # bedrock seulement, optionnel : défaut = région de la session AWS
+    dimensions: 1536           # bedrock : optionnel (256, 512, 1024, 1536) ; openrouter : obligatoire
   weights: { semantic: 0.7, lexical: 0.3 }
   penalties: { remote: 15, salary: 15, avoid: 20 }
   top_k_profile: 3
   llm:                         # M3
     enabled: false
     provider: openrouter
-    model: "<fournisseur>/<modèle>"   # identifiant OpenRouter, modifiable à tout moment
+    model: "mistralai/mistral-large-4-0"   # identifiant OpenRouter, modifiable à tout moment
     temperature: 0
     max_tokens: 800            # par appel
     top_n: 10
     max_calls_per_run: 15
   digest:
     min_score: 40              # en dessous : offre comptée, pas listée
+  evaluation:                  # M2 : candidats comparés par `vigie match eval`, en plus de `embeddings`
+    candidates:
+      - { provider: openrouter, model: "cohere/embed-5-pro", dimensions: 1536 }
+    llm_models: []             # modèles OpenRouter comparés en plus de `llm.model`
 ```
+- `region` est refusé pour un autre fournisseur que `bedrock` ; `dimensions` est refusé pour `local`.
 
 ### Secrets ajoutés
 | Variable | Usage | Lot |
 |---|---|---|
 | `OPENROUTER_API_KEY` | étage LLM (OpenRouter) | M3 |
 
-Les embeddings Bedrock n'ajoutent aucun secret (OIDC). `settings.py` reste le seul lecteur des variables d'environnement ; `REQUIRED_BY_FEATURE` reçoit `llm_openrouter`.
+Les embeddings Bedrock n'ajoutent aucun secret (OIDC). Les embeddings OpenRouter réutilisent `OPENROUTER_API_KEY`. `settings.py` reste le seul lecteur des variables d'environnement ; `REQUIRED_BY_FEATURE` reçoit `llm_openrouter` et `embeddings_openrouter` (exigé si `embeddings.provider` ou un candidat d'évaluation vaut `openrouter`).
 
 ## 7. Stockage
 
@@ -253,13 +270,13 @@ Pour annoter sans rien installer, le modèle `examples/vigie-run/` fournit trois
 | `baseline:date` | classement actuel du digest (par date) |
 | `baseline:lexical` | score lexical seul |
 | `baseline:tfidf` | similarité TF-IDF profil/offre, sans embeddings |
-| `emb:<fournisseur>:<modèle>` | score sémantique seul, un par modèle candidat (2 à 3 modèles) |
+| `emb:<fournisseur>:<modèle>@<dim>` | score sémantique seul, un par modèle candidat (2 à 3 modèles) ; comparaison principale : `emb:bedrock:us.cohere.embed-v4:0@1536` contre `emb:openrouter:cohere/embed-5-pro@1536` |
 | `hybrid:<modèle>` | score hybride avec le meilleur modèle |
 | `hybrid+llm:<modèle OpenRouter>` | M3 : étage LLM sur les N meilleures ; plusieurs modèles comparables en changeant seulement la configuration |
 
 ### Métriques
 - `precision@5`, `precision@10`, `nDCG@10` (gain : pertinent = 2, peut-être = 1), `recall@20`.
-- Pour chaque variante : temps de calcul par offre et coût estimé par exécution.
+- Pour chaque variante : temps de calcul par offre et coût estimé par exécution (pour les embeddings OpenRouter, à partir des jetons enregistrés).
 - Intervalles de confiance par bootstrap (1 000 tirages) sur la partie de mesure : un écart dans l'intervalle n'est pas présenté comme un gain.
 
 ### Rapport
@@ -292,7 +309,7 @@ vigie match check   [--config PATH]                                    # profil,
 src/vigie/match/
 ├── profile.py          # schéma, normalisation, synonymes, profile_hash
 ├── text.py             # préparation des textes offre et profil
-├── embedders/          # base.py, local.py, bedrock.py
+├── embedders/          # base.py, local.py, bedrock.py, openrouter.py
 ├── scoring.py          # étages 0 et 1, explication
 ├── judge/              # M3 : base.py, openrouter.py, prompt_v1.md
 ├── store.py            # tables embeddings, scores, labels
@@ -307,7 +324,7 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 
 - Profil : schéma, synonymes, `profile_hash` stable, invalidation au changement.
 - Scoring : préférences (exclusions et pénalités, valeurs inconnues jamais pénalisées), couverture lexicale, normalisation fixe, bornes 0-100, explication complète, confiance faible.
-- Embedders : faux fournisseur déterministe pour tous les tests ; `local` et `bedrock` testés avec des doubles (aucun téléchargement de modèle ni appel réseau en CI) ; pour `bedrock` : corps de requête Embed v4 (`input_type` selon `kind`, `embedding_types`, `output_dimension`), les deux formes de réponse, réponse au nombre ou à la dimension incorrects, découpage par 96, identifiants avec et sans préfixe de profil, refus de Titan et de Cohere v3 ; vecteurs normalisés ; cache par `text_hash`.
+- Embedders : faux fournisseur déterministe pour tous les tests ; `local` et `bedrock` testés avec des doubles (aucun téléchargement de modèle ni appel réseau en CI) ; pour `bedrock` : corps de requête Embed v4 (`input_type` selon `kind`, `embedding_types`, `output_dimension`), les deux formes de réponse, réponse au nombre ou à la dimension incorrects, découpage par 96, identifiants avec et sans préfixe de profil, refus de Titan et de Cohere v3 ; pour `openrouter`, avec un faux serveur (`respx`) : corps de requête (`model`, `input`, `dimensions`, `encoding_format`, type d'entrée si l'API le permet), dimension reçue incorrecte, erreur HTTP, usage enregistré, clé jamais journalisée ; vecteurs normalisés ; cache par `text_hash`.
 - Intégration : `radar run` avec `match` activé trie le digest par score ; panne de `match` : digest envoyé quand même et code 6.
 - Évaluation : métriques vérifiées sur des cas calculés à la main ; découpage reproductible ; rapport sans titre ni entreprise (test qui le vérifie).
 - CSV d'annotation : aller-retour export puis import ; BOM et séparateur ; absence de score ; neutralisation des formules (`=`, `+`, `-`, `@`) ; étiquettes acceptées et refusées ; `uid` inconnu ; colonnes modifiées sans effet ; messages d'erreur sans contenu d'offre.
@@ -327,7 +344,7 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 ### M2
 - [ ] Annotation possible sans environnement de développement : export, annotation dans un tableur, import, entièrement via les workflows de `vigie-run`.
 - [ ] 150 offres annotées au moins, dont 30 pertinentes.
-- [ ] Rapport comparant au moins `baseline:date`, `baseline:tfidf`, deux modèles d'embedding et `hybrid`, avec intervalles de confiance.
+- [ ] Rapport comparant au moins `baseline:date`, `baseline:tfidf`, Cohere Embed v4 (Bedrock) et Cohere Embed 5 Pro (OpenRouter) en 1536 dimensions, et `hybrid`, avec intervalles de confiance.
 - [ ] Rapport publié dans `docs/eval/`, sans titre d'offre ni nom d'entreprise.
 - [ ] Modèle par défaut, poids et seuil fixés à partir du rapport et reportés dans la spec.
 
@@ -346,6 +363,7 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 5. Intégration dans `radar run` et dans le digest, code de sortie 6.
 6. M2 : `label`, jeu de données, métriques, variantes, rapport (fait).
 6 bis. M2 : export et import CSV, workflows `match-label-export.yml`, `match-label-import.yml` et `match-eval.yml` dans `examples/vigie-run/` ; premier rapport réel.
+6 ter. Fournisseur d'embeddings `openrouter` (section 5), candidat `cohere/embed-5-pro@1536` dans la configuration d'exemple de `vigie-run`, Bedrock passé en 1536 dans cette même configuration ; exemple LLM `mistralai/mistral-large-4-0`. À faire avant l'étape 7, pour que l'évaluation compare les deux modèles Cohere.
 7. Mise à jour de la spec avec les choix issus de l'évaluation.
 8. M3 : interface `Judge` et fournisseur OpenRouter (modèle choisi par la configuration), prompt versionné, sortie structurée stricte, protections, cache et budget ; secret `OPENROUTER_API_KEY` documenté dans `examples/vigie-run/` ; évaluation `hybrid+llm` sur au moins deux modèles OpenRouter.
 
@@ -353,6 +371,7 @@ Livrer par petites PR, une étape par PR, chacune avec ses tests ; décisions ho
 
 ## Journal des modifications
 
+- **1.4 (01/12/2026)** : troisième fournisseur d'embeddings `openrouter` (Cohere Embed 5 Pro), comparé à Cohere Embed v4 sur Bedrock à dimension égale (1536) ; `dimensions` obligatoire pour OpenRouter ; section `evaluation` de la configuration documentée ; Mistral Large 4 retenu comme modèle de l'étage LLM dans `vigie-run` (configuration, pas code).
 - **1.3 (01/12/2026)** : embeddings Bedrock limités à Cohere Embed v4, Titan Text Embeddings V2 et Cohere Embed Multilingual v3 n'étant plus disponibles dans `us-west-1` ; profil d'inférence `us.cohere.embed-v4:0`, permissions IAM correspondantes ; champs `embeddings.region` et `embeddings.dimensions` ; nom d'embedder incluant la dimension.
 - **1.2 (27/11/2026)** : étage LLM via OpenRouter au lieu d'Anthropic ou Bedrock ; modèle choisi par la configuration, jamais écrit dans le code ; sortie structurée stricte avec `require_parameters`, `data_collection: "deny"`, suivi de l'usage ; secret `OPENROUTER_API_KEY` ; évaluation sur plusieurs modèles.
 - **1.1 (25/11/2026)** : annotation par fichier CSV (export, tableur, import) et workflows d'annotation et d'évaluation dans `vigie-run`, pour annoter sans environnement de développement ; protection contre l'injection de formules ; aucun score dans le fichier à annoter.

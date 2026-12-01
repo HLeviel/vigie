@@ -111,7 +111,7 @@ Codes de sortie de `run` : `0` succès, `1` erreur de configuration ou de secret
 
 Le dépôt public utilise uniquement un **profil fictif**. Le vrai CV et les digests restent privés et ne sont jamais committés.
 
-**Étage LLM (optionnel, désactivé par défaut)** : quand il est activé dans `vigie-run`, une version nettoyée du profil (sans noms d'entreprise ni dates) et le texte des offres évaluées transitent par **OpenRouter** puis par le fournisseur du modèle choisi. Chaque requête demande `data_collection: "deny"` ; vérifie aussi les réglages de confidentialité de ton compte OpenRouter et la politique du fournisseur avant activation.
+**Étage LLM (optionnel, désactivé par défaut)** : quand il est activé dans `vigie-run`, une version nettoyée du profil (sans noms d'entreprise ni dates) et le texte des offres évaluées transitent par **OpenRouter** puis par le fournisseur du modèle choisi. Il en va de même si tu choisis OpenRouter pour les **embeddings** (texte du profil et des offres plongés). Chaque requête demande `data_collection: "deny"` ; vérifie aussi les réglages de confidentialité de ton compte OpenRouter et la politique du fournisseur avant activation.
 
 ## Compétences mises en œuvre
 

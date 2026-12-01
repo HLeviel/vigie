@@ -4,6 +4,7 @@ Schéma strict comme le reste de la configuration. Aucun modèle d'embedding par
 l'évaluation (M2) n'en a pas fixé un, ``embeddings.model`` est obligatoire.
 """
 
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -14,30 +15,53 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Identifiant OpenRouter : « fournisseur/modèle » (par exemple « anthropic/… » ou « openai/… »).
+# Aucun identifiant n'est écrit dans le code : il se change dans la configuration.
+_MODEL_ID = r"^[^/\s]+/\S+$"
+# Embeddings OpenRouter : dimension obligatoire (elle doit être connue avant le premier appel).
+OPENROUTER_MAX_DIMENSIONS = 8192
+
 # Cohere Embed v4 : dimensions de sortie documentées (défaut du modèle : 1536).
 BEDROCK_DIMENSIONS = (256, 512, 1024, 1536)
 DEFAULT_BEDROCK_DIMENSION = 1536
 
 
 class EmbeddingsConfig(_Strict):
-    provider: Literal["local", "bedrock"]
+    provider: Literal["local", "bedrock", "openrouter"]
     model: str = Field(min_length=1)
-    # bedrock seulement : région de l'appel (défaut : région de la session AWS) et dimension.
+    # bedrock seulement : région de l'appel (défaut : région de la session AWS).
     region: str | None = Field(default=None, pattern=r"^[a-z]{2}(?:-[a-z]+)+-\d+$")
-    dimensions: Literal[256, 512, 1024, 1536] | None = None
+    # bedrock : 256, 512, 1024 ou 1536 (défaut du modèle : 1536) ; openrouter : obligatoire.
+    dimensions: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
-    def _bedrock_options_only(self) -> Self:
-        if self.provider != "bedrock" and (self.region is not None or self.dimensions is not None):
-            raise ValueError("region et dimensions ne s'appliquent qu'au fournisseur bedrock")
+    def _provider_options(self) -> Self:
+        if self.provider != "bedrock" and self.region is not None:
+            raise ValueError("region ne s'applique qu'au fournisseur bedrock")
+        if self.provider == "local" and self.dimensions is not None:
+            raise ValueError("dimensions ne s'applique qu'aux fournisseurs bedrock et openrouter")
+        if self.provider == "bedrock" and self.dimensions not in (None, *BEDROCK_DIMENSIONS):
+            raise ValueError(
+                "dimensions : " + ", ".join(str(d) for d in BEDROCK_DIMENSIONS) + " (bedrock)"
+            )
+        if self.provider == "openrouter":
+            if self.dimensions is None:
+                raise ValueError("dimensions est obligatoire avec le fournisseur openrouter")
+            if self.dimensions > OPENROUTER_MAX_DIMENSIONS:
+                raise ValueError(f"dimensions : {OPENROUTER_MAX_DIMENSIONS} au plus")
+            if re.match(_MODEL_ID, self.model) is None:
+                raise ValueError("model : identifiant OpenRouter de la forme fournisseur/modèle")
         return self
 
     @property
     def embedder_name(self) -> str:
         """Nom de l'embedder, identique à ``Embedder.name`` sans le construire : ``local:<modèle>``
-        ou ``bedrock:<modèle>@<dimension>`` (changer de modèle ou de dimension réencode)."""
+        ``bedrock:<modèle>@<dimension>`` ou ``openrouter:<modèle>@<dimension>`` (changer de modèle
+        ou de dimension réencode)."""
         if self.provider == "bedrock":
             return f"bedrock:{self.model}@{self.dimensions or DEFAULT_BEDROCK_DIMENSION}"
+        if self.provider == "openrouter":
+            return f"openrouter:{self.model}@{self.dimensions}"
         return f"{self.provider}:{self.model}"
 
     def options(self) -> dict[str, Any]:
@@ -61,11 +85,6 @@ class PenaltiesConfig(_Strict):
     remote: float = Field(default=15, ge=0, le=100)
     salary: float = Field(default=15, ge=0, le=100)
     avoid: float = Field(default=20, ge=0, le=100)
-
-
-# Identifiant OpenRouter : « fournisseur/modèle » (par exemple « anthropic/… » ou « openai/… »).
-# Aucun identifiant n'est écrit dans le code : il se change dans la configuration.
-_MODEL_ID = r"^[^/\s]+/\S+$"
 
 
 class LlmConfig(_Strict):
