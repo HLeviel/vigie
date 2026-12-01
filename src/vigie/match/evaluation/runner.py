@@ -22,7 +22,7 @@ from vigie.match.evaluation.metrics import (
     verdict,
 )
 from vigie.match.judge.base import Assessment, Judge, OfferView
-from vigie.match.llm_stage import assess_candidates, llm_key, select_candidates
+from vigie.match.llm_stage import LlmReport, assess_candidates, llm_key, select_candidates
 from vigie.match.profile import Profile
 from vigie.match.scoring import SEMANTIC_CEILING, SEMANTIC_FLOOR, Scorer, ScoreResult
 from vigie.match.store import EmbeddingStore, ScoreStore
@@ -108,6 +108,8 @@ class VariantResult:
     # Variantes ``hybrid+llm`` : offres évaluées par le LLM, appels et jetons de cette évaluation.
     llm_candidates: int = 0
     llm_assessed: int = 0  # évaluations valides (cache compris)
+    llm_invalid: int = 0  # offres dont la réponse a été rejetée (dont ``llm_truncated``)
+    llm_truncated: int = 0  # réponses coupées par ``max_tokens``
     llm_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -273,6 +275,8 @@ def evaluate(
                 offers_embedded=embedder.texts if embedder else 0,
                 llm_candidates=llm.llm_candidates if llm else 0,
                 llm_assessed=llm.llm_assessed if llm else 0,
+                llm_invalid=llm.llm_invalid if llm else 0,
+                llm_truncated=llm.llm_truncated if llm else 0,
                 llm_calls=llm.llm_calls if llm else 0,
                 prompt_tokens=(
                     llm.prompt_tokens if llm else embedder.prompt_tokens if embedder else 0
@@ -293,7 +297,15 @@ def evaluate(
     }
     hybrid_name = f"hybrid:{best.name}"
     best_emb = f"emb:{best.name}"
+    # Comparaison principale (spec) : chaque candidat d'embeddings contre le modèle principal, à
+    # tirages identiques (écart = candidat − modèle principal).
+    embedding_names = [f"emb:{t.name}" for t in timed]
     targeted = [
+        compare(candidate, embedding_names[0], m)
+        for candidate in embedding_names[1:]
+        for m in PRIMARY
+    ]
+    targeted += [
         compare(a, b, m)
         for a, b in (
             (best_emb, v.BASELINE_LEXICAL),
@@ -357,14 +369,36 @@ def _add_llm_variant(
     for uid, (score, _) in stored.items():
         final[uid] = score
     scores[name] = final
+    if not stored:  # rien d'évalué : la variante est identique à `hybrid`, ce qu'il faut dire
+        notes.append(_no_assessment_note(name, report))
+    elif report.invalid:
+        notes.append(
+            f"{name} : {report.invalid} réponse(s) rejetée(s)"
+            + (f", dont {report.truncated} tronquée(s) par max_tokens" if report.truncated else "")
+            + " : ces offres gardent leur score hybride"
+        )
     llm_stats[name] = VariantResult(
         name=name,
         metrics={},
         intervals={},
         llm_candidates=report.candidates,
         llm_assessed=len(stored),
+        llm_invalid=report.invalid,
+        llm_truncated=report.truncated,
         llm_calls=report.calls,
         prompt_tokens=report.prompt_tokens,
         completion_tokens=report.completion_tokens,
         seconds_per_call=timed.seconds / timed.calls if timed.calls else None,
     )
+
+
+def _no_assessment_note(name: str, report: LlmReport) -> str:
+    """Variante sans aucune évaluation valide : identique à ``hybrid``, elle ne mesure rien."""
+    text = (
+        f"{name} : aucune évaluation valide ({report.invalid} réponse(s) rejetée(s)"
+        + (f", dont {report.truncated} tronquée(s) par max_tokens" if report.truncated else "")
+        + ") : la variante est identique à `hybrid` et ne mesure rien"
+    )
+    if report.truncated:
+        text += " ; augmenter `match.llm.max_tokens` et relancer"
+    return text

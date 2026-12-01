@@ -309,3 +309,30 @@ def test_recent_offers_only_are_candidates_not_the_whole_history() -> None:
     store.mark_notified([o.uid for o in pool], NOW + timedelta(hours=1))
     judge = FakeJudge()
     assert stage(store, judge).candidates == 0 and judge.seen == []
+
+
+def test_truncated_answers_are_counted_apart_from_other_invalid_ones() -> None:
+    store, _ = filled(3)
+    judge = FakeJudge(
+        script=[
+            JudgeTruncatedResponse("réponse tronquée"),  # offre 1 : tronquée, non rejouée
+            JudgeInvalidResponse("x"),  # offre 2 : invalide, rejouée
+            JudgeInvalidResponse("x"),  # ... et de nouveau invalide
+            assessment(60),  # offre 3 : valide
+        ]
+    )
+    report = stage(store, judge)
+    assert (report.invalid, report.truncated, report.assessed, report.calls) == (2, 1, 1, 4)
+
+
+def test_only_truncated_answers_leave_no_assessment_and_say_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    store, _ = filled(4)
+    caplog.set_level(logging.INFO)
+    judge = FakeJudge(default=assessment(), script=[JudgeTruncatedResponse("t")] * 4)
+    report = stage(store, judge)
+    assert (report.assessed, report.invalid, report.truncated) == (0, 4, 4)
+    assert "invalides=4 (tronquées=4)" in caplog.text

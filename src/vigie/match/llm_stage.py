@@ -22,6 +22,7 @@ from vigie.match.config import LlmConfig
 from vigie.match.judge.base import (
     Judge,
     JudgeInvalidResponse,
+    JudgeTruncatedResponse,
     JudgeUnavailable,
     OfferView,
 )
@@ -43,6 +44,7 @@ class LlmReport:
     cached: int = 0  # déjà évaluées (même offre, profil, modèle, prompt)
     assessed: int = 0  # évaluations valides obtenues pendant cette exécution
     invalid: int = 0  # offres dont la réponse est restée invalide
+    truncated: int = 0  # dont réponses coupées par ``max_tokens`` (non rejouées)
     calls: int = 0  # appels au juge, nouvelles tentatives comprises
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -122,6 +124,7 @@ def assess_candidates(
                 _count(report, calls, run_id, offer, key, judge, "invalid", now)
                 if attempt == MAX_ATTEMPTS or not exc.retryable:
                     report.invalid += 1
+                    report.truncated += int(isinstance(exc, JudgeTruncatedResponse))
                     break
                 continue
             except JudgeUnavailable as exc:
@@ -188,11 +191,13 @@ def run_llm_stage(
         store, run_id, now,
     )  # fmt: skip
     logger.info(
-        "llm : candidates=%d en cache=%d évaluées=%d invalides=%d appels=%d jetons=%d%s%s",
+        "llm : candidates=%d en cache=%d évaluées=%d invalides=%d (tronquées=%d) appels=%d "
+        "jetons=%d%s%s",
         report.candidates,
         report.cached,
         report.assessed,
         report.invalid,
+        report.truncated,
         report.calls,
         report.total_tokens,
         " BUDGET" if report.budget_reached else "",

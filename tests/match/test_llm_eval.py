@@ -280,3 +280,43 @@ def test_eval_command_reports_a_judge_construction_error(
     llm_config(setup)
     result = invoke(setup, "eval")
     assert result.exit_code == 1 and "étage LLM : fournisseur LLM indisponible" in result.output
+
+
+def test_a_variant_with_no_valid_assessment_is_flagged_as_identical_to_hybrid(
+    items: list[EvalItem],
+) -> None:
+    from vigie.match.judge.base import JudgeTruncatedResponse
+
+    judge = FakeJudge(script=[JudgeTruncatedResponse("réponse tronquée")] * 10)
+    _, result = run(items, [judge])
+    variant = next(r for r in result.variants if r.name.startswith("hybrid+llm:"))
+    assert (variant.llm_assessed, variant.llm_invalid, variant.llm_truncated) == (0, 10, 10)
+    [note] = [n for n in result.notes if "aucune évaluation valide" in n]
+    assert "10 réponse(s) rejetée(s), dont 10 tronquée(s) par max_tokens" in note
+    assert "identique à `hybrid` et ne mesure rien" in note
+    assert "augmenter `match.llm.max_tokens`" in note
+    hybrid = next(r for r in result.variants if r.name.startswith("hybrid:"))
+    assert variant.metrics == hybrid.metrics  # c'est exactement ce que le rapport doit dire
+    text = render_markdown(result)
+    assert "| Rejetées (dont tronquées) |" in text and "| 10 (10) |" in text
+    assert "aucune évaluation valide" in text
+
+
+def test_partially_rejected_answers_are_noted_without_calling_the_variant_useless(
+    items: list[EvalItem],
+) -> None:
+    from vigie.match.judge.base import JudgeInvalidResponse
+
+    bad = JudgeInvalidResponse("x")
+    judge = FakeJudge(script=[assessment(90), bad, bad, assessment(80)])
+    _, result = run(items, [judge])
+    variant = next(r for r in result.variants if r.name.startswith("hybrid+llm:"))
+    assert variant.llm_invalid == 1 and variant.llm_truncated == 0 and variant.llm_assessed > 0
+    [note] = [n for n in result.notes if "rejetée(s)" in n]
+    assert "1 réponse(s) rejetée(s)" in note and "tronquée" not in note
+    assert not any("aucune évaluation valide" in n for n in result.notes)
+
+
+def test_a_fully_valid_variant_has_no_note(items: list[EvalItem]) -> None:
+    _, result = run(items, [FakeJudge()])
+    assert result.notes == []

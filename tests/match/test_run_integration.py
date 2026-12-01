@@ -498,3 +498,19 @@ def test_no_billed_embeddings_means_no_extra_line(
             ).fetchone()[0]
             == 0
         )
+
+
+def test_truncated_llm_answers_are_explained_in_the_console_with_the_remedy(
+    menv: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.match.llm_helpers import FakeJudge
+    from vigie.match.judge.base import JudgeTruncatedResponse
+
+    judge = FakeJudge(script=[JudgeTruncatedResponse("réponse tronquée")] * 3)
+    with_llm(menv, monkeypatch, judge)
+    source(monkeypatch, menv)
+    result = menv.run()
+    assert result.exit_code == 0, result.output  # une réponse rejetée n'est pas une panne
+    assert "invalides=3" in result.output
+    assert "dont 3 réponse(s) tronquée(s) : augmenter match.llm.max_tokens" in result.output
+    assert "Ingénieur IA" not in result.output

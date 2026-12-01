@@ -288,7 +288,14 @@ def test_comparisons_use_paired_intervals(default_eval) -> None:  # type: ignore
         for c in comps.values():
             assert c.low <= c.high
             assert c.verdict in {"gain", "perte", "écart non significatif"}
-    assert len(result.targeted) == 8
+    assert len(result.targeted) == 10  # 2 (embeddings) + 8 (étages)
+    # comparaison principale : le candidat d'embeddings contre le modèle principal, en premier
+    pair = result.targeted[:2]
+    assert [(c.a, c.b, c.metric) for c in pair] == [
+        ("emb:bedrock:modele-b", "emb:local:modele-a", "precision@10"),
+        ("emb:bedrock:modele-b", "emb:local:modele-a", "ndcg@10"),
+    ]
+    assert all(c.verdict in {"gain", "perte", "écart non significatif"} for c in pair)
 
 
 def test_timing_is_reported_only_for_what_was_computed(items: list[EvalItem]) -> None:
@@ -348,3 +355,26 @@ def test_svg_is_valid_xml_and_escapes_names(default_eval) -> None:  # type: igno
     root = ET.fromstring(render_svg(result))  # noqa: S314 (sortie produite par ce test)
     assert root.tag.endswith("svg")
     assert "x&lt;y&gt;&amp;z" in render_svg(result)
+
+
+def test_report_states_the_main_embedding_comparison_first(default_eval) -> None:  # type: ignore[no-untyped-def]
+    _, result = default_eval
+    text = render_markdown(result)
+    table = text.split("## Comparaisons ciblées")[1].split("## Réglage")[0]
+    first_row = next(line for line in table.splitlines() if line.startswith("| `emb:"))
+    assert first_row.startswith("| `emb:bedrock:modele-b` − `emb:local:modele-a`")
+    assert "comparaison principale" in table and "premier moins second" in table
+
+
+def test_a_single_embedding_model_has_no_embedding_pair(items: list[EvalItem]) -> None:
+    store = Store.open(":memory:")
+    result = evaluate(
+        load_profile_file(PROFILE_EXAMPLE),
+        match_config(PROFILE_EXAMPLE),
+        items,
+        [FakeEmbedder(name="local:seul")],
+        EmbeddingStore(store),
+        draws=20,
+        now=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    assert len(result.targeted) == 8  # rien à comparer entre embeddings
