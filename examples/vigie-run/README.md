@@ -210,6 +210,41 @@ fois, depuis la console Bedrock, par un utilisateur administrateur ; le rôle de
 américaines. Pour les garder en Europe, utiliser `eu-west-1` avec `cohere.embed-v4:0` (appel direct), ou une
 région européenne avec `eu.cohere.embed-v4:0`. Le choix reste dans la configuration de `vigie-run`.
 
+### Module `match` : embeddings OpenRouter (comparer avec Bedrock)
+
+Le fournisseur `openrouter` appelle `POST https://openrouter.ai/api/v1/embeddings` avec la **même clé**
+`OPENROUTER_API_KEY` que l'étage LLM (section 8). Le modèle (identifiant `fournisseur/modèle` lu sur
+openrouter.ai, liste des modèles d'embeddings : `GET https://openrouter.ai/api/v1/embeddings/models`) et la
+**dimension** viennent de la configuration, jamais du code. La dimension est **obligatoire** : elle doit être
+connue avant le premier appel, et chaque vecteur reçu est contrôlé.
+
+```yaml
+match:
+  embeddings:                       # modèle principal (ici Bedrock)
+    provider: bedrock
+    model: "us.cohere.embed-v4:0"
+  evaluation:
+    candidates:                     # comparés par `match-eval` (une variante `emb:…` chacun)
+      - provider: openrouter
+        model: "<fournisseur>/<modèle>"
+        dimensions: 1536
+```
+
+Chaque requête envoie `model`, `input`, `dimensions`, `encoding_format: "float"`, `input_type`
+(`search_query` pour le profil, `search_document` pour les offres) et `provider.data_collection: "deny"`.
+`provider.require_parameters` n'est **pas** envoyé : la fiche de certains modèles d'embeddings n'annonce aucun
+paramètre pris en charge, et l'exiger exclurait tous les fournisseurs. Le nom de l'embedder est
+`openrouter:<modèle>@<dimension>` : changer de modèle ou de dimension réencode les offres et le profil.
+
+**Ce qui part chez OpenRouter, puis chez le fournisseur du modèle** : le texte de ton profil (résumé, rôles,
+expériences) et celui des offres plongées. Comme pour l'étage LLM, vérifie les réglages de confidentialité de
+ton compte OpenRouter : `data_collection: "deny"` ne les remplace pas.
+
+> Jamais exécuté contre le vrai service. Non documentés ou non vérifiés : la dimension par défaut du modèle, les
+> dimensions acceptées (et si `dimensions` est pris en charge), la taille maximale d'un lot (64 textes par
+> requête ici) et le code HTTP exact d'un refus de paramètre. En cas de refus, le message nomme les
+> paramètres envoyés (`dimensions`, `input_type`, `provider.data_collection=deny`), jamais un texte.
+
 ## 4. Environnement GitHub « radar » (dans `vigie-run`)
 
 Settings > Environments > New environment : `radar`.
@@ -235,7 +270,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.5.0
+  VIGIE_REF: v0.6.0
 ```
 
 Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).

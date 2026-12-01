@@ -1,6 +1,6 @@
 [project]
 name = "vigie"
-version = "0.5.0"
+version = "0.6.0"
 description = "Copilote IA de recherche d'emploi pour le marché français"
 readme = "README.md"
 license = { text = "MIT" }

@@ -83,6 +83,14 @@ def check(config: ConfigOption = None) -> None:
         if importlib.util.find_spec("sentence_transformers") is None:
             raise _fail("embeddings local : installer l'extra « local » (uv sync --extra local)")
         typer.echo("embeddings local : sentence-transformers installé (modèle non vérifié ici)")
+    elif match.embeddings.provider == "openrouter":
+        missing = Settings().missing(["embeddings_openrouter"])
+        if missing:
+            raise _fail("embeddings openrouter : variables manquantes : " + ", ".join(missing))
+        typer.echo(
+            f"embeddings openrouter : dimension {match.embeddings.dimensions}, secrets : présents "
+            "(le modèle n'est pas vérifié ici : aucun appel réseau)"
+        )
     else:
         if not is_supported_model(match.embeddings.model):
             raise _fail(

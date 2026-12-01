@@ -42,10 +42,11 @@ digest:
 #   enabled: true
 #   profile: profile/profile.yaml
 #   embeddings:
-#     provider: local            # local ou bedrock
+#     provider: local            # local, bedrock ou openrouter
 #     model: "<id du modèle>"    # bedrock : us.cohere.embed-v4:0 depuis us-west-1 (Cohere Embed v4 seul)
 #     # bedrock seulement : `region: us-west-1` (défaut : région de la session AWS) et
 #     # `dimensions: 1024` (256, 512, 1024 ou 1536 ; défaut du modèle : 1536)
+#     # openrouter : `model: "<fournisseur>/<modèle>"` et `dimensions: 1536` (obligatoire)
 #   weights: { semantic: 0.7, lexical: 0.3 }
 #   penalties: { remote: 15, salary: 15, avoid: 20 }
 #   top_k_profile: 3
