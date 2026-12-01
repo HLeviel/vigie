@@ -20,6 +20,7 @@ REQUIRED_BY_FEATURE: dict[str, tuple[str, ...]] = {
     "state_s3": ("VIGIE_STATE_BUCKET",),
     "llm_openrouter": ("OPENROUTER_API_KEY",),
     "embeddings_openrouter": ("OPENROUTER_API_KEY",),
+    "cv_llm": ("OPENROUTER_API_KEY",),
 }
 
 

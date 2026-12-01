@@ -25,7 +25,8 @@ def test_radar_config_without_match_section_is_unchanged() -> None:
 def test_commented_example_block_is_valid_once_uncommented() -> None:
     lines = EXAMPLE_RADAR.read_text().splitlines()
     start = lines.index("# match:")
-    block = "\n".join(line.removeprefix("# ") for line in lines[start:] if line.startswith("#"))
+    end = lines.index("", start)  # le bloc `cv` commenté suit, après une ligne vide
+    block = "\n".join(line.removeprefix("# ") for line in lines[start:end])
     cfg = load_config_text(SEARCHES + block)
     assert cfg.match is not None
     emb = cfg.match.embeddings

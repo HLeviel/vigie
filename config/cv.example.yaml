@@ -1,0 +1,56 @@
+# CV de référence (module cv). Entièrement fictif : personne, entreprises et chiffres inventés.
+# Le vrai fichier vit dans le dépôt privé d'exécution (profile/cv.yaml), jamais dans ce dépôt.
+# Un `id` ne change jamais quand le texte change : les brouillons de CV le citent.
+identity:                         # jamais envoyé au LLM
+  name: "Camille Exemple"
+  headline: "Ingénieur IA"        # titre par défaut, adaptable
+  email: "camille@example.com"
+  phone: "+33 6 00 00 00 00"
+  location: "Lyon"
+  links: ["https://github.com/exemple"]
+
+summary:                          # phrases sources de l'accroche
+  - id: sum.1
+    text: "Ingénieur data et IA, 10 ans d'expérience en production."
+  - id: sum.2
+    text: "Spécialisé en RAG et en déploiement sur AWS."
+
+experiences:                      # du plus récent au plus ancien
+  - id: exp.exemple
+    title: "Co-fondateur, CTO"
+    company: "Exemple SAS"
+    location: "Lyon"
+    start: 2021-01
+    end: null                     # null = en cours
+    achievements:
+      - id: exp.exemple.1
+        text: "Conception d'un moteur RAG sur 40 000 documents, temps de réponse divisé par 3."
+        skills: [rag, python, aws]
+        text_en: "Built a RAG engine over 40,000 documents, cutting response time by 3x."
+      - id: exp.exemple.2
+        text: "Encadrement d'une équipe de 4 développeurs."
+        skills: [management]
+  - id: exp.modele
+    title: "Data scientist"
+    company: "Modèle SA"
+    location: "Paris"
+    start: 2014-09
+    end: 2020-12
+    achievements:
+      - id: exp.modele.1
+        text: "Mise en production de 6 modèles de prévision de la demande."
+        skills: [machine learning, python]
+
+projects:
+  - id: prj.vigie
+    name: "Vigie"
+    url: "https://github.com/exemple/vigie"
+    text: "Copilote de recherche d'emploi : collecte, scoring évalué, agent."
+    skills: [python, github actions, embeddings]
+
+education:                        # recopié tel quel, jamais généré
+  - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2012 }
+certifications:
+  - { id: cert.1, name: "AWS Certified Exemple", year: 2024 }
+languages:
+  - { name: "Anglais", level: "C1" }

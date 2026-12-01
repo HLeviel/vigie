@@ -14,6 +14,7 @@ from typing import Annotated
 
 import typer
 
+from vigie.cv.cli import app as cv_app
 from vigie.match.cli import app as match_app
 from vigie.match.profile import ProfileError
 from vigie.match.runner import MATCH_SOURCE, MatchReport, key_for, run_match
@@ -42,6 +43,7 @@ root = typer.Typer(
 app = typer.Typer(help="radar : veille quotidienne des offres.", no_args_is_help=True)
 root.add_typer(app, name="radar")
 root.add_typer(match_app, name="match")
+root.add_typer(cv_app, name="cv")
 
 ConfigOption = Annotated[
     Path | None, typer.Option("--config", help="Fichier de configuration YAML.")

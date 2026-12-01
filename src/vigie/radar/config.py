@@ -6,6 +6,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from vigie.cv.config import CvConfig
 from vigie.match.config import MatchConfig
 from vigie.radar.models import SearchQuery
 
@@ -75,6 +76,7 @@ class RadarConfig(_Strict):
     filters: FiltersConfig = Field(default_factory=FiltersConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
     match: MatchConfig | None = None
+    cv: CvConfig | None = None
 
 
 def _format_errors(exc: ValidationError) -> str:

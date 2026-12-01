@@ -1,0 +1,64 @@
+"""Section ``cv`` de ``config/radar.yaml`` (section 11 de la spec ``cv``).
+
+Schéma strict comme le reste de la configuration. Aucun modèle LLM n'est écrit dans le code :
+``llm.model`` est obligatoire dès que ``llm.enabled`` est vrai.
+"""
+
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from vigie.match.config import WeightsConfig
+
+DEFAULT_CV_PATH = Path("profile/cv.yaml")
+# Identifiant OpenRouter : « fournisseur/modèle » (même forme que pour ``match``).
+_MODEL_ID = r"^[^/\s]+/\S+$"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LetterConfig(_Strict):
+    enabled: bool = True
+    max_words: int = Field(default=250, gt=0)
+
+
+class CvLlmConfig(_Strict):
+    """Rédaction par LLM (lot C2) : OpenRouter, modèle choisi par la configuration."""
+
+    enabled: bool = False
+    provider: Literal["openrouter"] = "openrouter"
+    model: Annotated[str, Field(pattern=_MODEL_ID)] | None = None
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=2500, gt=0)
+    max_repairs: int = Field(default=2, ge=0)
+
+    @model_validator(mode="after")
+    def _model_required_when_enabled(self) -> Self:
+        if self.enabled and self.model is None:
+            raise ValueError("model est obligatoire quand llm.enabled est vrai")
+        return self
+
+
+class CvVerifyConfig(_Strict):
+    llm_check: bool = False
+
+
+class CvConfig(_Strict):
+    enabled: bool = False
+    source: Path = DEFAULT_CV_PATH
+    language: Literal["auto", "fr", "en"] = "auto"
+    pages: Literal[1, 2] = 1
+    max_bullets_per_experience: int = Field(default=4, gt=0)
+    weights: WeightsConfig = Field(default_factory=WeightsConfig)
+    letter: LetterConfig = Field(default_factory=LetterConfig)
+    llm: CvLlmConfig = Field(default_factory=CvLlmConfig)
+    verify: CvVerifyConfig = Field(default_factory=CvVerifyConfig)
+
+    @model_validator(mode="after")
+    def _llm_check_needs_llm(self) -> Self:
+        if self.verify.llm_check and not self.llm.enabled:
+            raise ValueError("verify.llm_check exige llm.enabled")
+        return self
