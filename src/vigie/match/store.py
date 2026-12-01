@@ -198,3 +198,27 @@ class LlmCallStore:
             (run_id,),
         ).fetchone()
         return int(row[0]), int(row[1]), int(row[2])
+
+
+class EmbeddingCallStore:
+    """Un enregistrement par appel d'embeddings facturé : textes et jetons seulement."""
+
+    def __init__(self, store: Store, run_id: str = "") -> None:
+        self._conn: sqlite3.Connection = store.connection
+        self._run_id = run_id
+
+    def record(self, model: str, texts: int, prompt_tokens: int, now: datetime) -> None:
+        self._conn.execute(
+            "INSERT INTO embedding_calls (run_id, model, texts, prompt_tokens, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (self._run_id, model, texts, prompt_tokens, now.astimezone(UTC).isoformat()),
+        )
+
+    def totals(self, run_id: str) -> tuple[int, int, int]:
+        """(appels, textes, jetons d'entrée) d'une exécution."""
+        row = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(texts), 0), COALESCE(SUM(prompt_tokens), 0) "
+            "FROM embedding_calls WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
+        return int(row[0]), int(row[1]), int(row[2])

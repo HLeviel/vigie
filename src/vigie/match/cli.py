@@ -84,11 +84,8 @@ def check(config: ConfigOption = None) -> None:
             raise _fail("embeddings local : installer l'extra « local » (uv sync --extra local)")
         typer.echo("embeddings local : sentence-transformers installé (modèle non vérifié ici)")
     elif match.embeddings.provider == "openrouter":
-        missing = Settings().missing(["embeddings_openrouter"])
-        if missing:
-            raise _fail("embeddings openrouter : variables manquantes : " + ", ".join(missing))
         typer.echo(
-            f"embeddings openrouter : dimension {match.embeddings.dimensions}, secrets : présents "
+            f"embeddings openrouter : dimension {match.embeddings.dimensions} "
             "(le modèle n'est pas vérifié ici : aucun appel réseau)"
         )
     else:
@@ -103,6 +100,21 @@ def check(config: ConfigOption = None) -> None:
             "OIDC (rien à vérifier ici)"
         )
 
+    # Embeddings OpenRouter (principal ou candidat d'évaluation) : la clé est exigée (spec 1.4).
+    entries = [match.embeddings, *match.evaluation.candidates]
+    if any(entry.provider == "openrouter" for entry in entries):
+        missing = Settings().missing(["embeddings_openrouter"])
+        if missing:
+            raise _fail("embeddings openrouter : variables manquantes : " + ", ".join(missing))
+        typer.echo("embeddings openrouter : secrets présents")
+    for candidate in match.evaluation.candidates:
+        if candidate.provider == "bedrock" and not is_supported_model(candidate.model):
+            raise _fail(
+                "candidat bedrock : modèle non pris en charge, seul Cohere Embed v4 l'est "
+                f"({ACCEPTED_FORMS})"
+            )
+    if match.evaluation.candidates:
+        typer.echo(f"évaluation : {len(match.evaluation.candidates)} candidat(s) d'embeddings")
     settings = Settings()
     if match.llm.enabled:
         missing = settings.missing(["llm_openrouter"])

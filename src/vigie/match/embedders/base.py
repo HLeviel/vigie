@@ -2,9 +2,19 @@
 
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 Kind = Literal["query", "document"]
+
+
+@dataclass
+class EmbedUsage:
+    """Jetons d'entrée facturés par un fournisseur d'embeddings (compteurs seulement)."""
+
+    calls: int = 0
+    texts: int = 0
+    prompt_tokens: int = 0
 
 
 class EmbedderError(Exception):

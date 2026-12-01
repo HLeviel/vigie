@@ -88,8 +88,9 @@ def render_markdown(result: EvalResult, svg_name: str | None = None) -> str:
         "",
         "## Temps de calcul et coût",
         "",
-        "| Variante | Temps par offre | Offres plongées pendant cette évaluation |",
-        "|---|---|---|",
+        "| Variante | Temps par offre | Textes plongés pendant cette évaluation | "
+        "Jetons d'entrée facturés |",
+        "|---|---|---|---|",
     ]
     for r in result.variants:
         if r.name.startswith("hybrid+llm:"):
@@ -100,9 +101,14 @@ def render_markdown(result: EvalResult, svg_name: str | None = None) -> str:
                 if r.seconds_per_offer is not None
                 else "non mesuré (vecteurs déjà en cache)"
             )
-            lines.append(f"| `{r.name}` | {seconds} | {r.offers_embedded} |")
+            tokens = (
+                str(r.prompt_tokens)
+                if r.prompt_tokens
+                else "non renvoyés par le fournisseur ou vecteurs en cache"
+            )
+            lines.append(f"| `{r.name}` | {seconds} | {r.offers_embedded} | {tokens} |")
         else:
-            lines.append(f"| `{r.name}` | négligeable (sans fournisseur) | 0 |")
+            lines.append(f"| `{r.name}` | négligeable (sans fournisseur) | 0 | 0 |")
     llm_rows = [r for r in result.variants if r.name.startswith("hybrid+llm:")]
     if llm_rows:
         lines += [
@@ -137,7 +143,8 @@ def render_markdown(result: EvalResult, svg_name: str | None = None) -> str:
         "",
         "Coût par exécution : le tarif des fournisseurs n'est pas renseigné ici (non vérifié) ; "
         "le coût d'un fournisseur `local` est nul, celui de `bedrock` ou d'OpenRouter se déduit "
-        "du nombre d'appels et de jetons ci-dessus et du tarif en vigueur.",
+        "du nombre d'appels et de jetons ci-dessus et du tarif en vigueur. Pour les embeddings "
+        "OpenRouter, les jetons sont ceux que l'API renvoie (enregistrés par appel).",
         "",
         "## Limites",
         "",

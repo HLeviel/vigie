@@ -588,3 +588,17 @@ def test_model_readme_documents_openrouter_embeddings_and_their_limits() -> None
         "Jamais exécuté contre le vrai service",
     ):
         assert needle in text, needle
+
+
+def test_model_readme_states_the_embed_5_pro_caveats_and_the_billed_tokens() -> None:
+    text = (MODEL / "README.md").read_text()
+    for needle in (
+        "tous deux en 1536 dimensions",
+        "puis par\nCohere",
+        "pas disponible avec le routage européen d'OpenRouter",
+        "embedding_calls",
+        "embeddings facturés : appels=",
+        "match:embeddings",
+        "96 textes par requête par défaut",
+    ):
+        assert needle in text, needle

@@ -240,9 +240,20 @@ paramètre pris en charge, et l'exiger exclurait tous les fournisseurs. Le nom d
 expériences) et celui des offres plongées. Comme pour l'étage LLM, vérifie les réglages de confidentialité de
 ton compte OpenRouter : `data_collection: "deny"` ne les remplace pas.
 
+**Cohere Embed 5 Pro via OpenRouter** (`cohere/embed-5-pro`) est le candidat de la comparaison voulue par la spec :
+Cohere Embed v4 (Bedrock) contre Cohere Embed 5 Pro (OpenRouter), **tous deux en 1536 dimensions**, pour que seul
+le modèle (et son fournisseur) diffère. Le texte du profil et des offres transite par OpenRouter **puis par
+Cohere**, et Embed 5 Pro n'est **pas disponible avec le routage européen d'OpenRouter**. La clé est exigée par
+`vigie match check` dès qu'un embedder (principal ou candidat) vaut `openrouter`.
+
+**Jetons facturés** : l'usage renvoyé par l'API (jetons d'entrée) est enregistré **par appel**
+(table `embedding_calls`, sans aucun texte) et totalisé dans le rapport d'exécution : ligne de la console
+`embeddings facturés : appels=… textes=… jetons=…` et ligne `match:embeddings` du pied du digest. Le rapport
+`match-eval` donne les jetons d'entrée de chaque variante d'embeddings. Le tarif n'est pas calculé.
+
 > Jamais exécuté contre le vrai service. Non documentés ou non vérifiés : la dimension par défaut du modèle, les
-> dimensions acceptées (et si `dimensions` est pris en charge), la taille maximale d'un lot (64 textes par
-> requête ici) et le code HTTP exact d'un refus de paramètre. En cas de refus, le message nomme les
+> dimensions acceptées (la fiche OpenRouter indiquerait 256 à 2048 pour Embed 5 Pro), la taille maximale d'un lot
+> (96 textes par requête par défaut, 64 envoyés à la fois) et le code HTTP exact d'un refus de paramètre. En cas de refus, le message nomme les
 > paramètres envoyés (`dimensions`, `input_type`, `provider.data_collection=deny`), jamais un texte.
 
 ## 4. Environnement GitHub « radar » (dans `vigie-run`)

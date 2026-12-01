@@ -16,7 +16,7 @@ from tests.match.helpers import PROFILE_EXAMPLE
 from tests.match.llm_helpers import KEY
 from vigie.match.config import MatchConfig
 from vigie.match.embedders import base
-from vigie.match.embedders.base import EmbedderError, build_embedder
+from vigie.match.embedders.base import EmbedderError, EmbedUsage, build_embedder
 from vigie.match.embedders.cache import BATCH_SIZE
 from vigie.match.embedders.openrouter import MAX_TEXTS, URL, OpenRouterEmbedder
 from vigie.radar.cli import root
@@ -95,7 +95,7 @@ def test_large_batches_are_split() -> None:
     route = respx.post(URL).mock(side_effect=lambda req: ok(len(json.loads(req.content)["input"])))
     texts = [f"t{n}" for n in range(MAX_TEXTS + 5)]
     vectors = embedder().embed(texts, "document")
-    assert len(vectors) == len(texts) and MAX_TEXTS == BATCH_SIZE == 64
+    assert len(vectors) == len(texts) and MAX_TEXTS == 96 and BATCH_SIZE == 64
     assert [len(json.loads(c.request.content)["input"]) for c in route.calls] == [MAX_TEXTS, 5]
 
 
@@ -365,7 +365,7 @@ def test_eval_compares_a_bedrock_model_and_an_openrouter_model(
     report = out.read_text()
     assert "`emb:bedrock:us.cohere.embed-v4:0@1536`" in report
     assert f"`emb:openrouter:{MODEL}@1536`" in report
-    assert "Offres plongées" in report and MODEL in report
+    assert "Textes plongés" in report and MODEL in report
 
 
 def test_run_match_names_the_openrouter_embedder_without_building_it(tmp_path: Path) -> None:
@@ -378,3 +378,223 @@ def test_run_match_names_the_openrouter_embedder_without_building_it(tmp_path: P
         f"  embeddings: {{ provider: openrouter, model: {MODEL}, dimensions: 1024 }}\n"
     ).match
     assert cfg is not None and key_for(cfg).model == f"openrouter:{MODEL}@1024"
+
+
+# --- jetons facturés : enregistrés par appel, totalisés dans le rapport (spec 1.4) -------------
+
+# --- jetons facturés : enregistrés par appel, totalisés dans le rapport -----------------
+
+
+@respx.mock
+def test_usage_is_recorded_per_call_and_cumulated() -> None:
+    respx.post(URL).mock(side_effect=lambda req: ok(len(json.loads(req.content)["input"])))
+    emb = embedder()
+    emb.embed(["a", "b", "c"], "document")
+    assert (emb.last_usage.calls, emb.last_usage.texts, emb.last_usage.prompt_tokens) == (1, 3, 12)
+    emb.embed(["d"], "document")
+    assert (emb.last_usage.texts, emb.last_usage.prompt_tokens) == (
+        1,
+        12,
+    )  # dernier appel seulement
+    assert (emb.usage.calls, emb.usage.texts, emb.usage.prompt_tokens) == (2, 4, 24)
+
+
+@respx.mock
+def test_last_usage_sums_the_sub_batches_of_one_embed_call() -> None:
+    respx.post(URL).mock(side_effect=lambda req: ok(len(json.loads(req.content)["input"])))
+    emb = embedder()
+    emb.embed([f"t{n}" for n in range(MAX_TEXTS + 4)], "document")
+    assert (emb.last_usage.calls, emb.last_usage.texts) == (2, MAX_TEXTS + 4)
+    assert emb.last_usage.prompt_tokens == 24
+
+
+@respx.mock
+def test_missing_or_malformed_usage_counts_zero_tokens() -> None:
+    for usage in (
+        None,
+        "beaucoup",
+        {"prompt_tokens": "x"},
+        {"prompt_tokens": -4},
+        {"prompt_tokens": True},
+    ):
+        body = answer(1)
+        body["usage"] = usage
+        respx.post(URL).mock(return_value=httpx.Response(200, json=body))
+        emb = embedder()
+        emb.embed(["a"], "document")
+        assert emb.last_usage.prompt_tokens == 0 and emb.last_usage.calls == 1
+    body = answer(1)
+    body["usage"] = {"total_tokens": 9}  # `prompt_tokens` absent : on retombe sur le total
+    respx.post(URL).mock(return_value=httpx.Response(200, json=body))
+    emb = embedder()
+    emb.embed(["a"], "document")
+    assert emb.last_usage.prompt_tokens == 9
+
+
+@respx.mock
+def test_cache_records_one_call_per_batch_and_nothing_for_cached_texts() -> None:
+    from datetime import UTC, datetime
+
+    from vigie.match.embedders.cache import embed_cached
+    from vigie.match.store import EmbeddingCallStore, EmbeddingStore
+    from vigie.radar.store import Store
+
+    respx.post(URL).mock(side_effect=lambda req: ok(len(json.loads(req.content)["input"])))
+    store = Store.open(":memory:")
+    recorder = EmbeddingCallStore(store, "run-7")
+    texts = [(f"offer:{n}", f"texte {n}") for n in range(BATCH_SIZE + 6)]
+    emb = embedder()
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    embed_cached(emb, EmbeddingStore(store), texts, "document", now, recorder)
+    assert recorder.totals("run-7") == (2, BATCH_SIZE + 6, 24)  # 2 lots de 12 jetons
+    assert recorder.totals("autre") == (0, 0, 0)
+    embed_cached(emb, EmbeddingStore(store), texts, "document", now, recorder)  # tout en cache
+    assert recorder.totals("run-7")[0] == 2  # aucun nouvel appel, rien d'enregistré
+    rows = store.connection.execute("SELECT * FROM embedding_calls").fetchall()
+    assert all("texte" not in str(tuple(r)) for r in rows)  # jetons et compteurs seulement
+
+
+def test_providers_without_usage_record_nothing() -> None:
+    from datetime import UTC, datetime
+
+    from vigie.match.embedders.cache import embed_cached
+    from vigie.match.store import EmbeddingCallStore, EmbeddingStore
+    from vigie.radar.store import Store
+
+    store = Store.open(":memory:")
+    recorder = EmbeddingCallStore(store, "run-1")
+    embed_cached(
+        FakeEmbedder(), EmbeddingStore(store), [("offer:a", "x")], "document",
+        datetime(2026, 12, 1, tzinfo=UTC), recorder,
+    )  # fmt: skip
+    assert recorder.totals("run-1") == (0, 0, 0)
+
+
+def test_run_match_totals_the_billed_tokens_and_reports_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.match.helpers import LEXICAL_ONLY, NOW, make_offers, match_config
+    from vigie.match.runner import EMBEDDINGS_SOURCE, run_match
+    from vigie.radar.store import Store
+
+    class Billed(FakeEmbedder):
+        def __init__(self) -> None:
+            super().__init__(name="openrouter:m/x@8")
+            self.last_usage = EmbedUsage()
+
+        def embed(self, texts: list[str], kind: str):  # type: ignore[no-untyped-def,override]
+            self.last_usage = EmbedUsage(calls=1, texts=len(texts), prompt_tokens=10 * len(texts))
+            return super().embed(texts, kind)  # type: ignore[arg-type]
+
+    store = Store.open(":memory:")
+    for offer in make_offers():
+        store.insert_offer(offer, NOW)
+    config = match_config(PROFILE_EXAMPLE, LEXICAL_ONLY)
+    report = run_match(
+        config, store, embedder_factory=lambda p, m, **o: Billed(), run_id="r9", now=NOW
+    )
+    assert not report.failed and report.embedding_calls >= 2  # le profil, puis les offres
+    assert report.embedding_tokens == 10 * report.embedding_texts > 0
+    row = report.embeddings_source_report()
+    assert row is not None and row.source == EMBEDDINGS_SOURCE
+    assert (row.fetched, row.new) == (report.embedding_texts, report.embedding_calls)
+    # sans appel facturé (cache, local, bedrock) : pas de ligne
+    again = run_match(
+        config, store, embedder_factory=lambda p, m, **o: Billed(), run_id="r10", now=NOW
+    )
+    assert again.embedding_calls == 0 and again.embeddings_source_report() is None
+
+
+def check_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, embeddings: str, key: str | None
+) -> Any:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    if key is not None:
+        monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(PROFILE_EXAMPLE.read_text())
+    config = tmp_path / "radar.yaml"
+    config.write_text(SEARCHES + f"match:\n  profile: {profile}\n{embeddings}")
+    return runner.invoke(root, ["match", "check", "--config", str(config)])
+
+
+BEDROCK_WITH_OPENROUTER_CANDIDATE = (
+    "  embeddings: { provider: bedrock, model: us.cohere.embed-v4:0, region: us-west-1,"
+    " dimensions: 1536 }\n"
+    "  evaluation:\n    candidates:\n"
+    f"      - {{ provider: openrouter, model: {MODEL}, dimensions: 1536 }}\n"
+)
+
+
+def test_check_requires_the_key_when_an_evaluation_candidate_is_openrouter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 1.4 : `embeddings_openrouter` est exigé si `embeddings.provider` **ou un candidat
+    d'évaluation** vaut `openrouter`."""
+    missing = check_with(tmp_path, monkeypatch, BEDROCK_WITH_OPENROUTER_CANDIDATE, None)
+    assert missing.exit_code == 1 and "OPENROUTER_API_KEY" in missing.output
+    ok_ = check_with(
+        tmp_path, monkeypatch, BEDROCK_WITH_OPENROUTER_CANDIDATE, "sk-or-valeur-secrete"
+    )
+    assert ok_.exit_code == 0, ok_.output
+    assert (
+        "1 candidat(s) d'embeddings" in ok_.output
+        and "Cohere Embed v4, dimension 1536" in ok_.output
+    )
+    assert "sk-or-valeur-secrete" not in ok_.output and MODEL not in ok_.output
+
+
+def test_check_does_not_ask_for_the_key_without_any_openrouter_embedder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_bedrock = "  embeddings: { provider: bedrock, model: us.cohere.embed-v4:0 }\n"
+    result = check_with(tmp_path, monkeypatch, only_bedrock, None)
+    assert result.exit_code == 0, result.output
+    assert "OPENROUTER" not in result.output
+
+
+def test_check_refuses_an_unsupported_bedrock_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    embeddings = (
+        "  embeddings: { provider: bedrock, model: us.cohere.embed-v4:0 }\n"
+        "  evaluation:\n    candidates:\n"
+        "      - { provider: bedrock, model: amazon.titan-embed-text-v2:0 }\n"
+    )
+    result = check_with(tmp_path, monkeypatch, embeddings, None)
+    assert result.exit_code == 1 and "candidat bedrock" in result.output
+    assert "cohere.embed-v4 ou cohere.embed-v4:0" in result.output
+
+
+def test_evaluation_reports_the_billed_tokens_of_an_openrouter_variant() -> None:
+    from datetime import UTC, datetime
+    from pathlib import Path as P
+
+    from tests.match.helpers import match_config
+    from vigie.match.evaluation.dataset import load_json
+    from vigie.match.evaluation.report import render_markdown
+    from vigie.match.evaluation.runner import evaluate
+    from vigie.match.profile import load_profile_file
+    from vigie.match.store import EmbeddingStore
+    from vigie.radar.store import Store
+
+    class Billed(FakeEmbedder):
+        def __init__(self) -> None:
+            super().__init__(name="openrouter:m/x@8")
+            self.last_usage = EmbedUsage()
+
+        def embed(self, texts: list[str], kind: str):  # type: ignore[no-untyped-def,override]
+            self.last_usage = EmbedUsage(calls=1, texts=len(texts), prompt_tokens=5 * len(texts))
+            return super().embed(texts, kind)  # type: ignore[arg-type]
+
+    items = load_json(P(__file__).parent / "fixtures" / "eval_fictif.json")
+    db = Store.open(":memory:")
+    result = evaluate(
+        load_profile_file(PROFILE_EXAMPLE), match_config(PROFILE_EXAMPLE), items, [Billed()],
+        EmbeddingStore(db), draws=20, now=datetime(2026, 12, 1, tzinfo=UTC),
+    )  # fmt: skip
+    variant = next(r for r in result.variants if r.name.startswith("emb:"))
+    assert variant.prompt_tokens == 5 * variant.offers_embedded > 0
+    report = render_markdown(result)
+    assert "Jetons d'entrée facturés" in report and f"| {variant.prompt_tokens} |" in report

@@ -13,15 +13,16 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from vigie.match.embedders.base import EmbedderError, Kind
+from vigie.match.embedders.base import EmbedderError, EmbedUsage, Kind
 from vigie.radar.http import SourceHttpClient, SourceHttpError
 from vigie.settings import Settings
 
 logger = logging.getLogger(__name__)
 
 URL = "https://openrouter.ai/api/v1/embeddings"
-# Textes par requête : la documentation ne donne pas de limite ; l'appelant en envoie 64 à la fois.
-MAX_TEXTS = 64
+# Textes par requête : 96 par défaut (spec), la documentation d'OpenRouter ne donne pas de limite
+# différente ; l'appelant (le cache des embeddings) en envoie 64 à la fois.
+MAX_TEXTS = 96
 # Paramètres envoyés, nommés dans le message si le modèle ne les accepte pas.
 SENT_PARAMETERS = ("dimensions", "input_type", "provider.data_collection=deny")
 
@@ -42,8 +43,11 @@ class OpenRouterEmbedder:
         self.dim = dimensions
         self.name = f"openrouter:{model}@{dimensions}"
         self._client = client or SourceHttpClient("openrouter")
+        self.usage = EmbedUsage()  # cumul de ce fournisseur
+        self.last_usage = EmbedUsage()  # dernier appel à ``embed`` (tous ses lots)
 
     def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
+        self.last_usage = EmbedUsage()
         vectors: list[list[float]] = []
         for start in range(0, len(texts), MAX_TEXTS):
             vectors.extend(self._embed_batch(texts[start : start + MAX_TEXTS], kind))
@@ -66,7 +70,24 @@ class OpenRouterEmbedder:
             raise _failure(exc.status_code) from None
         except ValueError:
             raise EmbedderError("réponse OpenRouter illisible (JSON attendu)") from None
-        return self._parse(payload, len(texts))
+        vectors = self._parse(payload, len(texts))
+        self._record_usage(payload, len(texts))
+        return vectors
+
+    def _record_usage(self, payload: Any, texts: int) -> None:
+        """Jetons d'entrée renvoyés par l'API ; une valeur absente ou invalide compte 0."""
+        usage = payload.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
+        tokens = usage.get("prompt_tokens", usage.get("total_tokens"))
+        used = (
+            tokens
+            if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0
+            else 0
+        )
+        for total in (self.usage, self.last_usage):
+            total.calls += 1
+            total.texts += texts
+            total.prompt_tokens += used
 
     def _parse(self, payload: Any, expected: int) -> list[list[float]]:
         """``data[]`` de ``{index, embedding}`` : un vecteur par texte, rangé par ``index``, de la

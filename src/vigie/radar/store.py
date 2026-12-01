@@ -12,6 +12,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from vigie.match.schema import (
+    EMBEDDING_CALLS_MIGRATION,
     EMBEDDINGS_MIGRATION,
     LABELS_MIGRATION,
     LLM_CALLS_MIGRATION,
@@ -85,6 +86,7 @@ MIGRATIONS: list[str] = [
     SCORES_MIGRATION,
     LABELS_MIGRATION,
     LLM_CALLS_MIGRATION,
+    EMBEDDING_CALLS_MIGRATION,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 

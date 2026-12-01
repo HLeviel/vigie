@@ -215,9 +215,12 @@ def run(
             if cfg.match is not None and cfg.match.enabled:
                 match_report = run_match(cfg.match, store, run_id=result.report.run_id)
                 store.add_run_source(result.report.run_id, match_report.as_source_report())
-                llm_row = match_report.llm_source_report()
-                if llm_row is not None:
-                    store.add_run_source(result.report.run_id, llm_row)
+                for extra_row in (
+                    match_report.embeddings_source_report(),
+                    match_report.llm_source_report(),
+                ):
+                    if extra_row is not None:
+                        store.add_run_source(result.report.run_id, extra_row)
                 store.commit()
             delivery = "disabled"
             if not dry_run and can_send:
@@ -313,6 +316,11 @@ def _describe_match(report: MatchReport) -> str:
         f"{MATCH_SOURCE} : à scorer={report.pending} scorées={report.scored} "
         f"exclues={report.excluded} appels LLM={report.llm_calls}"
     )
+    if report.embedding_calls:
+        line += (
+            f"\nembeddings facturés : appels={report.embedding_calls} "
+            f"textes={report.embedding_texts} jetons={report.embedding_tokens}"
+        )
     llm = report.llm
     if llm is None:
         return line

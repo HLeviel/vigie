@@ -19,7 +19,7 @@ from vigie.match.judge.base import Judge, build_judge
 from vigie.match.llm_stage import LlmReport, llm_key, run_llm_stage
 from vigie.match.profile import Profile, load_profile_file
 from vigie.match.scoring import Scorer, scoring_key
-from vigie.match.store import EmbeddingStore, ScoreStore, ScoringKey
+from vigie.match.store import EmbeddingCallStore, EmbeddingStore, ScoreStore, ScoringKey
 from vigie.match.text import offer_owner, offer_text
 from vigie.radar.models import SourceReport
 from vigie.radar.store import Store
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 MATCH_SOURCE = "match"  # nom de la ligne de ``run_sources``
 LLM_SOURCE = "match:llm"  # ligne de l'étage LLM
+EMBEDDINGS_SOURCE = "match:embeddings"  # embeddings facturés au jeton (jetons : embedding_calls)
 
 EmbedderFactory = Callable[[str, str], Embedder]
 
@@ -38,6 +39,10 @@ class MatchReport:
     pending: int = 0  # offres à scorer
     scored: int = 0
     excluded: int = 0  # exclues par les préférences
+    # Embeddings facturés au jeton (openrouter) : appels, textes et jetons d'entrée de l'exécution.
+    embedding_calls: int = 0
+    embedding_texts: int = 0
+    embedding_tokens: int = 0
     failed: bool = False  # étage hybride en échec : le digest part trié par date
     error_message: str | None = None  # « Type: message » (message sûr) ou type seul
     llm: LlmReport | None = None  # étage LLM (None : désactivé ou jamais atteint)
@@ -65,6 +70,14 @@ class MatchReport:
             errors=1 if self.failed else 0,
             duration_ms=duration_ms,
             error_message=self.error_message,
+        )
+
+    def embeddings_source_report(self) -> SourceReport | None:
+        """Ligne ``match:embeddings`` : textes plongés et appels."""
+        if not self.embedding_calls:
+            return None
+        return SourceReport(
+            source=EMBEDDINGS_SOURCE, fetched=self.embedding_texts, new=self.embedding_calls
         )
 
     def llm_source_report(self, duration_ms: int = 0) -> SourceReport | None:
@@ -101,7 +114,7 @@ def run_match(
     report = MatchReport()
     when = now or datetime.now(UTC)
     try:
-        profile, hybrid_key = _run(config, store, embedder_factory, when, report)
+        profile, hybrid_key = _run(config, store, embedder_factory, when, report, run_id)
     except Exception as exc:
         report.failed = True
         report.scored = 0
@@ -144,6 +157,7 @@ def _run(
     embedder_factory: EmbedderFactory,
     now: datetime,
     report: MatchReport,
+    run_id: str = "",
 ) -> tuple[Profile, ScoringKey]:
     profile = load_profile_file(config.profile)
     embedder = embedder_factory(
@@ -160,10 +174,16 @@ def _run(
     if not todo:
         return profile, key
 
-    scorer = Scorer.build(profile, config, embedder, embeddings, now)
+    recorder = EmbeddingCallStore(store, run_id)  # jetons facturés (fournisseurs qui les renvoient)
+    scorer = Scorer.build(profile, config, embedder, embeddings, now, recorder)
     needs = [o for o in todo if scorer.needs_embedding(o)]
     vectors, _ = embed_cached(
-        embedder, embeddings, [(offer_owner(o), offer_text(o)) for o in needs], "document", now
+        embedder,
+        embeddings,
+        [(offer_owner(o), offer_text(o)) for o in needs],
+        "document",
+        now,
+        recorder,
     )
     results = []
     for offer in todo:
@@ -174,6 +194,10 @@ def _run(
         scores.put(uid, key, result.score, result.details.model_dump_json(), now)
         report.scored += 1
         report.excluded += int(result.excluded)
+    if run_id:
+        report.embedding_calls, report.embedding_texts, report.embedding_tokens = recorder.totals(
+            run_id
+        )
     return profile, key
 
 

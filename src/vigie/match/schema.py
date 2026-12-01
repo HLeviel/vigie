@@ -62,3 +62,17 @@ CREATE TABLE llm_calls (
 );
 CREATE INDEX idx_llm_calls_run ON llm_calls (run_id);
 """
+
+# Un enregistrement par appel d'embeddings facturé au jeton (fournisseur ``openrouter``) : nombre de
+# textes et jetons d'entrée renvoyés par l'API, jamais le texte envoyé.
+EMBEDDING_CALLS_MIGRATION = """
+CREATE TABLE embedding_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    texts INTEGER NOT NULL,
+    prompt_tokens INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX idx_embedding_calls_run ON embedding_calls (run_id);
+"""
