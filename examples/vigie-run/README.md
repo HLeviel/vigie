@@ -281,7 +281,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.6.0
+  VIGIE_REF: v0.6.1
 ```
 
 Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -348,7 +348,7 @@ match:
     enabled: true
     model: "<fournisseur>/<modèle>"   # modifiable à tout moment
     temperature: 0
-    max_tokens: 800                    # par appel
+    max_tokens: 3000                   # par appel (800 a coupé toutes les réponses de Mistral Large 4)
     top_n: 10                          # offres réévaluées par exécution
     max_calls_per_run: 15              # budget d'appels (nouvelles tentatives comprises)
     max_total_tokens_per_run: 60000    # budget de jetons (entrée + sortie)
@@ -366,6 +366,12 @@ pas de coordonnées. Chaque requête demande `provider.data_collection: "deny"` 
 qui conservent ou réutilisent les données) et `provider.require_parameters: true` (n'utilise qu'un
 fournisseur qui respecte le schéma de sortie). **Vérifie aussi les réglages de confidentialité de ton
 compte OpenRouter avant d'activer l'étage** : cette option ne les remplace pas.
+
+**Réponses tronquées** : si le modèle atteint `max_tokens` avant d'avoir fini son JSON (modèle bavard ou qui
+raisonne), la réponse est rejetée **sans nouvel essai** et l'offre garde son score hybride. La console de
+`radar run` et le rapport `match-eval` le disent (« dont N tronquée(s) ») ; il faut alors augmenter
+`match.llm.max_tokens`. Une variante `hybrid+llm` sans aucune évaluation valide est signalée comme
+identique à `hybrid`. Observé en réel : `max_tokens: 800` a coupé les 10 réponses de Mistral Large 4.
 
 **Coût et limites** : chaque offre évaluée coûte un appel (deux au plus avec la nouvelle tentative). Le budget
 d'appels et de jetons arrête l'étage proprement (message « budget atteint », les offres restantes gardent

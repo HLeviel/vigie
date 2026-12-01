@@ -71,6 +71,9 @@ def render_markdown(result: EvalResult, svg_name: str | None = None) -> str:
         "",
         "## Comparaisons ciblées",
         "",
+        "Écart = premier moins second, sur les mêmes tirages. Les candidats d'embeddings sont "
+        "d'abord comparés au modèle principal (comparaison principale).",
+        "",
         "| Comparaison | Métrique | Écart |",
         "|---|---|---|",
     ]
@@ -115,9 +118,9 @@ def render_markdown(result: EvalResult, svg_name: str | None = None) -> str:
             "",
             "## Étage LLM (jetons et temps)",
             "",
-            "| Variante | Offres candidates | Évaluées (cache compris) | Appels | Jetons moyens "
-            "par appel (entrée / sortie) | Temps par appel |",
-            "|---|---|---|---|---|---|",
+            "| Variante | Offres candidates | Évaluées (cache compris) | Rejetées (dont tronquées) "
+            "| Appels | Jetons moyens par appel (entrée / sortie) | Temps par appel |",
+            "|---|---|---|---|---|---|---|",
         ]
         for r in llm_rows:
             if r.llm_calls:
@@ -128,8 +131,8 @@ def render_markdown(result: EvalResult, svg_name: str | None = None) -> str:
             else:
                 tokens, seconds = "non mesuré (évaluations déjà en cache)", "non mesuré"
             lines.append(
-                f"| `{r.name}` | {r.llm_candidates} | {r.llm_assessed} | {r.llm_calls} | "
-                f"{tokens} | {seconds} |"
+                f"| `{r.name}` | {r.llm_candidates} | {r.llm_assessed} | "
+                f"{r.llm_invalid} ({r.llm_truncated}) | {r.llm_calls} | {tokens} | {seconds} |"
             )
         lines += [
             "",

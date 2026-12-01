@@ -602,3 +602,14 @@ def test_model_readme_states_the_embed_5_pro_caveats_and_the_billed_tokens() -> 
         "96 textes par requête par défaut",
     ):
         assert needle in text, needle
+
+
+def test_model_readme_explains_truncated_llm_answers() -> None:
+    text = (MODEL / "README.md").read_text()
+    for needle in (
+        "Réponses tronquées",
+        "sans nouvel essai",
+        "match.llm.max_tokens",
+        "max_tokens: 3000",
+    ):
+        assert needle in text, needle

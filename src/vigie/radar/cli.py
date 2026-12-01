@@ -328,6 +328,8 @@ def _describe_match(report: MatchReport) -> str:
         f"\nétage LLM : candidates={llm.candidates} en cache={llm.cached} évaluées={llm.assessed} "
         f"invalides={llm.invalid} jetons={llm.prompt_tokens}/{llm.completion_tokens}"
     )
+    if llm.truncated:
+        line += f" (dont {llm.truncated} réponse(s) tronquée(s) : augmenter match.llm.max_tokens)"
     if llm.budget_reached:
         line += " (budget atteint : les offres restantes gardent leur score hybride)"
     if llm.failed:
