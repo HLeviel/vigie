@@ -1,39 +1,67 @@
 """Fournisseur ``bedrock`` : embeddings AWS Bedrock, authentification par OIDC (aucun secret).
 
-Un seul modèle est pris en charge : **Cohere Embed v4** (identifiant commençant par
-``cohere.embed-v4``), en 1024 dimensions. Format de requête et de réponse d'après la documentation
-AWS : ``texts`` (96 au plus), ``input_type`` (``search_query`` ou ``search_document``),
-``embedding_types: ["float"]``, ``output_dimension``. Les autres modèles ont d'autres formats, non
-vérifiés : ils sont refusés plutôt que devinés.
+Une seule famille est prise en charge : **Cohere Embed v4** (section 5 de la spec ``match``).
+L'identifiant vient toujours de ``match.embeddings.model`` ; le code reconnaît la famille à
+``cohere.embed-v4`` (avec ou sans ``:0``), avec ou sans préfixe de profil d'inférence (``us.``,
+``eu.``, ``global.``). Tout autre modèle est refusé : leur format n'est pas vérifié.
+
+Requête (``InvokeModel``) : ``texts``, ``input_type`` (``search_query`` si ``kind`` vaut ``query``,
+``search_document`` sinon), ``embedding_types: ["float"]``, ``output_dimension``. Réponse : les
+deux formes documentées (``embeddings: [[…]]`` ou ``embeddings: {"float": [[…]]}``), le reste est
+refusé ; le nombre de vecteurs et leur dimension sont vérifiés.
 
 Aucun nom de modèle, texte ou message d'erreur AWS dans les exceptions : le code d'erreur AWS
 (``AccessDeniedException``…) seulement.
 """
 
 import json
+import re
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from vigie.match.config import BEDROCK_DIMENSIONS, DEFAULT_BEDROCK_DIMENSION
 from vigie.match.embedders.base import EmbedderError, Kind
 
-COHERE_V4_PREFIX = "cohere.embed-v4"  # la doc AWS écrit `cohere.embed-v4` et `cohere.embed-v4:0`
-# Dimension demandée explicitement (valeurs documentées : 256, 512, 1024, 1536 ; défaut 1536) :
-# 1024 par choix, la longueur de chaque réponse est contrôlée.
-DIMENSIONS = 1024
-MAX_TEXTS = 96  # textes par appel (« Max 96 per call ») ; l'appelant en envoie 64
+# `cohere.embed-v4`, `cohere.embed-v4:0`, `us.cohere.embed-v4:0`, `eu.…`, `global.…`
+_MODEL_ID = re.compile(r"^(?:(?:us|eu|global)\.)?cohere\.embed-v4(?::\d+)?$")
+ACCEPTED_FORMS = (
+    "cohere.embed-v4 ou cohere.embed-v4:0, avec ou sans préfixe de profil d'inférence "
+    "(us., eu., global.)"
+)
+# Textes par appel : limite de Cohere, à confirmer sur Bedrock (en cas d'écart, s'arrêter et
+# demander). L'appelant en envoie 64 à la fois.
+MAX_TEXTS = 96
+
+
+def is_supported_model(model: str) -> bool:
+    return _MODEL_ID.match(model) is not None
 
 
 class BedrockEmbedder:
-    def __init__(self, model: str, client: Any | None = None) -> None:
-        if not model.startswith(COHERE_V4_PREFIX):
+    def __init__(
+        self,
+        model: str,
+        client: Any | None = None,
+        *,
+        region: str | None = None,
+        dimensions: int | None = None,
+    ) -> None:
+        if not is_supported_model(model):
             raise EmbedderError(
-                f"modèle Bedrock non pris en charge : seul Cohere Embed v4 ({COHERE_V4_PREFIX}…) "
-                "l'est"
+                f"modèle Bedrock non pris en charge : seul Cohere Embed v4 l'est ({ACCEPTED_FORMS})"
+            )
+        dim = dimensions if dimensions is not None else DEFAULT_BEDROCK_DIMENSION
+        if dim not in BEDROCK_DIMENSIONS:
+            raise EmbedderError(
+                "dimension Bedrock non prise en charge : "
+                + ", ".join(str(d) for d in BEDROCK_DIMENSIONS)
             )
         self._model = model
-        self.name = f"bedrock:{model}"
-        self.dim = DIMENSIONS
+        self._region = region
+        self.dim = dim
+        # Changer de modèle ou de dimension change le nom : tout est réencodé (cache par nom).
+        self.name = f"bedrock:{model}@{dim}"
         self._client = client
 
     def _runtime(self) -> Any:
@@ -44,6 +72,7 @@ class BedrockEmbedder:
 
                 self._client = boto3.client(
                     "bedrock-runtime",
+                    region_name=self._region,  # None : région de la session AWS
                     config=Config(
                         retries={"max_attempts": 3, "mode": "standard"},
                         connect_timeout=10,
@@ -62,7 +91,7 @@ class BedrockEmbedder:
 
     def _embed_batch(self, texts: list[str], kind: Kind) -> list[list[float]]:
         # ``truncate`` et ``max_tokens`` ne sont pas envoyés : nos textes (2 000 caractères au plus)
-        # sont très en dessous de la limite de contexte documentée.
+        # sont très en dessous de la limite de contexte (128 000 jetons).
         body = {
             "texts": texts,
             "input_type": "search_query" if kind == "query" else "search_document",
@@ -76,9 +105,12 @@ class BedrockEmbedder:
                 embeddings = embeddings["float"]
             if not isinstance(embeddings, list) or len(embeddings) != len(texts):
                 raise ValueError
-            return [[float(x) for x in vector] for vector in embeddings]
+            vectors = [[float(x) for x in vector] for vector in embeddings]
         except (KeyError, TypeError, ValueError):
             raise EmbedderError("réponse Bedrock inattendue") from None
+        if any(len(vector) != self.dim for vector in vectors):
+            raise EmbedderError("dimension de vecteur Bedrock inattendue")
+        return vectors
 
     def _invoke(self, body: dict[str, Any]) -> dict[str, Any]:
         try:

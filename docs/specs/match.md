@@ -1,6 +1,6 @@
 # Spécification : module `vigie/match`
 
-> Version 1.2, 27 novembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
+> Version 1.3, 1er décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
 > Prérequis : `docs/specs/radar.md` (1.5). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si un modèle ou une API ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -132,11 +132,25 @@ class Judge(Protocol):  # M3
 | Fournisseur | Exécution | Candidats à évaluer (disponibilité et noms exacts à vérifier) |
 |---|---|---|
 | `local` | `sentence-transformers` sur CPU, dépendance optionnelle `vigie[local]` | modèles multilingues (français et anglais) de la famille E5 ou BGE, taille small ou base |
-| `bedrock` | AWS Bedrock, authentification OIDC existante | modèles d'embedding multilingues proposés par Bedrock dans la région choisie |
+| `bedrock` | AWS Bedrock, authentification OIDC existante | **Cohere Embed v4** uniquement (détail ci-dessous) |
 
 - Le modèle par défaut est choisi **par l'évaluation** (M2) ; tant qu'elle n'est pas faite, aucun défaut n'est imposé : le modèle est obligatoire dans la configuration.
 - `local` : modèle téléchargé une fois et mis en cache ; dans `vigie-run`, le cache Actions est acceptable ici (un modèle se retélécharge sans perte de données).
-- `bedrock` : le rôle IAM de `vigie-run` reçoit `bedrock:InvokeModel` sur les **seuls ARN des modèles utilisés**.
+- `bedrock` : le rôle IAM de `vigie-run` reçoit `bedrock:InvokeModel` sur les **seuls ARN des modèles utilisés** (détail ci-dessous).
+
+#### Bedrock : Cohere Embed v4
+Amazon Titan Text Embeddings V2 et Cohere Embed Multilingual v3 ne sont plus proposés dans la région utilisée (`us-west-1`) : leur prise en charge est **retirée du code**. Le fournisseur `bedrock` ne gère plus qu'une famille, **Cohere Embed v4** (multilingue, contexte de 128 000 jetons).
+- **Identifiant** : toujours lu dans `match.embeddings.model`, jamais écrit dans le code. Le code reconnaît la famille par le suffixe `cohere.embed-v4`, avec ou sans préfixe de profil d'inférence (`us.`, `eu.`, `global.`) ; tout autre modèle est refusé par `vigie match check` avec un message qui cite les formes acceptées.
+- **Profil d'inférence obligatoire hors de quelques régions** : Embed v4 n'est appelable directement (`cohere.embed-v4:0`) que dans peu de régions (`us-east-1`, `eu-west-1`, `ap-northeast-1` d'après la documentation AWS). Depuis `us-west-1`, il faut le profil géographique `us.cohere.embed-v4:0`, qui répartit les appels entre `us-east-1`, `us-east-2`, `us-west-1` et `us-west-2`.
+- **Région** : nouveau champ optionnel `embeddings.region` ; s'il est absent, région de la session AWS (celle du workflow). Il permet d'appeler Bedrock dans une autre région que le bucket S3.
+- **Requête** (`InvokeModel`) : `texts`, `input_type` = `search_query` si `kind` vaut `query`, `search_document` sinon, `embedding_types: ["float"]`, `output_dimension` = `embeddings.dimensions`.
+- **Dimension** : champ optionnel `embeddings.dimensions`, valeurs acceptées 256, 512, 1024 ou 1536 ; défaut 1536 (défaut du modèle). L'évaluation peut comparer deux dimensions.
+- **Réponse** : la documentation montre deux formes, `embeddings: {"float": [[…]]}` et `embeddings: [[…]]`. Le code accepte les deux et refuse tout le reste ; il vérifie que le nombre de vecteurs égale le nombre de textes et que chaque vecteur a la dimension demandée.
+- **Lots** : 96 textes au plus par appel (limite de Cohere, à confirmer sur Bedrock ; en cas d'écart, s'arrêter et demander).
+- **Nom de l'embedder** : `bedrock:<modèle>@<dimension>`. Changer de modèle ou de dimension change le nom : les offres et le profil sont réencodés, les anciens vecteurs restent en base. Les rapports d'évaluation déjà publiés avec Titan ou Cohere v3 restent tels quels, avec leur nom de modèle.
+- **IAM avec un profil d'inférence** : `bedrock:InvokeModel` sur l'ARN du profil (`arn:aws:bedrock:<REGION>:<COMPTE>:inference-profile/us.cohere.embed-v4:0`) **et** sur l'ARN du modèle de fondation dans chaque région de destination (`arn:aws:bedrock:<REGION_DESTINATION>::foundation-model/cohere.embed-v4:0`). Sans profil (appel direct dans une région qui le permet), le seul ARN du modèle suffit.
+- **Accès au modèle** : Embed v4 est un modèle tiers facturé via AWS Marketplace. Son activation se fait une fois, depuis la console, par un utilisateur administrateur ; le rôle de `vigie-run` ne reçoit aucune permission Marketplace.
+- **Localisation des données** : avec le profil `us.`, le profil et les offres sont traités dans des régions américaines. Pour les garder en Europe, utiliser `eu-west-1` avec `cohere.embed-v4:0`, ou une région européenne avec `eu.cohere.embed-v4:0`. Le README de `examples/vigie-run/` le signale ; le choix reste dans la configuration de `vigie-run`.
 
 ### LLM (M3) : OpenRouter
 Un seul fournisseur, **OpenRouter**, pour pouvoir **changer de modèle par simple configuration**, sans modifier le code (une seule clé d'API pour tous les modèles). L'interface `Judge` reste générique : un autre fournisseur pourra s'ajouter plus tard.
@@ -158,6 +172,9 @@ match:
   embeddings:
     provider: local            # local ou bedrock
     model: "<id du modèle>"    # obligatoire tant que l'évaluation n'a pas fixé de défaut
+                               # bedrock : us.cohere.embed-v4:0 depuis us-west-1
+    region: us-west-1          # bedrock, optionnel : défaut = région de la session AWS
+    dimensions: 1536           # bedrock, optionnel : 256, 512, 1024 ou 1536
   weights: { semantic: 0.7, lexical: 0.3 }
   penalties: { remote: 15, salary: 15, avoid: 20 }
   top_k_profile: 3
@@ -290,7 +307,7 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 
 - Profil : schéma, synonymes, `profile_hash` stable, invalidation au changement.
 - Scoring : préférences (exclusions et pénalités, valeurs inconnues jamais pénalisées), couverture lexicale, normalisation fixe, bornes 0-100, explication complète, confiance faible.
-- Embedders : faux fournisseur déterministe pour tous les tests ; `local` et `bedrock` testés avec des doubles (aucun téléchargement de modèle ni appel réseau en CI) ; vecteurs normalisés ; cache par `text_hash`.
+- Embedders : faux fournisseur déterministe pour tous les tests ; `local` et `bedrock` testés avec des doubles (aucun téléchargement de modèle ni appel réseau en CI) ; pour `bedrock` : corps de requête Embed v4 (`input_type` selon `kind`, `embedding_types`, `output_dimension`), les deux formes de réponse, réponse au nombre ou à la dimension incorrects, découpage par 96, identifiants avec et sans préfixe de profil, refus de Titan et de Cohere v3 ; vecteurs normalisés ; cache par `text_hash`.
 - Intégration : `radar run` avec `match` activé trie le digest par score ; panne de `match` : digest envoyé quand même et code 6.
 - Évaluation : métriques vérifiées sur des cas calculés à la main ; découpage reproductible ; rapport sans titre ni entreprise (test qui le vérifie).
 - CSV d'annotation : aller-retour export puis import ; BOM et séparateur ; absence de score ; neutralisation des formules (`=`, `+`, `-`, `@`) ; étiquettes acceptées et refusées ; `uid` inconnu ; colonnes modifiées sans effet ; messages d'erreur sans contenu d'offre.
@@ -325,7 +342,7 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 1. `profile.py`, `config/profile.example.yaml`, section `match` de la configuration, `vigie match check`.
 2. `text.py`, interface `Embedder`, faux fournisseur, stockage des embeddings.
 3. `scoring.py` (étages 0 et 1) et explication, avec le faux fournisseur.
-4. Fournisseur `local`, puis fournisseur `bedrock` (permission IAM documentée dans `examples/vigie-run/`).
+4. Fournisseur `local`, puis fournisseur `bedrock` (permission IAM documentée dans `examples/vigie-run/`). Fait ; 1.3 : passage à Cohere Embed v4 (section 5), retrait de Titan et de Cohere v3, champs `region` et `dimensions`, mise à jour de la section Bedrock de `examples/vigie-run/README.md` (ARN du profil d'inférence et des régions de destination, activation Marketplace, localisation des données).
 5. Intégration dans `radar run` et dans le digest, code de sortie 6.
 6. M2 : `label`, jeu de données, métriques, variantes, rapport (fait).
 6 bis. M2 : export et import CSV, workflows `match-label-export.yml`, `match-label-import.yml` et `match-eval.yml` dans `examples/vigie-run/` ; premier rapport réel.
@@ -336,6 +353,7 @@ Livrer par petites PR, une étape par PR, chacune avec ses tests ; décisions ho
 
 ## Journal des modifications
 
+- **1.3 (01/12/2026)** : embeddings Bedrock limités à Cohere Embed v4, Titan Text Embeddings V2 et Cohere Embed Multilingual v3 n'étant plus disponibles dans `us-west-1` ; profil d'inférence `us.cohere.embed-v4:0`, permissions IAM correspondantes ; champs `embeddings.region` et `embeddings.dimensions` ; nom d'embedder incluant la dimension.
 - **1.2 (27/11/2026)** : étage LLM via OpenRouter au lieu d'Anthropic ou Bedrock ; modèle choisi par la configuration, jamais écrit dans le code ; sortie structurée stricte avec `require_parameters`, `data_collection: "deny"`, suivi de l'usage ; secret `OPENROUTER_API_KEY` ; évaluation sur plusieurs modèles.
 - **1.1 (25/11/2026)** : annotation par fichier CSV (export, tableur, import) et workflows d'annotation et d'évaluation dans `vigie-run`, pour annoter sans environnement de développement ; protection contre l'injection de formules ; aucun score dans le fichier à annoter.
 - **1.0 (24/11/2026)** : version initiale.

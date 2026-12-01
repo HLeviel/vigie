@@ -139,12 +139,38 @@ aws iam put-role-policy --role-name vigie-radar --policy-name state-access \
   --policy-document file://state-access.json
 ```
 
-### Module `match` : permission Bedrock (seulement si `embeddings.provider: bedrock`)
+### Module `match` : embeddings Bedrock (Cohere Embed v4)
 
-Un deuxième document donne `bedrock:InvokeModel` sur les **seuls** modèles utilisés, jamais `*`
-(`bedrock-access.json`, à attacher au même rôle avec `put-role-policy`). L'ARN d'un modèle de
-fondation a la forme ci-dessous (forme standard, non vérifiée sur ton compte : région et modèle
-doivent être activés dans Bedrock) :
+Le fournisseur `bedrock` ne gère qu'**une famille de modèles : Cohere Embed v4** (multilingue, contexte de
+128 000 jetons). Amazon Titan Text Embeddings V2 et Cohere Embed Multilingual v3 ne sont plus proposés dans
+`us-west-1` : leur prise en charge est retirée du code. `vigie match check` refuse tout autre modèle et cite
+les formes acceptées : `cohere.embed-v4` ou `cohere.embed-v4:0`, avec ou sans préfixe de profil d'inférence
+(`us.`, `eu.`, `global.`). L'identifiant est toujours lu dans `match.embeddings.model`.
+
+**Profil d'inférence** : d'après la documentation AWS, Embed v4 n'est appelable directement
+(`cohere.embed-v4:0`) que dans peu de régions (`us-east-1`, `eu-west-1`, `ap-northeast-1`). Depuis
+`us-west-1`, il faut le profil géographique `us.cohere.embed-v4:0`, qui répartit les appels entre
+`us-east-1`, `us-east-2`, `us-west-1` et `us-west-2`. Configuration dans `config/radar.yaml` :
+
+```yaml
+match:
+  embeddings:
+    provider: bedrock
+    model: "us.cohere.embed-v4:0"   # profil d'inférence ; `cohere.embed-v4:0` pour un appel direct
+    region: us-west-1               # facultatif : défaut = région de la session AWS (celle du workflow)
+    dimensions: 1024                # facultatif : 256, 512, 1024 ou 1536 (défaut du modèle : 1536)
+```
+
+`region` permet d'appeler Bedrock dans une autre région que le bucket S3 ; `dimensions` fixe la dimension
+de sortie (256, 512, 1024 ou 1536 ; 1536 si absente, défaut du modèle). Changer de modèle ou de
+dimension change le nom de l'embedder (`bedrock:<modèle>@<dimension>`) : les offres et le profil sont
+réencodés, les anciens vecteurs restent en base.
+
+**Permissions IAM** : un deuxième document donne `bedrock:InvokeModel` sur les **seuls** ARN utilisés,
+jamais `*` (`bedrock-access.json`, à attacher au même rôle avec `put-role-policy`).
+
+- *Avec* un profil d'inférence : l'ARN du **profil** **et** l'ARN du **modèle de fondation dans chaque
+  région de destination** (ici les quatre régions du profil `us.`) :
 
 ```json
 {
@@ -153,23 +179,36 @@ doivent être activés dans Bedrock) :
     {
       "Effect": "Allow",
       "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:<REGION>::foundation-model/<ID_DU_MODELE>"
+      "Resource": [
+        "arn:aws:bedrock:<REGION>:<COMPTE>:inference-profile/us.cohere.embed-v4:0",
+        "arn:aws:bedrock:us-east-1::foundation-model/cohere.embed-v4:0",
+        "arn:aws:bedrock:us-east-2::foundation-model/cohere.embed-v4:0",
+        "arn:aws:bedrock:us-west-1::foundation-model/cohere.embed-v4:0",
+        "arn:aws:bedrock:us-west-2::foundation-model/cohere.embed-v4:0"
+      ]
     }
   ]
 }
 ```
 
-Le modèle est celui de `match.embeddings.model` ; **seul Cohere Embed v4** est pris en charge
-(identifiant `cohere.embed-v4` ou `cohere.embed-v4:0`, tel que ta console Bedrock l'affiche : la
-documentation AWS écrit les deux), en 1024 dimensions. Remplace `<ID_DU_MODELE>` par cet identifiant.
-Comme c'est un modèle d'un fournisseur tiers, il doit en plus être activé dans la console Bedrock (non
-vérifié ici). Si Bedrock exige un profil d'inférence pour ce modèle dans ta région, il faudra autoriser
-l'ARN du profil et celui des modèles sous-jacents : la documentation AWS n'en parle pas, non couvert ici.
+- *Sans* profil (appel direct dans une région qui le permet) : le seul ARN du modèle suffit,
+  `arn:aws:bedrock:<REGION>::foundation-model/cohere.embed-v4:0`.
+
+Ces ARN suivent la forme standard : non vérifiés sur ton compte. Les identifiants exacts (avec ou sans
+`:0`) sont à reprendre tels que ta console Bedrock les affiche.
 
 ```bash
 aws iam put-role-policy --role-name vigie-radar --policy-name bedrock-access \
   --policy-document file://bedrock-access.json
 ```
+
+**Accès au modèle** : Embed v4 est un modèle tiers facturé via AWS Marketplace. Son activation se fait une
+fois, depuis la console Bedrock, par un utilisateur administrateur ; le rôle de `vigie-run` ne reçoit
+**aucune** permission Marketplace.
+
+**Localisation des données** : avec le profil `us.`, le profil et les offres sont traités dans des régions
+américaines. Pour les garder en Europe, utiliser `eu-west-1` avec `cohere.embed-v4:0` (appel direct), ou une
+région européenne avec `eu.cohere.embed-v4:0`. Le choix reste dans la configuration de `vigie-run`.
 
 ## 4. Environnement GitHub « radar » (dans `vigie-run`)
 

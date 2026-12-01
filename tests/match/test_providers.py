@@ -7,7 +7,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from vigie.match.embedders import base
 from vigie.match.embedders.base import EmbedderError, build_embedder
-from vigie.match.embedders.bedrock import DIMENSIONS, MAX_TEXTS, BedrockEmbedder
+from vigie.match.embedders.bedrock import (
+    ACCEPTED_FORMS,
+    MAX_TEXTS,
+    BedrockEmbedder,
+    is_supported_model,
+)
 from vigie.match.embedders.local import LocalEmbedder, load_sentence_transformer
 
 MODEL = "cohere.embed-v4"
@@ -25,7 +30,7 @@ def test_both_providers_are_registered() -> None:
 def test_build_embedder_uses_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     client = FakeBedrock()
     monkeypatch.setitem(base.REGISTRY, "bedrock", lambda model: BedrockEmbedder(model, client))
-    assert build_embedder("bedrock", MODEL).name == f"bedrock:{MODEL}"
+    assert build_embedder("bedrock", MODEL).name == f"bedrock:{MODEL}@1536"
 
 
 # --- local ----------------------------------------------------------------------------------------
@@ -121,21 +126,23 @@ def test_unreadable_model_is_a_safe_error(monkeypatch: pytest.MonkeyPatch) -> No
     assert "chemin-secret" not in str(exc.value)
 
 
-# --- bedrock : Cohere Embed v4 (seul modèle pris en charge) ------------------------------------
+# --- bedrock : Cohere Embed v4 (seule famille prise en charge) ---------------------------------
+
+DEFAULT_DIM = 1536  # défaut du modèle (spec 1.3) ; 256, 512, 1024 ou 1536
 
 
 class FakeBedrock:
     """Répond au format documenté ; ``by_type`` : forme « par type » (``embeddings.float``)."""
 
-    def __init__(self, vector: list[float] | None = None, by_type: bool = False) -> None:
-        self.vector = vector if vector is not None else [0.5] * DIMENSIONS
+    def __init__(self, dim: int = DEFAULT_DIM, by_type: bool = False) -> None:
+        self.dim = dim
         self.by_type = by_type
         self.calls: list[dict[str, Any]] = []
 
     def invoke_model(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(kwargs)
         texts = json.loads(kwargs["body"])["texts"]
-        vectors = [self.vector for _ in texts]
+        vectors = [[0.5] * self.dim for _ in texts]
         payload = (
             {"response_type": "embeddings_by_type", "embeddings": {"float": vectors}}
             if self.by_type
@@ -147,9 +154,9 @@ class FakeBedrock:
 def test_request_follows_the_documented_cohere_v4_format() -> None:
     client = FakeBedrock()
     embedder = BedrockEmbedder(MODEL, client)
-    assert embedder.name == f"bedrock:{MODEL}" and embedder.dim == DIMENSIONS == 1024
+    assert embedder.dim == DEFAULT_DIM  # défaut du modèle quand rien n'est configuré
     vectors = embedder.embed(["a", "b", "c"], "query")
-    assert len(vectors) == 3 and len(vectors[0]) == 1024
+    assert len(vectors) == 3 and len(vectors[0]) == DEFAULT_DIM
     assert len(client.calls) == 1
     call = client.calls[0]
     assert call["modelId"] == MODEL
@@ -158,24 +165,85 @@ def test_request_follows_the_documented_cohere_v4_format() -> None:
         "texts": ["a", "b", "c"],
         "input_type": "search_query",
         "embedding_types": ["float"],
-        "output_dimension": 1024,
+        "output_dimension": DEFAULT_DIM,
     }
 
 
-@pytest.mark.parametrize("model", ["cohere.embed-v4", "cohere.embed-v4:0"])
-def test_both_documented_identifiers_are_accepted_and_sent_as_given(model: str) -> None:
+@pytest.mark.parametrize("dim", [256, 512, 1024, 1536])
+def test_output_dimension_comes_from_the_configuration(dim: int) -> None:
+    client = FakeBedrock(dim)
+    embedder = BedrockEmbedder(MODEL, client, dimensions=dim)
+    assert embedder.dim == dim and embedder.name == f"bedrock:{MODEL}@{dim}"
+    assert len(embedder.embed(["a"], "document")[0]) == dim
+    assert json.loads(client.calls[0]["body"])["output_dimension"] == dim
+
+
+@pytest.mark.parametrize("dim", [0, 100, 768, 2048, -1])
+def test_unsupported_dimension_is_refused(dim: int) -> None:
+    with pytest.raises(EmbedderError) as exc:
+        BedrockEmbedder(MODEL, FakeBedrock(), dimensions=dim)
+    assert "256, 512, 1024, 1536" in str(exc.value)
+
+
+def test_name_includes_the_dimension_so_changing_it_re_encodes() -> None:
+    names = {BedrockEmbedder(MODEL, dimensions=d).name for d in (256, 1024, 1536)}
+    assert len(names) == 3 and f"bedrock:{MODEL}@1024" in names
+    assert BedrockEmbedder(MODEL).name == f"bedrock:{MODEL}@1536"
+    assert BedrockEmbedder("us.cohere.embed-v4:0").name != BedrockEmbedder(MODEL).name
+
+
+@pytest.mark.parametrize("kind", ["query", "document"])
+def test_input_type_depends_on_kind(kind: str) -> None:
+    client = FakeBedrock()
+    BedrockEmbedder(MODEL, client).embed(["a"], kind)  # type: ignore[arg-type]
+    expected = "search_query" if kind == "query" else "search_document"
+    assert json.loads(client.calls[0]["body"])["input_type"] == expected
+
+
+IDENTIFIERS = [
+    "cohere.embed-v4",
+    "cohere.embed-v4:0",
+    "us.cohere.embed-v4:0",
+    "eu.cohere.embed-v4:0",
+    "global.cohere.embed-v4:0",
+    "us.cohere.embed-v4",
+]
+
+
+@pytest.mark.parametrize("model", IDENTIFIERS)
+def test_identifiers_with_and_without_inference_profile_prefix_are_accepted(model: str) -> None:
+    assert is_supported_model(model)
     client = FakeBedrock()
     BedrockEmbedder(model, client).embed(["a"], "document")
-    assert client.calls[0]["modelId"] == model
+    assert client.calls[0]["modelId"] == model  # envoyé tel que configuré
 
 
-def test_documents_use_search_document() -> None:
-    client = FakeBedrock()
-    BedrockEmbedder(MODEL, client).embed(["a"], "document")
-    assert json.loads(client.calls[0]["body"])["input_type"] == "search_document"
+@pytest.mark.parametrize(
+    "model",
+    [
+        "amazon.titan-embed-text-v2:0",  # retiré : plus proposé dans us-west-1
+        "cohere.embed-multilingual-v3",  # retiré
+        "cohere.embed-english-v3",
+        "cohere.embed-v3",
+        "cohere.embed-v40",
+        "cohere.embed-v4:",
+        "cohere.embed-v4:latest",
+        "apac.cohere.embed-v4:0",  # préfixe hors de la liste de la spec
+        "xus.cohere.embed-v4:0",
+        "us.global.cohere.embed-v4:0",
+        "arn:aws:bedrock:us-west-1:123456789012:inference-profile/us.cohere.embed-v4:0",
+        "autre",
+        "",
+    ],
+)
+def test_other_models_are_refused_citing_the_accepted_forms(model: str) -> None:
+    assert not is_supported_model(model)
+    with pytest.raises(EmbedderError) as exc:
+        BedrockEmbedder(model, FakeBedrock())
+    assert ACCEPTED_FORMS in str(exc.value) and "Cohere Embed v4" in str(exc.value)
 
 
-def test_large_batches_are_split_at_the_documented_limit() -> None:
+def test_large_batches_are_split_at_96() -> None:
     client = FakeBedrock()
     texts = [f"t{n}" for n in range(MAX_TEXTS + 5)]
     vectors = BedrockEmbedder(MODEL, client).embed(texts, "document")
@@ -186,24 +254,7 @@ def test_large_batches_are_split_at_the_documented_limit() -> None:
 def test_both_documented_response_shapes_are_read() -> None:
     for by_type in (False, True):
         vectors = BedrockEmbedder(MODEL, FakeBedrock(by_type=by_type)).embed(["a", "b"], "query")
-        assert len(vectors) == 2 and len(vectors[0]) == DIMENSIONS
-
-
-@pytest.mark.parametrize(
-    "model",
-    [
-        "amazon.titan-embed-text-v2:0",
-        "cohere.embed-multilingual-v3",
-        "cohere.embed-english-v3",
-        "cohere.embed-v3",
-        "autre",
-        "",
-    ],
-)
-def test_other_models_are_refused_not_guessed(model: str) -> None:
-    with pytest.raises(EmbedderError) as exc:
-        BedrockEmbedder(model, FakeBedrock())
-    assert "Cohere Embed v4" in str(exc.value)
+        assert len(vectors) == 2 and len(vectors[0]) == DEFAULT_DIM
 
 
 def client_error(code: str, message: str = "texte-aws-confidentiel") -> ClientError:
@@ -231,28 +282,52 @@ def test_transport_error_is_generic() -> None:
         BedrockEmbedder(MODEL, Failing(BotoCoreError())).embed(["x"], "document")
 
 
+def answer(payload: Any) -> Any:
+    class Fake:
+        def invoke_model(self, **_kwargs: Any) -> Any:
+            return {"body": io.BytesIO(json.dumps(payload).encode())}
+
+    return Fake()
+
+
 @pytest.mark.parametrize(
     "payload",
     [
-        b"pas du json",
-        b"[1]",
-        b"{}",
-        b'{"embeddings": [[1.0]]}',  # un vecteur pour deux textes
-        b'{"embeddings": "abc"}',
-        b'{"embeddings": [["x"], ["y"]]}',
-        b'{"embeddings": {"int8": [[1], [2]]}}',  # le type demandé (float) est absent
+        [1],
+        {},
+        {"embeddings": "abc"},
+        {"embeddings": [["x"], ["y"]]},
+        {"embeddings": {"int8": [[1], [2]]}},  # le type demandé (float) est absent
+        {"embeddings": {"float": "abc"}},
+        {"embeddings": {"float": [[0.1] * 1536]}},  # un vecteur pour deux textes
+        {"embeddings": [[0.1] * 1536]},
+        {"embeddings": None},
     ],
 )
-def test_malformed_or_miscounted_response_is_refused(payload: bytes) -> None:
+def test_anything_but_the_two_documented_shapes_is_refused(payload: Any) -> None:
+    with pytest.raises(EmbedderError):
+        BedrockEmbedder(MODEL, answer(payload)).embed(["a", "b"], "document")
+
+
+def test_non_json_response_is_refused() -> None:
     class Bad:
         def invoke_model(self, **_kwargs: Any) -> Any:
-            return {"body": io.BytesIO(payload)}
+            return {"body": io.BytesIO(b"pas du json")}
 
     with pytest.raises(EmbedderError):
-        BedrockEmbedder(MODEL, Bad()).embed(["a", "b"], "document")
+        BedrockEmbedder(MODEL, Bad()).embed(["a"], "document")
 
 
-def test_client_is_created_lazily_and_region_errors_are_safe(
+def test_wrong_dimension_in_the_response_is_refused_by_the_embedder_itself() -> None:
+    short = {"embeddings": [[0.1] * 1024, [0.1] * 1024]}
+    with pytest.raises(EmbedderError) as exc:
+        BedrockEmbedder(MODEL, answer(short), dimensions=1536).embed(["a", "b"], "document")
+    assert "dimension" in str(exc.value)
+    ok = BedrockEmbedder(MODEL, answer(short), dimensions=1024).embed(["a", "b"], "document")
+    assert len(ok) == 2
+
+
+def test_client_is_created_lazily_in_the_configured_region(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import boto3
@@ -264,11 +339,20 @@ def test_client_is_created_lazily_and_region_errors_are_safe(
         return FakeBedrock()
 
     monkeypatch.setattr(boto3, "client", fake_client)
-    embedder = BedrockEmbedder(MODEL)
+    embedder = BedrockEmbedder(MODEL, region="us-west-1")
     assert created == []  # rien avant le premier appel
     embedder.embed(["x"], "document")
     embedder.embed(["y"], "document")
     assert [service for service, _ in created] == ["bedrock-runtime"]
+    assert created[0][1]["region_name"] == "us-west-1"
+
+    created.clear()
+    BedrockEmbedder(MODEL).embed(["x"], "document")  # sans région : celle de la session AWS
+    assert created[0][1]["region_name"] is None
+
+
+def test_region_errors_are_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    import boto3
 
     def no_region(*_a: Any, **_k: Any) -> Any:
         raise BotoCoreError()
@@ -276,3 +360,11 @@ def test_client_is_created_lazily_and_region_errors_are_safe(
     monkeypatch.setattr(boto3, "client", no_region)
     with pytest.raises(EmbedderError):
         BedrockEmbedder(MODEL).embed(["x"], "document")
+
+
+def test_build_embedder_passes_region_and_dimensions(monkeypatch: pytest.MonkeyPatch) -> None:
+    embedder = build_embedder(
+        "bedrock", "us.cohere.embed-v4:0", region="us-west-1", dimensions=1024
+    )
+    assert isinstance(embedder, BedrockEmbedder)
+    assert embedder.name == "bedrock:us.cohere.embed-v4:0@1024"

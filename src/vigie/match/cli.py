@@ -13,8 +13,9 @@ from typing import Annotated
 
 import typer
 
-from vigie.match.config import MatchConfig
+from vigie.match.config import DEFAULT_BEDROCK_DIMENSION, MatchConfig
 from vigie.match.embedders.base import Embedder, EmbedderError, build_embedder
+from vigie.match.embedders.bedrock import ACCEPTED_FORMS, is_supported_model
 from vigie.match.evaluation.csvio import CsvError, export_csv, read_import
 from vigie.match.evaluation.dataset import (
     MIN_LABELED,
@@ -83,7 +84,16 @@ def check(config: ConfigOption = None) -> None:
             raise _fail("embeddings local : installer l'extra « local » (uv sync --extra local)")
         typer.echo("embeddings local : sentence-transformers installé (modèle non vérifié ici)")
     else:
-        typer.echo("embeddings bedrock : authentification par OIDC (rien à vérifier ici)")
+        if not is_supported_model(match.embeddings.model):
+            raise _fail(
+                "embeddings bedrock : modèle non pris en charge, seul Cohere Embed v4 l'est "
+                f"({ACCEPTED_FORMS})"
+            )
+        typer.echo(
+            "embeddings bedrock : Cohere Embed v4, dimension "
+            f"{match.embeddings.dimensions or DEFAULT_BEDROCK_DIMENSION}, authentification par "
+            "OIDC (rien à vérifier ici)"
+        )
 
     settings = Settings()
     if match.llm.enabled:
@@ -206,7 +216,7 @@ def label(
     if import_ and (n is not None or relabel):
         raise _fail("--n et --relabel ne s'appliquent pas à --import")
     match, profile = _match_setup(config)
-    key = scoring_key(match, profile, f"{match.embeddings.provider}:{match.embeddings.model}")
+    key = scoring_key(match, profile, match.embeddings.embedder_name)
     if import_:
         _import_labels(db, profile, import_, dry_run)
         return
@@ -296,14 +306,14 @@ def _import_labels(db: Path | None, profile: Profile, files: list[Path], dry_run
 def _embedders(match: MatchConfig) -> list[Embedder]:
     """Modèle configuré puis candidats, sans doublon."""
     wanted = [match.embeddings, *match.evaluation.candidates]
-    seen: set[tuple[str, str]] = set()
+    seen: set[str] = set()
     built: list[Embedder] = []
     for entry in wanted:
-        if (entry.provider, entry.model) in seen:
+        if entry.embedder_name in seen:  # deux dimensions d'un même modèle sont deux candidats
             continue
-        seen.add((entry.provider, entry.model))
+        seen.add(entry.embedder_name)
         try:
-            built.append(build_embedder(entry.provider, entry.model))
+            built.append(build_embedder(entry.provider, entry.model, **entry.options()))
         except EmbedderError as exc:
             raise _fail(f"embeddings : {exc}") from None
     return built
