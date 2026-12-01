@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Callable, Sequence
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 Kind = Literal["query", "document"]
 
@@ -19,20 +19,21 @@ class Embedder(Protocol):
     def embed(self, texts: list[str], kind: Kind) -> list[list[float]]: ...
 
 
-EmbedderFactory = Callable[[str], Embedder]
+EmbedderFactory = Callable[..., Embedder]
 
 # provider -> fabrique(modèle). Les fournisseurs s'inscrivent dans ``embedders/__init__.py``.
 REGISTRY: dict[str, EmbedderFactory] = {}
 
 
-def build_embedder(provider: str, model: str) -> Embedder:
+def build_embedder(provider: str, model: str, **options: Any) -> Embedder:
+    """Embedder du fournisseur ; ``options`` : ``region`` et ``dimensions`` (bedrock)."""
     import vigie.match.embedders  # noqa: F401  (inscrit les fournisseurs)
 
     try:
         factory = REGISTRY[provider]
     except KeyError:
         raise EmbedderError(f"fournisseur d'embeddings indisponible : {provider}") from None
-    return factory(model)
+    return factory(model, **options)
 
 
 def normalize_vector(vector: Sequence[float]) -> list[float]:

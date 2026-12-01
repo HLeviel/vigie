@@ -538,3 +538,38 @@ def test_model_readme_documents_the_llm_stage_and_its_privacy() -> None:
         assert needle in text, needle
     # aucun identifiant de modèle réel dans la documentation du modèle de dépôt
     assert "<fournisseur>/<modèle>" in text
+
+
+def test_model_readme_documents_cohere_embed_v4_on_bedrock() -> None:
+    """Section 5 de la spec `match` 1.3 : profil d'inférence, ARN, Marketplace, localisation."""
+    text = (MODEL / "README.md").read_text()
+    for needle in (
+        "qu'**une famille de modèles : Cohere Embed v4**",
+        "cohere.embed-v4:0",
+        "us.cohere.embed-v4:0",
+        "eu.cohere.embed-v4:0",
+        "`us-east-1`, `us-east-2`, `us-west-1` et `us-west-2`",
+        "inference-profile/us.cohere.embed-v4:0",
+        "AWS Marketplace",
+        "aucune** permission Marketplace",
+        "Localisation des données",
+        "`region`",
+        "`dimensions`",
+        "bedrock:<modèle>@<dimension>",
+    ):
+        assert needle in text, needle
+    assert "amazon.titan-embed" not in text and "cohere.embed-multilingual" not in text
+
+
+def test_bedrock_policy_in_the_readme_lists_the_profile_and_each_destination_region() -> None:
+    policies = [b for b in aws_doc_blocks() if "bedrock:InvokeModel" in json.dumps(b)]
+    [policy] = policies
+    [statement] = policy["Statement"]
+    assert statement["Action"] == "bedrock:InvokeModel" and statement["Effect"] == "Allow"
+    resources = statement["Resource"]
+    assert resources[0].endswith(":inference-profile/us.cohere.embed-v4:0")
+    assert sorted(resources[1:]) == [
+        f"arn:aws:bedrock:{region}::foundation-model/cohere.embed-v4:0"
+        for region in ("us-east-1", "us-east-2", "us-west-1", "us-west-2")
+    ]
+    assert "*" not in json.dumps(resources)  # jamais de joker

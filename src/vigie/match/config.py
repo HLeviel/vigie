@@ -5,7 +5,7 @@ l'évaluation (M2) n'en a pas fixé un, ``embeddings.model`` est obligatoire.
 """
 
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,9 +14,36 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Cohere Embed v4 : dimensions de sortie documentées (défaut du modèle : 1536).
+BEDROCK_DIMENSIONS = (256, 512, 1024, 1536)
+DEFAULT_BEDROCK_DIMENSION = 1536
+
+
 class EmbeddingsConfig(_Strict):
     provider: Literal["local", "bedrock"]
     model: str = Field(min_length=1)
+    # bedrock seulement : région de l'appel (défaut : région de la session AWS) et dimension.
+    region: str | None = Field(default=None, pattern=r"^[a-z]{2}(?:-[a-z]+)+-\d+$")
+    dimensions: Literal[256, 512, 1024, 1536] | None = None
+
+    @model_validator(mode="after")
+    def _bedrock_options_only(self) -> Self:
+        if self.provider != "bedrock" and (self.region is not None or self.dimensions is not None):
+            raise ValueError("region et dimensions ne s'appliquent qu'au fournisseur bedrock")
+        return self
+
+    @property
+    def embedder_name(self) -> str:
+        """Nom de l'embedder, identique à ``Embedder.name`` sans le construire : ``local:<modèle>``
+        ou ``bedrock:<modèle>@<dimension>`` (changer de modèle ou de dimension réencode)."""
+        if self.provider == "bedrock":
+            return f"bedrock:{self.model}@{self.dimensions or DEFAULT_BEDROCK_DIMENSION}"
+        return f"{self.provider}:{self.model}"
+
+    def options(self) -> dict[str, Any]:
+        """Options transmises au fournisseur : seulement celles qui sont renseignées."""
+        found = {"region": self.region, "dimensions": self.dimensions}
+        return {key: value for key, value in found.items() if value is not None}
 
 
 class WeightsConfig(_Strict):

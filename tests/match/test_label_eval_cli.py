@@ -186,3 +186,52 @@ def test_a_newer_database_is_refused(setup: dict[str, Path]) -> None:
         conn.execute("PRAGMA user_version = 999")
     result = invoke(setup, "label")
     assert result.exit_code == 1 and "plus récente" in result.output
+
+
+PROFILE_ID = "provider: bedrock, model: us.cohere.embed-v4:0, region: us-west-1"
+
+
+def test_eval_compares_two_dimensions_of_the_same_bedrock_model(
+    setup: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 1.3 : l'évaluation peut comparer deux dimensions (deux noms, donc deux candidats)."""
+    seen: list[dict[str, object]] = []
+
+    def bedrock(model: str, **options: object) -> FakeEmbedder:
+        seen.append({"model": model, **options})
+        return FakeEmbedder(name=f"bedrock:{model}@{options.get('dimensions', 1536)}")
+
+    monkeypatch.setitem(base.REGISTRY, "bedrock", bedrock)
+    setup["config"].write_text(
+        SEARCHES + f"match:\n  enabled: true\n  profile: {setup['profile']}\n"
+        "  embeddings:\n    provider: bedrock\n    model: us.cohere.embed-v4:0\n"
+        "    region: us-west-1\n    dimensions: 1024\n"
+        "  evaluation:\n    candidates:\n"
+        f"      - {{ {PROFILE_ID}, dimensions: 1536 }}\n"
+        f"      - {{ {PROFILE_ID}, dimensions: 1024 }}\n"
+    )
+    label_fixture(setup)
+    out = setup["tmp"] / "r.md"
+    result = invoke(setup, "eval", "--output", str(out))
+    assert result.exit_code == 0, result.output
+    assert [o["dimensions"] for o in seen] == [1024, 1536]  # le doublon exact est ignoré
+    assert all(o["region"] == "us-west-1" and o["model"] == "us.cohere.embed-v4:0" for o in seen)
+    report = out.read_text()
+    assert "emb:bedrock:us.cohere.embed-v4:0@1024" in report
+    assert "emb:bedrock:us.cohere.embed-v4:0@1536" in report
+
+
+def test_label_key_uses_the_embedder_name_with_its_dimension(
+    setup: dict[str, Path],
+) -> None:
+    """La clé de scoring (donc la stratification de `label`) suit le nom exact de l'embedder."""
+    from vigie.match.runner import key_for
+    from vigie.radar.config import resolve_config
+
+    setup["config"].write_text(
+        SEARCHES + f"match:\n  profile: {setup['profile']}\n"
+        "  embeddings: { provider: bedrock, model: us.cohere.embed-v4:0, dimensions: 1024 }\n"
+    )
+    cfg = resolve_config(setup["config"]).match
+    assert cfg is not None
+    assert key_for(cfg).model == "bedrock:us.cohere.embed-v4:0@1024"

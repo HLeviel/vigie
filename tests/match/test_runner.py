@@ -181,7 +181,4 @@ def test_default_key_name_matches_the_real_embedders_naming() -> None:
         ).name
         == "local:fictif"
     )
-    assert (
-        BedrockEmbedder("amazon.titan-embed-text-v2:0", object()).name
-        == "bedrock:amazon.titan-embed-text-v2:0"
-    )
+    assert BedrockEmbedder("cohere.embed-v4", object()).name == "bedrock:cohere.embed-v4@1536"

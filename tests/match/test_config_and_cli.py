@@ -224,26 +224,85 @@ def test_check_local_provider_needs_the_extra(
     assert ok.exit_code == 0 and "sentence-transformers installé" in ok.output
 
 
-def test_check_bedrock_provider_needs_no_secret(
+def bedrock_config(tmp_path: Path, embeddings: str) -> Path:
+    return write_setup(tmp_path, f"  enabled: true\n  embeddings: {embeddings}\n")
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["cohere.embed-v4", "cohere.embed-v4:0", "us.cohere.embed-v4:0", "eu.cohere.embed-v4:0"],
+)
+def test_check_bedrock_accepts_cohere_embed_v4_without_any_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    clear_env(monkeypatch, tmp_path)
+    cfg = bedrock_config(tmp_path, f"{{ provider: bedrock, model: {model}, dimensions: 1024 }}")
+    result = runner.invoke(root, ["match", "check", "--config", str(cfg)])
+    assert result.exit_code == 0, result.output
+    assert "Cohere Embed v4, dimension 1024" in result.output and "OIDC" in result.output
+    assert model not in result.output  # le modèle saisi n'est pas répété
+
+
+def test_check_bedrock_default_dimension_is_the_models_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clear_env(monkeypatch, tmp_path)
-    cfg = write_setup(tmp_path, "  enabled: true\n  embeddings: { provider: bedrock, model: m }\n")
+    cfg = bedrock_config(tmp_path, "{ provider: bedrock, model: us.cohere.embed-v4:0 }")
     result = runner.invoke(root, ["match", "check", "--config", str(cfg)])
-    assert result.exit_code == 0 and "bedrock" in result.output
+    assert result.exit_code == 0 and "dimension 1536" in result.output
 
 
-def test_evaluation_candidates_are_validated() -> None:
+@pytest.mark.parametrize(
+    "model",
+    [
+        "amazon.titan-embed-text-v2:0",
+        "cohere.embed-multilingual-v3",
+        "autre-modele",
+        "cohere.embed-v3",
+    ],
+)
+def test_check_bedrock_refuses_other_models_citing_the_accepted_forms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    clear_env(monkeypatch, tmp_path)
+    cfg = bedrock_config(tmp_path, f"{{ provider: bedrock, model: {model} }}")
+    result = runner.invoke(root, ["match", "check", "--config", str(cfg)])
+    assert result.exit_code == 1
+    assert "seul Cohere Embed v4 l'est" in result.output
+    assert "cohere.embed-v4 ou cohere.embed-v4:0" in result.output
+    assert "us., eu., global." in result.output
+
+
+def test_embeddings_region_and_dimensions_are_validated() -> None:
     ok = config_text(
-        "match:\n  embeddings: { provider: local, model: a }\n"
-        "  evaluation: { candidates: [ { provider: bedrock, model: b } ] }\n"
+        "match:\n  embeddings:\n"
+        "    { provider: bedrock, model: m, region: us-west-1, dimensions: 1024 }\n"
     )
-    cfg = load_config_text(ok).match
-    assert cfg is not None and cfg.evaluation.candidates[0].provider == "bedrock"
+    entry = load_config_text(ok).match.embeddings  # type: ignore[union-attr]
+    assert (entry.region, entry.dimensions) == ("us-west-1", 1024)
+    assert entry.options() == {"region": "us-west-1", "dimensions": 1024}
+    assert entry.embedder_name == "bedrock:m@1024"
+    bare = MatchConfig.model_validate({"embeddings": {"provider": "bedrock", "model": "m"}})
+    assert bare.embeddings.options() == {}  # rien d'imposé : défauts du fournisseur
+    assert bare.embeddings.embedder_name == "bedrock:m@1536"
+
+
+@pytest.mark.parametrize(
+    "embeddings",
+    [
+        "{ provider: bedrock, model: m, dimensions: 768 }",
+        "{ provider: bedrock, model: m, dimensions: 2048 }",
+        "{ provider: bedrock, model: m, region: Ouest }",
+        "{ provider: bedrock, model: m, region: us-west }",
+        "{ provider: local, model: m, region: us-west-1 }",
+        "{ provider: local, model: m, dimensions: 1024 }",
+    ],
+)
+def test_invalid_embeddings_options_are_refused(embeddings: str) -> None:
     with pytest.raises(ConfigError):
-        load_config_text(
-            config_text(
-                "match:\n  embeddings: { provider: local, model: a }\n"
-                "  evaluation: { candidates: [ { provider: autre, model: b } ] }\n"
-            )
-        )
+        load_config_text(config_text(f"match: {{ embeddings: {embeddings} }}\n"))
+
+
+def test_local_embedder_name_is_unchanged() -> None:
+    entry = MatchConfig.model_validate({"embeddings": {"provider": "local", "model": "m"}})
+    assert entry.embeddings.embedder_name == "local:m" and entry.embeddings.options() == {}

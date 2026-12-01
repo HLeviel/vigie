@@ -1,46 +1,67 @@
 """Fournisseur ``bedrock`` : embeddings AWS Bedrock, authentification par OIDC (aucun secret).
 
-Deux familles de modèles, dont le format de requête vient de la documentation AWS :
-- **Amazon Titan Text Embeddings V2** : ``inputText``, ``dimensions``, ``normalize`` ; réponse
-  ``embedding`` ; un texte par appel ;
-- **Cohere Embed Multilingual v3** : ``texts``, ``input_type`` (``search_query`` ou
-  ``search_document``) ; réponse ``embeddings`` ; plusieurs textes par appel.
-Les autres familles ont d'autres formats, non vérifiés : elles sont refusées plutôt que devinées.
+Une seule famille est prise en charge : **Cohere Embed v4** (section 5 de la spec ``match``).
+L'identifiant vient toujours de ``match.embeddings.model`` ; le code reconnaît la famille à
+``cohere.embed-v4`` (avec ou sans ``:0``), avec ou sans préfixe de profil d'inférence (``us.``,
+``eu.``, ``global.``). Tout autre modèle est refusé : leur format n'est pas vérifié.
+
+Requête (``InvokeModel``) : ``texts``, ``input_type`` (``search_query`` si ``kind`` vaut ``query``,
+``search_document`` sinon), ``embedding_types: ["float"]``, ``output_dimension``. Réponse : les
+deux formes documentées (``embeddings: [[…]]`` ou ``embeddings: {"float": [[…]]}``), le reste est
+refusé ; le nombre de vecteurs et leur dimension sont vérifiés.
 
 Aucun nom de modèle, texte ou message d'erreur AWS dans les exceptions : le code d'erreur AWS
 (``AccessDeniedException``…) seulement.
 """
 
 import json
+import re
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from vigie.match.config import BEDROCK_DIMENSIONS, DEFAULT_BEDROCK_DIMENSION
 from vigie.match.embedders.base import EmbedderError, Kind
 
-TITAN_V2_PREFIX = "amazon.titan-embed-text-v2"
-COHERE_V3_PREFIX = "cohere.embed-multilingual-v3"
-# Dimensions : Titan, demandée explicitement (valeur de l'API, non vérifiée en réel) ; Cohere v3,
-# 1024 selon des sources AWS (non vérifié en réel). La longueur de chaque réponse est contrôlée.
-DIMENSIONS = 1024
-COHERE_MAX_TEXTS = 96  # textes par appel (limite non vérifiée sur Bedrock) ; l'appelant envoie 64
+# `cohere.embed-v4`, `cohere.embed-v4:0`, `us.cohere.embed-v4:0`, `eu.…`, `global.…`
+_MODEL_ID = re.compile(r"^(?:(?:us|eu|global)\.)?cohere\.embed-v4(?::\d+)?$")
+ACCEPTED_FORMS = (
+    "cohere.embed-v4 ou cohere.embed-v4:0, avec ou sans préfixe de profil d'inférence "
+    "(us., eu., global.)"
+)
+# Textes par appel : limite de Cohere, à confirmer sur Bedrock (en cas d'écart, s'arrêter et
+# demander). L'appelant en envoie 64 à la fois.
+MAX_TEXTS = 96
+
+
+def is_supported_model(model: str) -> bool:
+    return _MODEL_ID.match(model) is not None
 
 
 class BedrockEmbedder:
-    def __init__(self, model: str, client: Any | None = None) -> None:
-        if model.startswith(TITAN_V2_PREFIX):
-            self._family = "titan"
-        elif model.startswith(COHERE_V3_PREFIX):
-            self._family = "cohere"
-        else:
+    def __init__(
+        self,
+        model: str,
+        client: Any | None = None,
+        *,
+        region: str | None = None,
+        dimensions: int | None = None,
+    ) -> None:
+        if not is_supported_model(model):
             raise EmbedderError(
-                "modèle Bedrock non pris en charge : seuls Amazon Titan Text Embeddings V2 "
-                f"({TITAN_V2_PREFIX}…) et Cohere Embed Multilingual v3 ({COHERE_V3_PREFIX}…) "
-                "le sont pour l'instant"
+                f"modèle Bedrock non pris en charge : seul Cohere Embed v4 l'est ({ACCEPTED_FORMS})"
+            )
+        dim = dimensions if dimensions is not None else DEFAULT_BEDROCK_DIMENSION
+        if dim not in BEDROCK_DIMENSIONS:
+            raise EmbedderError(
+                "dimension Bedrock non prise en charge : "
+                + ", ".join(str(d) for d in BEDROCK_DIMENSIONS)
             )
         self._model = model
-        self.name = f"bedrock:{model}"
-        self.dim = DIMENSIONS
+        self._region = region
+        self.dim = dim
+        # Changer de modèle ou de dimension change le nom : tout est réencodé (cache par nom).
+        self.name = f"bedrock:{model}@{dim}"
         self._client = client
 
     def _runtime(self) -> Any:
@@ -51,6 +72,7 @@ class BedrockEmbedder:
 
                 self._client = boto3.client(
                     "bedrock-runtime",
+                    region_name=self._region,  # None : région de la session AWS
                     config=Config(
                         retries={"max_attempts": 3, "mode": "standard"},
                         connect_timeout=10,
@@ -62,35 +84,33 @@ class BedrockEmbedder:
         return self._client
 
     def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
-        if self._family == "titan":
-            # Titan ne distingue pas requête et document : ``kind`` est sans effet.
-            return [self._embed_titan(text) for text in texts]
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), COHERE_MAX_TEXTS):
-            vectors.extend(self._embed_cohere(texts[start : start + COHERE_MAX_TEXTS], kind))
+        for start in range(0, len(texts), MAX_TEXTS):
+            vectors.extend(self._embed_batch(texts[start : start + MAX_TEXTS], kind))
         return vectors
 
-    def _embed_titan(self, text: str) -> list[float]:
-        body = {"inputText": text, "dimensions": self.dim, "normalize": True}
-        try:
-            return [float(x) for x in self._invoke(body)["embedding"]]
-        except (KeyError, TypeError, ValueError):
-            raise EmbedderError("réponse Bedrock inattendue") from None
-
-    def _embed_cohere(self, texts: list[str], kind: Kind) -> list[list[float]]:
+    def _embed_batch(self, texts: list[str], kind: Kind) -> list[list[float]]:
+        # ``truncate`` et ``max_tokens`` ne sont pas envoyés : nos textes (2 000 caractères au plus)
+        # sont très en dessous de la limite de contexte (128 000 jetons).
         body = {
             "texts": texts,
             "input_type": "search_query" if kind == "query" else "search_document",
-            # texte trop long : coupé en fin plutôt que refusé (paramètre non vérifié en réel)
-            "truncate": "END",
+            "embedding_types": ["float"],
+            "output_dimension": self.dim,
         }
+        payload = self._invoke(body)
         try:
-            embeddings = self._invoke(body)["embeddings"]
+            embeddings = payload["embeddings"]
+            if isinstance(embeddings, dict):  # forme « par type » : {"float": [[...], ...]}
+                embeddings = embeddings["float"]
             if not isinstance(embeddings, list) or len(embeddings) != len(texts):
                 raise ValueError
-            return [[float(x) for x in vector] for vector in embeddings]
+            vectors = [[float(x) for x in vector] for vector in embeddings]
         except (KeyError, TypeError, ValueError):
             raise EmbedderError("réponse Bedrock inattendue") from None
+        if any(len(vector) != self.dim for vector in vectors):
+            raise EmbedderError("dimension de vecteur Bedrock inattendue")
+        return vectors
 
     def _invoke(self, body: dict[str, Any]) -> dict[str, Any]:
         try:

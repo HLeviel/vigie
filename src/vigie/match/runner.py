@@ -146,7 +146,9 @@ def _run(
     report: MatchReport,
 ) -> tuple[Profile, ScoringKey]:
     profile = load_profile_file(config.profile)
-    embedder = embedder_factory(config.embeddings.provider, config.embeddings.model)
+    embedder = embedder_factory(
+        config.embeddings.provider, config.embeddings.model, **config.embeddings.options()
+    )
     key = scoring_key(config, profile, embedder.name)
     scores = ScoreStore(store)
     embeddings = EmbeddingStore(store)
@@ -178,10 +180,10 @@ def _run(
 def key_for(config: MatchConfig, embedder_name: str | None = None) -> ScoringKey:
     """Clé de scoring d'après la configuration, sans appel réseau (profil lu, rien d'autre).
 
-    Le nom d'un embedder est toujours ``<fournisseur>:<modèle>``.
+    Le nom d'un embedder : ``local:<modèle>`` ou ``bedrock:<modèle>@<dimension>``.
     """
     profile = load_profile_file(config.profile)
-    name = embedder_name or f"{config.embeddings.provider}:{config.embeddings.model}"
+    name = embedder_name or config.embeddings.embedder_name
     key = scoring_key(config, profile, name)
     if config.llm.enabled and config.llm.model is not None:  # score final : LLM s'il existe
         return replace(key, llm=llm_key(config.llm, profile, key.min_score))
