@@ -1,5 +1,7 @@
 """Interface en ligne de commande : ``vigie cv check`` (étape 1 ; les autres commandes suivent).
 
+Le contrôle de la page 1 et des gabarits viendra avec le rendu (étape 4).
+
 Comme pour ``radar`` et ``match``, la sortie n'affiche que des compteurs, des noms de variables et
 des positions : jamais le contenu du CV, ni un secret.
 """
@@ -45,9 +47,10 @@ def check(config: ConfigOption = None) -> None:
         raise _fail(str(exc)) from None
     typer.echo(
         f"CV de référence valide : {len(source.summary)} phrase(s) d'accroche, "
-        f"{len(source.experiences)} expérience(s), {source.achievement_count()} réalisation(s), "
-        f"{len(source.projects)} projet(s), {len(source.education)} formation(s), "
-        f"{len(source.certifications)} certification(s), {len(source.languages)} langue(s)"
+        f"{len(source.career)} emploi(s), {len(source.achievements)} accomplissement(s), "
+        f"{len(source.skills_groups)} groupe(s) de compétences, {len(source.education)} "
+        f"formation(s), {len(source.certifications)} certification(s), "
+        f"{len(source.languages)} langue(s)"
     )
     typer.echo(f"empreinte du CV : {source.cv_hash[:12]}")
     _check_profile_consistency(resolved.match.profile if resolved.match else None, source)

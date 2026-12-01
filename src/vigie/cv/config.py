@@ -32,7 +32,7 @@ class CvLlmConfig(_Strict):
     provider: Literal["openrouter"] = "openrouter"
     model: Annotated[str, Field(pattern=_MODEL_ID)] | None = None
     temperature: float = Field(default=0.2, ge=0, le=2)
-    max_tokens: int = Field(default=2500, gt=0)
+    max_tokens: int = Field(default=3000, gt=0)
     max_repairs: int = Field(default=2, ge=0)
 
     @model_validator(mode="after")
@@ -50,8 +50,9 @@ class CvConfig(_Strict):
     enabled: bool = False
     source: Path = DEFAULT_CV_PATH
     language: Literal["auto", "fr", "en"] = "auto"
-    pages: Literal[1, 2] = 1
-    max_bullets_per_experience: int = Field(default=4, gt=0)
+    # Ordre chronologique de la page 2 : du plus récent au plus ancien par défaut.
+    order: Literal["recent_first", "oldest_first"] = "recent_first"
+    key_max: int = Field(default=3, gt=0)  # accomplissements au plus dans la section clé
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
     letter: LetterConfig = Field(default_factory=LetterConfig)
     llm: CvLlmConfig = Field(default_factory=CvLlmConfig)

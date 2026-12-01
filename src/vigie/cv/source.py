@@ -86,21 +86,19 @@ class SummarySource(_Strict):
     text: Text
 
 
-class Achievement(_Strict):
-    id: Id
-    text: Text
-    skills: Skills = Field(default_factory=list)
-    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+class Job(_Strict):
+    """Emploi du parcours professionnel (page 1) : recopié tel quel au rendu, jamais réécrit."""
 
-
-class Experience(_Strict):
     id: Id
     title: Text
-    company: Text
+    employer: Text
     location: str | None = None
     start: Month
     end: OptionalMonth = None  # None : en cours
-    achievements: list[Achievement] = Field(default_factory=list)
+    description: Annotated[str, AfterValidator(normalize_spaces)] = (
+        ""  # secteur, employeur, clients
+    )
+    sectors: list[Text] = Field(default_factory=list)  # termes que le LLM peut mettre en gras
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -109,13 +107,29 @@ class Experience(_Strict):
         return self
 
 
-class Project(_Strict):
+class Achievement(_Strict):
+    """Accomplissement (page 2) rattaché à un emploi ; ses dates, titre et client sont recopiés."""
+
     id: Id
-    name: Text
-    url: str | None = None
+    job: Id
+    client: Text | None = None  # doit figurer mot pour mot dans la description de l'emploi
+    start: Month
+    end: OptionalMonth = None  # None : en cours
+    title: Text
     text: Text
     skills: Skills = Field(default_factory=list)
-    text_en: Text | None = None
+    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.end is not None and self.end < self.start:
+            raise ValueError("end doit être postérieur ou égal à start")
+        return self
+
+
+class SkillGroup(_Strict):
+    name: Text
+    items: Skills = Field(default_factory=list)
 
 
 class Education(_Strict):
@@ -139,8 +153,9 @@ class Language(_Strict):
 class CvSource(_Strict):
     identity: Identity
     summary: list[SummarySource] = Field(default_factory=list)
-    experiences: list[Experience] = Field(default_factory=list)
-    projects: list[Project] = Field(default_factory=list)
+    career: list[Job] = Field(default_factory=list)
+    achievements: list[Achievement] = Field(default_factory=list)
+    skills_groups: list[SkillGroup] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     certifications: list[Certification] = Field(default_factory=list)
     languages: list[Language] = Field(default_factory=list)
@@ -155,25 +170,45 @@ class CvSource(_Strict):
             seen.add(source_id)
         return self
 
+    @model_validator(mode="after")
+    def _achievements_fit_their_job(self) -> Self:
+        # Les messages désignent une position (à partir de 1), jamais une valeur saisie.
+        jobs = {job.id: job for job in self.career}
+        for position, item in enumerate(self.achievements, start=1):
+            job = jobs.get(item.job)
+            if job is None:
+                raise ValueError(f"accomplissement {position} : emploi de rattachement inconnu")
+            if item.start < job.start:
+                raise ValueError(
+                    f"accomplissement {position} : début antérieur à celui de l'emploi"
+                )
+            if job.end is not None and (item.end is None or item.end > job.end):
+                raise ValueError(
+                    f"accomplissement {position} : fin postérieure à celle de l'emploi"
+                )
+            if item.client is not None and item.client not in job.description:
+                raise ValueError(
+                    f"accomplissement {position} : client absent de la description de l'emploi"
+                )
+        return self
+
     def all_ids(self) -> Iterator[str]:
         yield from (item.id for item in self.summary)
-        for exp in self.experiences:
-            yield exp.id
-            yield from (achievement.id for achievement in exp.achievements)
-        yield from (project.id for project in self.projects)
+        yield from (job.id for job in self.career)
+        yield from (item.id for item in self.achievements)
         yield from (item.id for item in self.education)
         yield from (item.id for item in self.certifications)
 
     def normalized_content(self) -> dict[str, Any]:
         """Contenu normalisé hors ``identity``, indépendant de la mise en forme du YAML et de
-        l'ordre des compétences (l'ordre des expériences, des puces et des sections est conservé).
+        l'ordre des compétences (l'ordre des emplois, des accomplissements et des sections est
+        conservé).
         """
         data = self.model_dump(mode="json", exclude={"identity"})
-        for exp in data["experiences"]:
-            for achievement in exp["achievements"]:
-                achievement["skills"] = sorted(achievement["skills"])
-        for project in data["projects"]:
-            project["skills"] = sorted(project["skills"])
+        for achievement in data["achievements"]:
+            achievement["skills"] = sorted(achievement["skills"])
+        for group in data["skills_groups"]:
+            group["items"] = sorted(group["items"])
         return data
 
     @property
@@ -184,9 +219,6 @@ class CvSource(_Strict):
             self.normalized_content(), sort_keys=True, ensure_ascii=False, separators=(",", ":")
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-    def achievement_count(self) -> int:
-        return sum(len(exp.achievements) for exp in self.experiences)
 
 
 def _format_errors(exc: ValidationError) -> str:
@@ -221,7 +253,7 @@ def load_cv_file(path: Path) -> CvSource:
 
 
 def compare_with_profile(cv: CvSource, profile: Profile) -> list[str]:
-    """Divergences entre les expériences du CV et celles de ``profile.yaml`` (section 3).
+    """Divergences entre le parcours (``career``) et les expériences de ``profile.yaml``.
 
     Rapprochement par employeur (forme normalisée). Les messages désignent une position et un
     champ, jamais une valeur saisie. Ne lève rien : ce sont des signalements, pas des erreurs.
@@ -233,21 +265,21 @@ def compare_with_profile(cv: CvSource, profile: Profile) -> list[str]:
         if exp.company
     }
     matched: set[int] = set()
-    for position, exp in enumerate(cv.experiences, start=1):
-        found = profile_by_company.get(normalize_skill(exp.company))
+    for position, job in enumerate(cv.career, start=1):
+        found = profile_by_company.get(normalize_skill(job.employer))
         if found is None:
-            divergences.append(f"expérience {position} du CV : employeur absent du profil")
+            divergences.append(f"emploi {position} du CV : employeur absent du profil")
             continue
         index, other = found
         matched.add(index)
-        where = f"expérience {position} du CV (profil : {index})"
-        if normalize_skill(exp.title) != normalize_skill(other.title):
+        where = f"emploi {position} du CV (profil : {index})"
+        if normalize_skill(job.title) != normalize_skill(other.title):
             divergences.append(f"{where} : intitulé différent")
-        if exp.start != other.start:
+        if job.start != other.start:
             divergences.append(f"{where} : début différent")
-        if exp.end != other.end:
+        if job.end != other.end:
             divergences.append(f"{where} : fin différente")
     for index in range(1, len(profile.experiences) + 1):
         if index not in matched:
-            divergences.append(f"expérience {index} du profil : absente du CV")
+            divergences.append(f"expérience {index} du profil : absente du parcours du CV")
     return divergences

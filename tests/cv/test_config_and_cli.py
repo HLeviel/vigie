@@ -29,7 +29,7 @@ def test_config_without_cv_section_is_unchanged() -> None:
 def test_commented_example_block_is_valid_once_uncommented() -> None:
     cfg = load_config_text(SEARCHES + uncommented_example())
     assert cfg.cv is not None
-    assert cfg.cv.enabled and cfg.cv.pages == 1 and cfg.cv.llm.enabled is False
+    assert cfg.cv.enabled and cfg.cv.order == "recent_first" and cfg.cv.key_max == 3
 
 
 def test_defaults_follow_the_spec() -> None:
@@ -37,15 +37,18 @@ def test_defaults_follow_the_spec() -> None:
     assert cfg.enabled is False
     assert cfg.weights.semantic == 0.7 and cfg.weights.lexical == 0.3
     assert cfg.letter.max_words == 250
-    assert cfg.llm.max_repairs == 2 and cfg.llm.max_tokens == 2500 and cfg.llm.temperature == 0.2
+    assert cfg.order == "recent_first" and cfg.key_max == 3
+    assert cfg.llm.max_repairs == 2 and cfg.llm.max_tokens == 3000 and cfg.llm.temperature == 0.2
 
 
 @pytest.mark.parametrize(
     "block",
     [
-        "cv: {pages: 3}",
+        "cv: {pages: 2}",
+        "cv: {max_bullets_per_experience: 4}",
+        "cv: {order: random}",
+        "cv: {key_max: 0}",
         "cv: {language: de}",
-        "cv: {max_bullets_per_experience: 0}",
         "cv: {unknown: 1}",
         "cv: {llm: {enabled: true}}",
         "cv: {llm: {model: sans-fournisseur}}",
@@ -74,12 +77,12 @@ def test_check_reports_counts_hash_and_consistency(tmp_path: Path) -> None:
     config = write_config(tmp_path, f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n")
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
     assert result.exit_code == 0, result.output
-    assert "2 expérience(s), 3 réalisation(s)" in result.output
+    assert "3 emploi(s), 17 accomplissement(s), 3 groupe(s) de compétences" in result.output
     assert "empreinte du CV :" in result.output
     assert "divergence(s)" in result.output  # les exemples cv et profil sont indépendants
     assert "rédaction LLM : désactivée" in result.output
     # aucune valeur du CV dans la sortie
-    for secret in ("Camille", "Exemple SAS", "example.com", "40 000"):
+    for secret in ("Camille", "Exemple SAS", "example.com", "40 000", "Alpha Industrie"):
         assert secret not in result.output
 
 
