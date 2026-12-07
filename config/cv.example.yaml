@@ -7,13 +7,22 @@ identity:                         # jamais envoyé au LLM
   email: "camille@example.com"
   phone: "+33 6 00 00 00 00"
   location: "Lyon"
-  links: ["https://github.com/exemple"]
+  links:                         # tous affichés, dans l'ordre saisi, sous forme courte
+    - "https://github.com/exemple"
+    - "https://www.linkedin.com/in/camille-exemple"
 
 summary:                          # phrases sources de l'accroche
   - id: sum.1
     text: "Ingénieur data et IA, 15 ans d'expérience en production."
   - id: sum.2
     text: "Spécialisé en RAG et en déploiement sur AWS."
+
+experience:                       # facultatif : lignes de synthèse de la page 1, recopiées telles quelles
+  - id: xp.prod
+    text: "12 ans en développement d'applications de données testées et monitorées en production."
+    text_en: "12 years building tested and monitored data applications in production."
+  - id: xp.ia
+    text: "5 ans en conception d'outils d'IA : recherche sémantique, RAG, évaluation."
 
 career:                           # parcours professionnel (page 1), du plus récent au plus ancien
   - id: job.freelance
@@ -38,7 +47,7 @@ career:                           # parcours professionnel (page 1), du plus ré
     title: "Data scientist"
     employer: "Modèle SA"
     location: "Paris"
-    start: 2010-09
+    start: 1970-01                # début non renseigné : affiché « Jusqu'en 02/2015 »
     end: 2015-02
     description: "Groupe d'assurance, équipe de modélisation."
     sectors: [assurance]
@@ -191,7 +200,7 @@ achievements:                     # accomplissements (page 2), de une à quatre 
     skills: [machine learning, sql]
   - id: ach.modele-nlp
     job: job.modele
-    start: 2011-02
+    start: 1970-01                # début non renseigné : affiché « Jusqu'en 01/2012 »
     end: 2012-01
     title: "Classification de courriers"
     text: >
@@ -205,6 +214,7 @@ skills_groups:                    # ligne de compétences de la page 1, par grou
   - { name: "Langages", items: [python, sql] }
 education:                        # recopié tel quel, jamais généré
   - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2010 }
+  - { id: edu.2, degree: "Baccalauréat scientifique", school: "Lycée Exemple", year: 1970 }   # année non renseignée : aucune année affichée
 certifications:
   - { id: cert.1, name: "AWS Certified Exemple", year: 2024 }
 languages:

@@ -28,6 +28,10 @@ from vigie.radar.normalize import normalize_spaces
 
 _ID = re.compile(r"^[a-z0-9.-]+$")
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+# Convention (section 3, « Dates non renseignées ») : ce mois ou cette année veut dire « non
+# renseignée ». La valeur n'est jamais affichée ni transmise au LLM.
+UNKNOWN_MONTH = "1970-01"
+UNKNOWN_YEAR = 1970
 
 
 class CvSourceError(Exception):
@@ -66,6 +70,13 @@ Month = Annotated[str, AfterValidator(_required_month)]
 OptionalMonth = Annotated[str | None, AfterValidator(_check_month)]
 
 
+def _check_period(start: str, end: str | None) -> None:
+    if end is not None and end < start:
+        raise ValueError("end doit être postérieur ou égal à start")
+    if start == UNKNOWN_MONTH and end is None:
+        raise ValueError("début non renseigné : la fin est obligatoire (ni début ni fin connus)")
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -86,6 +97,14 @@ class SummarySource(_Strict):
     text: Text
 
 
+class ExperienceLine(_Strict):
+    """Ligne de synthèse de la page 1 (« 15 ans en… ») : recopiée telle quelle, jamais réécrite."""
+
+    id: Id
+    text: Text
+    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+
+
 class Job(_Strict):
     """Emploi du parcours professionnel (page 1) : recopié tel quel au rendu, jamais réécrit."""
 
@@ -102,8 +121,7 @@ class Job(_Strict):
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
-        if self.end is not None and self.end < self.start:
-            raise ValueError("end doit être postérieur ou égal à start")
+        _check_period(self.start, self.end)
         return self
 
 
@@ -122,8 +140,7 @@ class Achievement(_Strict):
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
-        if self.end is not None and self.end < self.start:
-            raise ValueError("end doit être postérieur ou égal à start")
+        _check_period(self.start, self.end)
         return self
 
 
@@ -180,6 +197,7 @@ class Language(_Strict):
 class CvSource(_Strict):
     identity: Identity
     summary: list[SummarySource] = Field(default_factory=list)
+    experience: list[ExperienceLine] = Field(default_factory=list)
     career: list[Job] = Field(default_factory=list)
     achievements: list[Achievement] = Field(default_factory=list)
     skills_groups: list[SkillGroup] = Field(default_factory=list)
@@ -205,7 +223,10 @@ class CvSource(_Strict):
             job = jobs.get(item.job)
             if job is None:
                 raise ValueError(f"accomplissement {position} : emploi de rattachement inconnu")
-            if item.start < job.start:
+            # Un début non renseigné (emploi ou accomplissement) rend la comparaison des débuts
+            # sans objet ; celle des fins s'applique toujours.
+            starts_known = UNKNOWN_MONTH not in (item.start, job.start)
+            if starts_known and item.start < job.start:
                 raise ValueError(
                     f"accomplissement {position} : début antérieur à celui de l'emploi"
                 )
@@ -219,8 +240,18 @@ class CvSource(_Strict):
                 )
         return self
 
+    def unknown_dates(self) -> int:
+        """Nombre de dates non renseignées (emplois, accomplissements, formations, diplômes)."""
+        return (
+            sum(job.start == UNKNOWN_MONTH for job in self.career)
+            + sum(item.start == UNKNOWN_MONTH for item in self.achievements)
+            + sum(item.year == UNKNOWN_YEAR for item in self.education)
+            + sum(item.year == UNKNOWN_YEAR for item in self.certifications)
+        )
+
     def all_ids(self) -> Iterator[str]:
         yield from (item.id for item in self.summary)
+        yield from (item.id for item in self.experience)
         yield from (job.id for job in self.career)
         yield from (item.id for item in self.achievements)
         yield from (item.id for item in self.education)

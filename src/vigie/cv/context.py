@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from vigie.cv.config import CvConfig
 from vigie.cv.measure import Measures
-from vigie.cv.render import Language, achievement_text
+from vigie.cv.render import Language, achievement_text, experience_text, shown_month
 from vigie.cv.select import Relevance, Selection
 from vigie.cv.source import CvSource
 from vigie.match.scoring import ScoreDetails
@@ -113,13 +113,17 @@ def build_context(
         "match": None if evaluation is None else {"score": score, **evaluation},
         "language": language,
         "cv_hash": cv.cv_hash,
+        # Lignes d'expérience : texte source non modifiable, qui peut nourrir l'accroche.
+        "experience": [
+            {"id": item.id, "text": experience_text(item, language)} for item in cv.experience
+        ],
         "career": [
             {
                 "id": job.id,
                 "title": job.title,
                 "employer": job.employer,
                 "location": job.location,
-                "start": job.start,
+                "start": shown_month(job.start),
                 "end": job.end,
                 "description": job.description,
                 "sectors": job.sectors,  # termes qu'il est permis de mettre en gras
@@ -131,7 +135,7 @@ def build_context(
                 "id": item.id,
                 "job": item.job,
                 "client": item.client,
-                "start": item.start,
+                "start": shown_month(item.start),
                 "end": item.end,
                 "title": item.title,
                 "text": achievement_text(item, language),

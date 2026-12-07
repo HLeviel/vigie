@@ -133,8 +133,9 @@ def test_a_number_absent_from_the_sources_is_always_rejected(n: int) -> None:
         assert any(control in {"Chiffres", "Dates"} for control, _ in rejected)
 
 
-@given(st.integers(min_value=1000, max_value=9_999_999))
+@given(st.integers(min_value=1000, max_value=9_999_999).filter(lambda n: n != 1970))
 def test_any_formatting_of_a_source_number_is_accepted(n: int) -> None:
+    # 1970 est exclu : c'est la valeur conventionnelle « non renseignée », jamais acceptée.
     from tests.cv.verify_helpers import draft
 
     grouped = f"{n:,}".replace(",", " ")

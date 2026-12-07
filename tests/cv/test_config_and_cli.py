@@ -160,7 +160,7 @@ def test_check_reports_no_divergence_when_the_profile_matches(tmp_path: Path) ->
         "summary: s\ntarget_roles: [r]\nskills: {must_have: [python]}\nexperiences:\n"
         "  - {title: Consultant data et IA indépendant, company: Indépendant, start: 2019-01}\n"
         "  - {title: 'Co-fondateur, CTO', company: Exemple SAS, start: 2015-03, end: 2018-12}\n"
-        "  - {title: Data scientist, company: Modèle SA, start: 2010-09, end: 2015-02}\n",
+        "  - {title: Data scientist, company: Modèle SA, start: 1970-01, end: 2015-02}\n",
         encoding="utf-8",
     )
     config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n")

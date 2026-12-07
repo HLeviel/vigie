@@ -42,7 +42,13 @@ from vigie.cv.schema import (
     ensure_matches_cv,
     load_draft_file,
 )
-from vigie.cv.source import CvSource, CvSourceError, compare_with_profile, load_cv_file
+from vigie.cv.source import (
+    UNKNOWN_MONTH,
+    CvSource,
+    CvSourceError,
+    compare_with_profile,
+    load_cv_file,
+)
 from vigie.cv.store import CvRun, CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.match.cli import _database
@@ -105,6 +111,10 @@ def check(config: ConfigOption = None) -> None:
         f"{len(source.languages)} langue(s)"
     )
     typer.echo(f"empreinte du CV : {source.cv_hash[:12]}")
+    unknown = source.unknown_dates()
+    if unknown:
+        noun = "date non renseignée" if unknown == 1 else "dates non renseignées"
+        typer.echo(f"avertissement : {unknown} {noun}")
     _check_profile_consistency(resolved.match.profile if resolved.match else None, source)
     typer.echo(f"gabarit : version {template_version()}")
     try:
@@ -527,7 +537,14 @@ def full(
     writer.writerow(["id", "job", "start", "end", "lines", "lang"])
     for item in source.achievements:
         writer.writerow(
-            [item.id, item.job, item.start, item.end or "", result.lines[item.id], language]
+            [
+                item.id,
+                item.job,
+                "" if item.start == UNKNOWN_MONTH else item.start,
+                item.end or "",
+                result.lines[item.id],
+                language,
+            ]
         )
     try:
         _write_private(output / f"cv-complet-{language}.pdf", pdf)

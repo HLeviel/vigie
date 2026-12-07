@@ -39,9 +39,12 @@ from vigie.cv.render import (
     bold_segments,
     build_inputs,
     compile_pdf,
+    experience_text,
+    header_items,
     period,
     query_marks,
     reference_page1,
+    shown_year,
     template_version,
 )
 from vigie.cv.schema import Draft, LetterParagraph
@@ -307,6 +310,20 @@ def _escape(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>|#])", r"\\\1", text)
 
 
+def _markdown_contact(item: dict[str, str | None]) -> str:
+    """Élément d'en-tête : texte seul, ou lien court dont la cible est l'URL complète."""
+    text = _escape(item["text"] or "")
+    if item["url"] is None:
+        return text
+    target = re.sub(r"[ ()<>]", lambda m: f"%{ord(m.group()):02X}", item["url"])
+    return f"[{text}]({target})"
+
+
+def _year_suffix(year: int) -> str:
+    shown = shown_year(year)
+    return "" if shown is None else f", {shown}"
+
+
 def _markdown_description(text: str, terms: tuple[str, ...]) -> str:
     parts = bold_segments(text, terms)
     return "".join(
@@ -318,12 +335,15 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
     """Même contenu que le PDF, pour relecture et copier-coller dans un formulaire."""
     labels = LABELS[language]
     identity = cv.identity
-    contact = [v for v in (identity.email, identity.phone, identity.location, *identity.links) if v]
+    contact = [_markdown_contact(item) for item in header_items(identity)]
     out = [f"# {_escape(identity.name)}", "", _escape(page1.headline)]
     if contact:
-        out += ["", _escape(" · ".join(contact))]
+        out += ["", " · ".join(contact)]
     if page1.summary:
         out += ["", _escape(" ".join(page1.summary))]
+    if cv.experience:
+        out += ["", f"## {labels['experience']}", ""]
+        out += [f"- {_escape(experience_text(item, language))}" for item in cv.experience]
     out += ["", f"## {labels['career']}", ""]
     for job in cv.career:
         employer = _escape(job.employer)
@@ -343,11 +363,14 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
         out.append("")
     if cv.education:
         out += [f"## {labels['education']}", ""]
-        out += [f"- {_escape(e.degree)} — {_escape(e.school)}, {e.year}" for e in cv.education]
+        out += [
+            f"- {_escape(e.degree)} — {_escape(e.school)}{_year_suffix(e.year)}"
+            for e in cv.education
+        ]
         out.append("")
     if cv.certifications:
         out += [f"## {labels['certifications']}", ""]
-        out += [f"- {_escape(c.name)}, {c.year}" for c in cv.certifications]
+        out += [f"- {_escape(c.name)}{_year_suffix(c.year)}" for c in cv.certifications]
         out.append("")
     if cv.languages:
         out += [f"## {labels['languages']}", ""]
@@ -503,6 +526,10 @@ def render_draft(
         "language": language,
         "layout": "key_first" if key else "chronological",
         "rationale": draft.rationale,
+        # Lignes d'expérience : recopiées telles quelles, jamais réécrites (section 3).
+        "experience": [
+            {"id": item.id, "text": experience_text(item, language)} for item in cv.experience
+        ],
         "achievements": [
             {
                 "id": p.id,

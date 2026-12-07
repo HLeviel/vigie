@@ -8,20 +8,30 @@ Les polices sont celles que Typst embarque : le rendu et la mesure ne dépendent
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 import typst
 
-from vigie.cv.source import Achievement, CvSource, Job
+from vigie.cv.source import (
+    UNKNOWN_MONTH,
+    UNKNOWN_YEAR,
+    Achievement,
+    CvSource,
+    ExperienceLine,
+    Identity,
+    Job,
+)
 
 Language = Literal["fr", "en"]
 TEMPLATE = Path(__file__).parent / "templates" / "cv.typ"
 
 LABELS: dict[str, dict[str, str]] = {
     "fr": {
-        "career": "Expérience",
+        "experience": "Expérience",
+        "career": "Parcours",
         "skills": "Compétences",
         "education": "Formation",
         "certifications": "Certifications",
@@ -30,9 +40,11 @@ LABELS: dict[str, dict[str, str]] = {
         "key": "Expériences clés pour ce poste",
         "others": "Autres réalisations",
         "present": "présent",
+        "until": "Jusqu'en",
     },
     "en": {
-        "career": "Experience",
+        "experience": "Experience",
+        "career": "Career",
         "skills": "Skills",
         "education": "Education",
         "certifications": "Certifications",
@@ -41,6 +53,7 @@ LABELS: dict[str, dict[str, str]] = {
         "key": "Key experience for this role",
         "others": "Other achievements",
         "present": "present",
+        "until": "Until",
     },
 }
 _MONTHS = {
@@ -66,7 +79,57 @@ def month_label(month: str | None, language: Language) -> str:
 
 
 def period(start: str, end: str | None, language: Language) -> str:
+    """Période affichée. Un début non renseigné donne « Jusqu'en MM/AAAA » (jamais 1970)."""
+    if start == UNKNOWN_MONTH and end is not None:
+        year, number = end.split("-")
+        return f"{LABELS[language]['until']} {number}/{year}"
     return f"{month_label(start, language)} – {month_label(end, language)}"
+
+
+UNKNOWN_START = "début non renseigné"  # ce que voient le contexte, le LLM et la Skill
+
+
+def shown_month(month: str) -> str:
+    """Début tel que transmis au LLM : jamais la valeur conventionnelle 1970-01."""
+    return UNKNOWN_START if month == UNKNOWN_MONTH else month
+
+
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+
+
+def short_link(link: str) -> str:
+    """Forme courte d'un lien : sans ``https://``, ``http://`` ni ``www.``, sans barre finale."""
+    short = re.sub(r"^https?://", "", link.strip(), flags=re.IGNORECASE)
+    short = re.sub(r"^www\.", "", short, flags=re.IGNORECASE)
+    return short.rstrip("/") or link.strip()
+
+
+def link_target(link: str) -> str:
+    """URL complète, cible du lien cliquable : un lien sans schéma est lu comme du ``https``."""
+    link = link.strip()
+    return link if _SCHEME.match(link) else f"https://{link}"
+
+
+def header_items(identity: Identity) -> list[dict[str, str | None]]:
+    """Éléments de l'en-tête dans l'ordre : e-mail, téléphone, lieu, puis tous les liens saisis.
+
+    Chaque élément est insécable au rendu ; seuls les liens ont une cible cliquable.
+    """
+    plain = [value for value in (identity.email, identity.phone, identity.location) if value]
+    links = [link for link in identity.links if link.strip()]
+    items: list[dict[str, str | None]] = [{"text": value, "url": None} for value in plain]
+    items += [{"text": short_link(link), "url": link_target(link)} for link in links]
+    return items
+
+
+def shown_year(year: int) -> int | None:
+    """Année affichée d'une formation ou d'une certification : aucune si non renseignée."""
+    return None if year == UNKNOWN_YEAR else year
+
+
+def experience_text(item: ExperienceLine, language: Language) -> str:
+    """Ligne d'expérience dans la langue demandée : ``text_en`` en anglais s'il existe."""
+    return item.text_en if language == "en" and item.text_en else item.text
 
 
 def achievement_text(item: Achievement, language: Language) -> str:
@@ -181,20 +244,21 @@ def build_inputs(
     """Entrées Typst : un seul objet JSON, passé tel quel au gabarit."""
     identity = cv.identity
     page1 = page1 or reference_page1(cv)
-    contact = [v for v in (identity.email, identity.phone, identity.location, *identity.links) if v]
     data = {
         "mode": mode,
         "lang": language,
         "labels": LABELS[language],
-        "identity": {"name": identity.name, "contact": contact},
+        "identity": {"name": identity.name, "contact": header_items(identity)},
         "headline": page1.headline,
         "summary": list(page1.summary),
+        "experience": [experience_text(item, language) for item in cv.experience],
         "career": [_job_data(job, language, page1) for job in cv.career],
         "skills": [{"name": name, "items": list(items)} for name, items in page1.skills],
         "education": [
-            {"degree": e.degree, "school": e.school, "year": e.year} for e in cv.education
+            {"degree": e.degree, "school": e.school, "year": shown_year(e.year)}
+            for e in cv.education
         ],
-        "certifications": [{"name": c.name, "year": c.year} for c in cv.certifications],
+        "certifications": [{"name": c.name, "year": shown_year(c.year)} for c in cv.certifications],
         "languages": [{"name": lang.name, "level": lang.level} for lang in cv.languages],
         "achievements": [view.as_data() for view in achievements],
         "sections": [

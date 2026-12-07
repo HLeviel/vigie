@@ -19,7 +19,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from vigie.cv.schema import AchievementChoice, Draft
-from vigie.cv.source import Achievement, CvSource
+from vigie.cv.source import (
+    UNKNOWN_MONTH,
+    UNKNOWN_YEAR,
+    Achievement,
+    CvSource,
+    ExperienceLine,
+    SummarySource,
+)
 from vigie.cv.verify.entities import tokens, unknown_entities
 from vigie.cv.verify.numbers import all_months, all_values, duration_tokens, number_tokens
 from vigie.cv.verify.skills import SkillVocabulary
@@ -101,6 +108,12 @@ class _Verifier:
         self.jobs = {job.id: job for job in cv.career}
         self.achievements = {item.id: item for item in cv.achievements}
         self.summary = {item.id: item for item in cv.summary}
+        # Les lignes d'expérience peuvent nourrir l'accroche (section 4) : elles s'y citent comme
+        # les phrases sources, mais pas dans la lettre.
+        self.headline_sources: dict[str, SummarySource | ExperienceLine] = {
+            **{item.id: item for item in cv.summary},
+            **{item.id: item for item in cv.experience},
+        }
         self.languages = frozenset(
             skill
             for language in cv.languages
@@ -121,7 +134,9 @@ class _Verifier:
     # --- sources du CV de référence --------------------------------------------------------
 
     def achievement_facts(self, item: Achievement) -> Facts:
-        years = f"{item.start[:4]} {item.end[:4] if item.end else ''}"
+        # Une date non renseignée n'est pas une source : 1970 n'autorise jamais un texte généré.
+        start = "" if item.start == UNKNOWN_MONTH else item.start[:4]
+        years = f"{start} {item.end[:4] if item.end else ''}"
         text = " ".join(
             part
             for part in (item.title, item.text, item.text_en or "", item.client or "", years)
@@ -131,12 +146,12 @@ class _Verifier:
         return Facts(text, skills, self.jobs[item.job].employer)
 
     def summary_facts(self, source_id: str) -> Facts:
-        text = self.summary[source_id].text
+        text = self.headline_sources[source_id].text
         return Facts(text, self.vocabulary.skills_in(text))
 
     def cv_facts(self, source_id: str) -> Facts:
         """Faits d'une source déjà reconnue comme existante (accroche ou accomplissement)."""
-        if source_id in self.summary:
+        if source_id in self.headline_sources:
             return self.summary_facts(source_id)
         return self.achievement_facts(self.achievements[source_id])
 
@@ -145,6 +160,8 @@ class _Verifier:
     def check_text(
         self, path: str, text: str, facts: Facts, support_skills: frozenset[str] | None = None
     ) -> None:
+        if str(UNKNOWN_YEAR) in text:  # valeur conventionnelle « non renseignée » (section 3)
+            self.reject(path, DATES, str(UNKNOWN_YEAR))
         values, months = all_values(facts.text), all_months(facts.text)
         for number in number_tokens(text):
             if not number.values & values:
@@ -186,8 +203,10 @@ class _Verifier:
     def check_summary(self) -> None:
         for index, line in enumerate(self.draft.summary):
             path = f"summary[{index}]"
-            valid = self.cited(path, line.sources, allowed=self.summary)
-            if valid and not self.is_verbatim(line.text, [self.summary[s].text for s in valid]):
+            valid = self.cited(path, line.sources, allowed=self.headline_sources)
+            if valid and not self.is_verbatim(
+                line.text, [self.headline_sources[s].text for s in valid]
+            ):
                 facts = _merge(self.summary_facts(source_id) for source_id in valid)
                 self.check_text(f"{path}.text", line.text, facts)
 
