@@ -1,20 +1,22 @@
-"""Mesure des lignes de chaque accomplissement et budget de la page 2 (section 3 de la spec).
+"""Mesure des accomplissements et budget de la page 2 (section 3 de la spec).
 
-Le nombre de lignes n'est **pas saisi** : le gabarit Typst mesure chaque bloc (titre, ligne
-d'emploi, de client et de dates, texte) dans la largeur réelle de la page 2 et l'expose par
-``metadata`` ; Python le lit avec ``typst.query``. Lignes = hauteur du bloc, espacement qui le suit
-compris, divisée par la hauteur d'une ligne de corps (écart entre deux et une lignes, interligne
-compris), arrondie au supérieur. Avec le gabarit actuel, c'est le nombre de lignes de texte du
-bloc plus une ligne d'espacement ; la somme des lignes des blocs choisis ne dépasse donc jamais la
-place disponible.
+Le gabarit Typst mesure chaque bloc (titre, ligne d'emploi, de client et de dates, texte) dans la
+largeur réelle de la page 2 et l'expose par ``metadata`` ; Python le lit avec ``typst.query``.
+**Les points servent à tous les calculs de place** : hauteur d'un bloc (sans l'espacement qui le
+suit), espacement entre blocs, hauteur d'un titre de section, hauteur disponible de la page 2, lus
+dans le gabarit. Les **lignes** (hauteur divisée par la hauteur d'une ligne de corps, arrondie au
+supérieur) ne servent qu'à l'affichage et au LLM : additionner des lignes arrondies perdrait
+jusqu'à une ligne par bloc.
 
 La mesure est mise en cache par (``id``, empreinte de ce qui est affiché, langue, version du
 gabarit) : changer le texte, la langue ou le gabarit invalide l'entrée.
 """
 
 import json
+import math
 import os
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,23 +32,49 @@ from vigie.cv.render import (
 from vigie.cv.source import CvSource
 
 DEFAULT_CACHE_PATH = Path("out/cv/lines-cache.json")
-CACHE_FORMAT = 1
+CACHE_FORMAT = 2
+_EPSILON = 1e-4  # tolérance des arrondis de flottants (hauteurs en points)
 
 
 @dataclass(frozen=True)
 class Page2Budget:
-    lines: int  # lignes disponibles en page 2, titre de section non déduit
-    section_cost: int  # coût d'un titre de section, en lignes
-    line_pt: float  # hauteur d'une ligne de corps, en points
+    """Budget de la page 2, tel que lu dans le gabarit (points)."""
 
-    def available(self, sections: int = 1) -> int:
-        """Lignes pour les accomplissements une fois ``sections`` titres de section posés."""
-        return self.lines - sections * self.section_cost
+    body_pt: float  # hauteur disponible de la page 2
+    gap_pt: float  # espacement entre deux accomplissements
+    title_pt: float  # hauteur d'un titre de section, espacements compris
+    line_pt: float  # hauteur d'une ligne de corps
+
+    def lines_for(self, height_pt: float) -> int:
+        """Lignes d'un bloc (affichage) : hauteur divisée par une ligne, arrondie au supérieur."""
+        return math.ceil(height_pt / self.line_pt - _EPSILON)
+
+    @property
+    def lines(self) -> int:
+        """Budget en lignes entières, pour le LLM (la place se calcule en points)."""
+        return math.floor(self.body_pt / self.line_pt + _EPSILON)
+
+    @property
+    def section_cost(self) -> int:
+        return self.lines_for(self.title_pt)
+
+    def occupied_pt(self, heights: Sequence[float], sections: int) -> float:
+        """Somme des hauteurs, espacements entre blocs (n − 1) et titres de section."""
+        return sum(heights) + self.gap_pt * max(len(heights) - 1, 0) + sections * self.title_pt
+
+    def fits(self, heights: Sequence[float], sections: int) -> bool:
+        return self.occupied_pt(heights, sections) <= self.body_pt + _EPSILON
+
+    def excess_lines(self, heights: Sequence[float], sections: int) -> int:
+        """Lignes en trop (arrondi au supérieur), 0 si la sélection tient."""
+        over = self.occupied_pt(heights, sections) - self.body_pt
+        return max(0, math.ceil(over / self.line_pt - _EPSILON))
 
 
 @dataclass(frozen=True)
 class Measures:
-    lines: dict[str, int]  # `id` d'accomplissement → lignes
+    heights: dict[str, float]  # `id` d'accomplissement → hauteur en points
+    lines: dict[str, int]  # `id` → lignes (affichage)
     budget: Page2Budget
     cached: int  # entrées de cache utilisées
     measured: int  # accomplissements mesurés par Typst pendant cet appel
@@ -73,16 +101,21 @@ class LinesCache:
             return {}
         return dict(entries) if isinstance(entries, dict) else {}
 
-    def lines(self, key: str) -> int | None:
+    def height(self, key: str) -> float | None:
         value = self.entries.get(key)
-        return value if isinstance(value, int) and value > 0 else None
+        if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
+            return float(value)
+        return None
 
     def budget(self, key: str) -> Page2Budget | None:
         value = self.entries.get(key)
         if isinstance(value, dict):
             try:
                 return Page2Budget(
-                    int(value["lines"]), int(value["section_cost"]), float(value["line_pt"])
+                    float(value["body_pt"]),
+                    float(value["gap_pt"]),
+                    float(value["title_pt"]),
+                    float(value["line_pt"]),
                 )
             except (KeyError, TypeError, ValueError):
                 return None
@@ -123,21 +156,27 @@ def measure_views(
     """Mesure des blocs donnés (texte source ou reformulé) : l'empreinte inclut le texte affiché."""
     cache = cache or LinesCache(None)
     version = template_version()
-    known = {view.id: cache.lines(_line_key(view, language, version)) for view in views}
+    known = {view.id: cache.height(_line_key(view, language, version)) for view in views}
     budget = cache.budget(_budget_key(language, version))
     missing = [view for view in views if known[view.id] is None]
     measured = 0
     if missing or budget is None:
         marks = query_marks(build_inputs(cv, language, "measure", views))
-        by_id = {m["id"]: int(m["lines"]) for m in marks if m.get("kind") == "lines"}
+        by_id = {m["id"]: float(m["height-pt"]) for m in marks if m.get("kind") == "lines"}
         budget_marks = [m for m in marks if m.get("kind") == "budget"]
         if not budget_marks or any(view.id not in by_id for view in views):
             raise RenderError("mesure Typst incomplète")
         mark = budget_marks[0]
-        budget = Page2Budget(int(mark["lines"]), int(mark["section-cost"]), float(mark["line-pt"]))
+        budget = Page2Budget(
+            float(mark["body-pt"]),
+            float(mark["gap-pt"]),
+            float(mark["title-pt"]),
+            float(mark["line-pt"]),
+        )
         cache.entries[_budget_key(language, version)] = {
-            "lines": budget.lines,
-            "section_cost": budget.section_cost,
+            "body_pt": budget.body_pt,
+            "gap_pt": budget.gap_pt,
+            "title_pt": budget.title_pt,
             "line_pt": budget.line_pt,
         }
         for view in missing:
@@ -145,5 +184,6 @@ def measure_views(
             cache.entries[_line_key(view, language, version)] = by_id[view.id]
         measured = len(missing)
         cache.save()
-    lines = {view_id: count for view_id, count in known.items() if count is not None}
-    return Measures(lines, budget, cached=len(views) - measured, measured=measured)
+    heights = {view_id: value for view_id, value in known.items() if value is not None}
+    lines = {view_id: budget.lines_for(value) for view_id, value in heights.items()}
+    return Measures(heights, lines, budget, cached=len(views) - measured, measured=measured)

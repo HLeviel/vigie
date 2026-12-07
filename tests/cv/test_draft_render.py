@@ -431,8 +431,14 @@ def test_report_has_no_sentence_and_lists_the_selection() -> None:
     assert report["achievements"][0] == {
         "id": "ach.alpha-rag",
         "section": "others",
-        "lines": 4,
+        "lines": 3,
         "reformulated": False,
     }
-    assert set(report["page2"]) == {"budget_lines", "used_lines", "free_lines"}
+    assert set(report["page2"]) == {
+        "budget_lines",
+        "used_lines",
+        "free_lines",
+        "free_pt",
+        "occupied_pt",
+    }
     assert report["page1"] == "brouillon" and report["layout_rejections"] == 0

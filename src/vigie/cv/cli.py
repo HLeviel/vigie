@@ -16,7 +16,7 @@ from typing import Annotated
 import typer
 
 from vigie.cv.config import CvConfig
-from vigie.cv.draft_render import output_stem, render_draft, report_json
+from vigie.cv.draft_render import check_layout, output_stem, render_draft, report_json
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.render import (
     Language,
@@ -61,11 +61,12 @@ DEFAULT_OUTPUT = Path("out/cv")
 
 EXIT_CONFIG = 1
 EXIT_REJECTIONS = 6  # au moins un rejet du vérificateur (comme le code 6 de `radar run`)
+EXIT_TYPST = 7  # composition Typst impossible
 
 
-def _fail(message: str) -> typer.Exit:
+def _fail(message: str, code: int = EXIT_CONFIG) -> typer.Exit:
     typer.echo(message, err=True)
-    return typer.Exit(EXIT_CONFIG)
+    return typer.Exit(code)
 
 
 @app.command()
@@ -226,15 +227,27 @@ def verify(
     brouillon: Annotated[Path, typer.Argument(help="Brouillon JSON à vérifier.")],
     config: ConfigOption = None,
     db: DbOption = None,
+    no_layout: Annotated[
+        bool,
+        typer.Option(
+            "--no-layout", help="Sans contrôle de mise en page (tests des autres contrôles)."
+        ),
+    ] = False,
 ) -> None:
-    """Vérifie un brouillon (garde-fou) : code 6 si au moins un rejet, 1 si invalide.
+    """Vérifie un brouillon (garde-fou) : code 6 si au moins un rejet, 1 si invalide, 7 si la
+    composition Typst échoue.
 
-    La base n'est lue que si le brouillon contient une lettre (noms propres de l'offre). Le
-    contrôle « Mise en page » se fait au rendu (`vigie cv render`), pas ici.
+    Le contrôle « Mise en page » compose le CV en mémoire (aucun fichier écrit). La base n'est lue
+    que si le brouillon contient une lettre (noms propres de l'offre).
     """
     resolved, cv_cfg, source, draft = _load_draft(config, brouillon)
     offer = _offer_info(db, draft, needed=bool(draft.letter))
     rejections = _verify(resolved, cv_cfg, source, draft, offer)
+    if not no_layout:
+        try:
+            rejections += check_layout(draft, source, order=cv_cfg.order, key_max=cv_cfg.key_max)
+        except RenderError as exc:
+            raise _fail(str(exc), EXIT_TYPST) from None
     typer.echo(f"brouillon lu : {len(rejections)} rejet(s)")
     # Chemin, contrôle et élément en cause (un chiffre, une compétence, un identifiant) :
     # jamais la phrase. À lire en local ou dans vigie-run, comme `context` et `make`.
@@ -253,9 +266,10 @@ def render(
 ) -> None:
     """CV de deux pages (PDF et Markdown), échec fermé : sort toujours un CV vérifié.
 
-    Les rejets du vérificateur ne bloquent pas le rendu : l'élément rejeté est remplacé par le
-    texte source ou retiré (voir `rapport.json`). La base n'est lue que s'il y a une lettre ou
-    si `--db` est donné (nom de l'entreprise dans le nom des fichiers).
+    Code 0 : aucune substitution. Code 6 : CV produit, mais un élément rejeté a été remplacé par le
+    texte source ou retiré (voir `rapport.json`). Code 1 : brouillon invalide, code 7 : composition
+    Typst impossible (aucun fichier dans ces deux cas). La base n'est lue que s'il y a une lettre
+    ou si `--db` est donné (nom de l'entreprise dans le nom des fichiers).
     """
     resolved, cv_cfg, source, draft = _load_draft(config, brouillon)
     offer = _offer_info(db, draft, needed=bool(draft.letter) or db is not None)
@@ -271,7 +285,7 @@ def render(
             cache=LinesCache(DEFAULT_CACHE_PATH),
         )
     except RenderError as exc:
-        raise _fail(str(exc)) from None
+        raise _fail(str(exc), EXIT_TYPST) from None
     stem = output_stem((offer and offer.company) or draft.offer_uid, date.today())
     try:
         _write_private(output / f"{stem}.pdf", rendered.pdf)
@@ -286,6 +300,8 @@ def render(
         f"({report['layout']}), {report['page2']['free_lines']} ligne(s) libres en page 2, "
         f"{len(rendered.rejections)} rejet(s) ou retrait(s), 4 fichier(s) écrits"
     )
+    if rendered.rejections:
+        raise typer.Exit(EXIT_REJECTIONS)
 
 
 def _load_source(config: Path | None) -> tuple[CvSource, str]:
@@ -316,8 +332,9 @@ def lines(config: ConfigOption = None, lang: LangOption = None) -> None:
     result = _measure(source, language)
     budget = result.budget
     typer.echo(
-        f"page 2 : {budget.lines} lignes disponibles, titre de section : {budget.section_cost} "
-        f"ligne(s), hauteur d'une ligne : {budget.line_pt:.2f} pt"
+        f"page 2 : {budget.lines} lignes disponibles ({budget.body_pt:.1f} pt), titre de section : "
+        f"{budget.section_cost} ligne(s), espacement entre blocs : {budget.gap_pt:.1f} pt, "
+        f"hauteur d'une ligne : {budget.line_pt:.2f} pt"
     )
     typer.echo("id | emploi | dates | lignes")
     jobs = {job.id: job for job in source.career}

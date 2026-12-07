@@ -1,6 +1,6 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.1, 1er décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Version 1.2, 7 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
 > Prérequis : `docs/specs/radar.md` (1.5) et `docs/specs/match.md` (1.4). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque, un modèle ou le format des Agent Skills ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -120,9 +120,12 @@ Règles :
 
 ### Mesure des lignes
 - Le nombre de lignes de chaque accomplissement **n'est pas saisi à la main** : il est **mesuré** par le gabarit Typst, dans la largeur réelle de la page 2 (titre de l'accomplissement, ligne de dates et de client, texte).
-- Méthode : le gabarit mesure chaque bloc (`measure` dans un `layout`) et l'expose par `metadata` ; Python le lit avec `typst.query`. Lignes = hauteur du bloc divisée par la hauteur d'une ligne de corps, arrondie au supérieur, espacement entre blocs compris. Si le paquet Python `typst` ne permet pas cette requête, s'arrêter et demander.
+- Méthode : le gabarit mesure chaque bloc (`measure` dans un `layout`) et l'expose par `metadata` ; Python le lit avec `typst.query`. Si le paquet Python `typst` ne permet pas cette requête, s'arrêter et demander.
+- **Deux unités** : la hauteur en **points** (hauteur du bloc, sans l'espacement qui le suit) sert à **tous les calculs** de place ; les **lignes** (hauteur divisée par la hauteur d'une ligne de corps, arrondie au supérieur) servent seulement à l'affichage et au LLM, qui raisonne mieux en lignes. Arrondir chaque bloc puis additionner ferait perdre jusqu'à une ligne par bloc : on additionne donc les points, jamais les lignes arrondies.
+- **Place occupée** par une sélection = somme des hauteurs des blocs + espacement entre blocs × (nombre de blocs − 1) + titres de section ; elle tient si elle ne dépasse pas la hauteur disponible de la page 2. L'espacement et la hauteur d'un titre sont lus dans le gabarit, pas recopiés dans le code Python.
+- Chaque accomplissement est un bloc insécable (`breakable: false`) : il ne se coupe jamais entre deux pages.
 - Mesure faite pour le texte source dans chaque langue disponible, mise en cache par (`id`, hash du texte, langue, version du gabarit).
-- Le gabarit expose aussi le **budget de la page 2** en lignes, et le coût d'un titre de section.
+- Le gabarit expose aussi le **budget de la page 2** (hauteur disponible en points, et son équivalent en lignes pour le LLM), l'espacement entre blocs et le coût d'un titre de section.
 - `vigie cv lines` affiche le tableau `id`, emploi, dates, lignes (privé : contient les titres) ; `vigie cv full` produit le CV complet et le même tableau en CSV.
 
 ## 4. Contexte d'une offre
@@ -148,7 +151,7 @@ Chaque accomplissement reçoit un score de pertinence pour l'offre :
 - poids configurables, mêmes valeurs par défaut que `match` (`semantic: 0.7, lexical: 0.3`).
 
 ### Sélection de base (C1, sans LLM)
-1. Remplissage glouton : accomplissements pris par pertinence décroissante tant que la somme de leurs lignes tient dans le budget de la page 2.
+1. Remplissage glouton : accomplissements pris par pertinence décroissante tant que la place occupée (calcul en points, section 3) tient dans le budget de la page 2 ; un accomplissement trop long est sauté et le suivant est essayé.
 2. Affichage dans l'ordre chronologique (`cv.order`, du plus récent au plus ancien par défaut, comme le parcours ; date de début, puis date de fin).
 3. **Section « Expériences clés pour ce poste »** : si l'un des `key_max` accomplissements les plus pertinents (3 par défaut) commence au-delà de la première moitié de la page 2 dans l'ordre chronologique, ces accomplissements passent dans la section clé, en tête de page, et les autres suivent sous « Autres réalisations ». Le coût du titre de section supplémentaire est déduit du budget, et le remplissage est refait.
 4. Les mises en gras de la page 1 : l'emploi de rattachement des accomplissements clés, et les termes de `sectors` présents dans l'offre.
@@ -218,7 +221,11 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
 | Mise en page | après rendu : page 1 sans débordement, tous les accomplissements choisis sur la page 2, **aucune page 3** |
 | Longueur | lettre de 250 mots au plus, reformulation de 40 mots au plus |
 
-Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le chiffre, la compétence ou le nombre de lignes en trop, pas la phrase). Codes de sortie : `0` aucun rejet, `6` au moins un rejet, `1` brouillon invalide.
+Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le chiffre, la compétence ou le nombre de lignes en trop, pas la phrase).
+
+**Le contrôle « Mise en page » fait partie de `verify`** : `verify` compose le CV **en mémoire** avec Typst (aucun fichier écrit) pour savoir sur quelle page tombe chaque bloc. Un seul appel suffit donc à la boucle de correction, en CLI comme dans la Skill. `--no-layout` désactive ce contrôle, pour les tests unitaires des autres contrôles seulement ; la Skill et `make` ne l'utilisent jamais.
+
+Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouillon invalide (schéma, `cv_hash` différent, `id` inconnu empêchant le rendu), `7` échec de composition Typst.
 
 **Échec fermé** : au rendu, une reformulation rejetée est remplacée par le **texte source** ; une phrase de lettre rejetée est supprimée. Si la page 2 déborde après la boucle de correction (section 9), les accomplissements de la suite chronologique sont retirés **par pertinence croissante** jusqu'à tenir, puis ceux de la section clé si nécessaire. Un CV rendu ne contient donc jamais de phrase non vérifiée et ne dépasse jamais deux pages.
 
@@ -234,7 +241,9 @@ Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le
 - Mise en page lisible par les ATS : une colonne, texte sélectionnable, pas de tableau de mise en page, pas d'image, titres de section standards.
 - **Markdown** du même contenu, pour relecture et copier-coller dans un formulaire.
 - Les données passent au gabarit en JSON (`sys.inputs` de Typst), jamais par concaténation de texte dans le code Typst : un caractère spécial dans une offre ou un nom de client ne peut pas casser ou modifier le gabarit.
-- Le rendu renvoie, par `typst.query`, la page de chaque bloc et les lignes restantes en page 2 : c'est ce que lit le contrôle « Mise en page ».
+- La composition renvoie, par `typst.query`, la page de chaque bloc et la place libre en page 2 : en points, et en lignes entières (arrondi inférieur) sous le nom `free_lines`. C'est ce que lisent le contrôle « Mise en page » et le rapport.
+- Une marque `end` posée après le dernier bloc donne la fin du contenu. Elle ne doit jamais créer de page supplémentaire : tests avec une page 2 vide, pleine à moins d'une ligne près, et exactement pleine.
+- Codes de sortie de `render` (et de `make`, qui finit par `render`) : `0` CV produit sans aucune substitution, `6` CV produit mais avec au moins une substitution par le texte source ou un retrait pour débordement (détail dans `rapport.json`), `1` brouillon invalide (aucun fichier produit), `7` échec de composition Typst (aucun fichier produit). Les fichiers sont produits pour `0` et `6`, jamais pour `1` et `7`.
 - Fichiers produits dans `--output` (défaut `out/cv/`) : `cv-<entreprise>-<date>.pdf`, `.md`, `lettre-<entreprise>-<date>.pdf`, `.md`, `brouillon.json`, `rapport.json` (présentation choisie, `rationale`, accomplissements retenus avec leurs lignes, lignes libres en page 2, rejets, jetons). Nom de l'entreprise réduit à `[a-z0-9-]`.
 - `out/` est dans `.gitignore`.
 
@@ -343,8 +352,8 @@ vigie cv full    [--lang fr|en] [--output DIR]                    # CV complet (
 vigie cv schema  [--output PATH]                                  # schéma JSON du brouillon
 vigie cv context UID [--config PATH] [--db PATH] [--output PATH]  # contexte de rédaction (privé : contient l'offre)
 vigie cv draft   UID [--letter/--no-letter] [--output DIR]        # brouillon par LLM (C2)
-vigie cv verify  BROUILLON [--config PATH]                        # garde-fou, code 6 si rejets
-vigie cv render  BROUILLON [--output DIR]                         # PDF et Markdown, échec fermé
+vigie cv verify  BROUILLON [--config PATH] [--no-layout]          # garde-fou, mise en page comprise ; code 6 si rejets
+vigie cv render  BROUILLON [--output DIR]                         # PDF et Markdown, échec fermé ; code 6 si substitutions
 vigie cv make    UID [--no-llm] [--output DIR]                    # context, draft, verify, render
 vigie cv eval    [--output PATH]                                  # rapport d'évaluation (C3)
 vigie cv import  FICHIER.pdf --output cv.draft.yaml               # C4, optionnel
@@ -382,7 +391,7 @@ tests/cv/
 
 - **Vérificateur** : tests unitaires par contrôle, y compris normalisation des nombres (`40 000` avec espace normale ou insécable, `40k`, `1,5`, `x3`, `30 %`), synonymes, entités inconnues ; tests de propriétés (hypothesis) : une phrase qui ajoute un nombre absent des sources est toujours rejetée.
 - **Échec fermé** : un brouillon entièrement rejeté produit un CV composé des seuls textes sources ; un brouillon qui déborde perd ses accomplissements les moins pertinents et ne dépasse jamais deux pages.
-- **Mesure** : lignes mesurées cohérentes avec le rendu (un accomplissement de 3 lignes mesurées occupe 3 lignes dans le PDF) ; cache invalidé quand le texte ou le gabarit change ; budget de la page 2 respecté par la sélection de base, avec et sans section clé.
+- **Mesure** : lignes mesurées cohérentes avec le rendu (un accomplissement de 3 lignes mesurées occupe 3 lignes dans le PDF) ; budget calculé en points, sans perte d'une ligne par bloc (cas construit : dix blocs dont la somme des hauteurs tient tout juste) ; aucune page fantôme créée par la marque `end` ; codes de sortie de `verify` et `render` pour chaque cas ; cache invalidé quand le texte ou le gabarit change ; budget de la page 2 respecté par la sélection de base, avec et sans section clé.
 - **Présentation** : ordre chronologique imposé par le rendu même si le brouillon est désordonné ; accomplissement présent deux fois refusé ; règle de déclenchement de la section clé testée sur des cas construits à la main.
 - **Parcours** : texte de la page 1 identique, au gras près, entre le CV complet et tout CV adapté.
 - **Rendu** : PDF généré pour chaque fixture, texte extrait du PDF (`pypdf`) égal au contenu attendu ; une entreprise nommée `#set page(...)` ou `*gras*` apparaît telle quelle.
@@ -426,6 +435,8 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 10. (Optionnel) Import PDF.
 
 ## Journal des modifications
+
+- **1.2** (7 décembre 2026) : place calculée en points (somme des hauteurs et des espacements), les lignes ne servant qu'à l'affichage et au LLM ; contrôle « Mise en page » intégré à `verify` par une composition en mémoire, `--no-layout` pour les tests ; `free_lines` et marque `end` documentés ; codes de sortie de `render` et `make` (0, 6, 1, 7) et code 7 pour `verify`.
 
 - **1.1** (1er décembre 2026) : CV de deux pages ; parcours professionnel (`career`) en page 1, jamais réécrit, seulement mis en gras ; accomplissements (`achievements`) rattachés à un emploi, choisis pour la page 2 dans l'ordre chronologique ; section facultative « Expériences clés pour ce poste » ; nombre de lignes mesuré par Typst et budget de la page 2 transmis au LLM, qui décide de la présentation et du choix ; CV complet (`vigie cv full`) ; contrôle de mise en page et retrait des accomplissements les moins pertinents en cas de débordement ; pas de fusion d'accomplissements.
 

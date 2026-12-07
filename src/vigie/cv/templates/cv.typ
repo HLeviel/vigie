@@ -112,22 +112,24 @@
 
 // --- mesure ----------------------------------------------------------------------------------------
 
+// Tout est mesuré en points (spec 1.2, section 3) : hauteur de chaque bloc (sans l'espacement qui
+// le suit), espacement entre blocs, hauteur d'un titre de section (espacements compris), hauteur
+// disponible de la page 2, hauteur d'une ligne de corps. Python en déduit les lignes (affichage).
 #let measure-all() = layout(size => context {
   // Hauteur d'une ligne de corps : écart entre un bloc de deux lignes et un bloc d'une ligne,
   // dans la largeur réelle de la page (interligne compris).
   let probe(body) = measure(block(width: size.width)[#body]).height
   let line = probe[A \ B] - probe[A]
-  let lines(height) = calc.ceil((height / line) - 0.0001)
   for item in data.achievements {
-    let height = measure(achievement(item), width: size.width).height + block-gap
-    [#metadata((kind: "lines", id: item.id, lines: lines(height))) <m>]
+    let height = measure(achievement(item), width: size.width).height
+    [#metadata((kind: "lines", id: item.id, height-pt: height / 1pt)) <m>]
   }
   let title-height = measure(section("X"), width: size.width).height + section-above + section-below
-  let body-height = page.height - 2 * margin-y
   [#metadata((
     kind: "budget",
-    lines: calc.floor(body-height / line + 0.0001),
-    section-cost: lines(title-height),
+    body-pt: (page.height - 2 * margin-y) / 1pt,
+    gap-pt: block-gap / 1pt,
+    title-pt: title-height / 1pt,
     line-pt: line / 1pt,
   )) <m>]
 })

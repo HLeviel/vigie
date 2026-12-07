@@ -19,7 +19,7 @@ from vigie.cv.render import (
     query_marks,
     template_version,
 )
-from vigie.cv.source import CvSource, load_cv_file, load_cv_text
+from vigie.cv.source import Achievement, CvSource, load_cv_file, load_cv_text
 
 EXAMPLE_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"
 CV = load_cv_file(EXAMPLE_CV)
@@ -49,8 +49,8 @@ def lines_in_pdf(cv: CvSource, language: str = "fr") -> dict[str, int]:
 def test_measured_lines_match_the_lines_in_the_pdf() -> None:
     measures = measure(CV, "fr")
     in_pdf = lines_in_pdf(CV)
-    # lignes mesurées = lignes de texte + une ligne d'espacement entre blocs
-    assert {i: n - 1 for i, n in measures.lines.items()} == in_pdf
+    # spec 1.2 : lignes = hauteur du bloc seule, sans espacement : exactement les lignes du PDF
+    assert measures.lines == in_pdf
     assert min(in_pdf.values()) == 3 and max(in_pdf.values()) >= 5  # de 3 à plusieurs lignes
 
 
@@ -63,24 +63,33 @@ def test_measure_follows_the_width_of_the_page() -> None:
     )
     cv = load_cv_text(text)
     lines = measure(cv, "fr").lines["a"]
-    assert lines == lines_in_pdf(cv)["a"] + 1 and lines > 12
+    assert lines == lines_in_pdf(cv)["a"] and lines > 12
 
 
-def test_budget_is_exposed() -> None:
-    budget = measure(CV, "fr").budget
+def test_budget_is_exposed_in_points_and_lines() -> None:
+    result = measure(CV, "fr")
+    budget = result.budget
+    assert 700 < budget.body_pt < 800 and budget.gap_pt == 8.0 and 11 < budget.line_pt < 14
     assert 50 < budget.lines < 80 and 1 <= budget.section_cost <= 4
-    assert 11 < budget.line_pt < 14
-    assert budget.available(2) == budget.lines - 2 * budget.section_cost
+    assert budget.lines == int(budget.body_pt // budget.line_pt)
+    assert all(h > 0 for h in result.heights.values())
+    assert result.lines == {i: budget.lines_for(h) for i, h in result.heights.items()}
+    heights = [30.0, 40.0]
+    assert budget.occupied_pt(heights, 2) == 70.0 + budget.gap_pt + 2 * budget.title_pt
+    assert budget.occupied_pt([], 1) == budget.title_pt
+    assert budget.fits(heights, 1) and not budget.fits([budget.body_pt], 1)
+    assert budget.excess_lines(heights, 1) == 0
+    assert budget.excess_lines([budget.body_pt], 1) == budget.lines_for(budget.title_pt)
 
 
 def test_selection_within_the_budget_fits_on_one_page() -> None:
     result = measure(CV, "fr")
-    room = result.budget.available()
-    chosen, used = [], 0
-    for item in CV.achievements:  # remplissage glouton dans l'ordre du fichier
-        if used + result.lines[item.id] <= room:
+    chosen: list[Achievement] = []
+    heights: list[float] = []
+    for item in CV.achievements:  # remplissage glouton dans l'ordre du fichier, en points
+        if result.budget.fits([*heights, result.heights[item.id]], 1):
             chosen.append(item)
-            used += result.lines[item.id]
+            heights.append(result.heights[item.id])
     assert 10 < len(chosen) < len(CV.achievements)  # le budget oblige à choisir
     reduced = CV.model_copy(update={"achievements": chosen})
     pages = pdf_pages(full_cv_pdf(reduced, "fr"))
@@ -231,3 +240,18 @@ def test_compile_errors_do_not_leak_data(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_template_version_is_a_stable_fingerprint() -> None:
     assert template_version() == template_version() and len(template_version()) == 12
+
+
+def test_unreadable_budget_or_height_entries_are_measured_again(tmp_path: Path) -> None:
+    path = tmp_path / "lines.json"
+    first = measure(CV, "fr", LinesCache(path))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for key in data["entries"]:
+        if key.startswith("budget|"):
+            data["entries"][key] = {"body_pt": "x"}  # format de budget illisible
+        else:
+            data["entries"][key] = -1  # hauteur invalide
+    path.write_text(json.dumps(data), encoding="utf-8")
+    again = measure(CV, "fr", LinesCache(path))
+    assert again.measured == 17 and again.heights == first.heights
+    assert again.budget == first.budget

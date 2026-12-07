@@ -25,8 +25,9 @@ def test_lines_prints_budget_table_and_cache_counters(config: Path, tmp_path: Pa
     first = runner.invoke(root, ["cv", "lines", "--config", str(config)])
     assert first.exit_code == 0, first.output
     assert "page 2 : " in first.output and "lignes disponibles" in first.output
+    assert "espacement entre blocs : 8.0 pt" in first.output
     assert "id | emploi | dates | lignes" in first.output
-    assert "ach.alpha-rag | job.freelance | févr. 2024 – sept. 2024 | 4" in first.output
+    assert "ach.alpha-rag | job.freelance | févr. 2024 – sept. 2024 | 3" in first.output
     assert "17 accomplissement(s) (mesurés : 17, en cache : 0)" in first.output
     assert "Moteur de recherche documentaire" not in first.output  # pas de titre
     assert (tmp_path / "out" / "cv" / "lines-cache.json").exists()
@@ -49,7 +50,7 @@ def test_full_writes_pdf_and_csv_privately(config: Path, tmp_path: Path) -> None
     table = tmp_path / "out" / "cv" / "lignes-fr.csv"
     assert pdf.read_bytes().startswith(b"%PDF")
     rows = list(csv.DictReader(table.read_text(encoding="utf-8").splitlines()))
-    assert len(rows) == 17 and rows[0]["id"] == "ach.alpha-rag" and rows[0]["lines"] == "4"
+    assert len(rows) == 17 and rows[0]["id"] == "ach.alpha-rag" and rows[0]["lines"] == "3"
     assert set(rows[0]) == {"id", "job", "start", "end", "lines", "lang"}
     assert (rows[0]["end"], rows[-1]["end"], rows[-2]["start"]) == ("2024-09", "2012-01", "2013-09")
     for path in (pdf, table):

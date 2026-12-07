@@ -377,6 +377,82 @@ class RenderedDraft:
     ]  # phrases de lettre conservées (rendu de la lettre : étape 7)
 
 
+@dataclass(frozen=True)
+class _Composition:
+    """Ce que la composition en mémoire apprend d'une sélection : pages et place libre."""
+
+    inputs: dict[str, str]
+    page1_ok: bool
+    late: tuple[Placed, ...]  # accomplissements qui ne sont pas sur la page 2
+    pages: int | None
+    free_pt: float | None  # place libre sous le dernier bloc de la page 2, en points
+
+
+def _compose(
+    cv: CvSource,
+    language: Language,
+    page1: Page1,
+    key: list[Placed],
+    others: list[Placed],
+    views: Mapping[str, AchievementView],
+) -> _Composition:
+    sections = _sections(cv, language, key, others, views)
+    inputs = build_inputs(cv, language, "draft", [], page1=page1, sections=sections)
+    marks = query_marks(inputs)
+    page1_ok = [m.get("page") for m in marks if m.get("kind") == "page1-end"] == [1]
+    placed = {m["id"]: m["page"] for m in marks if m.get("kind") == "placed"}
+    end = next((m for m in marks if m.get("kind") == "end"), None)
+    late = tuple(p for p in [*key, *others] if placed.get(p.id) != 2)
+    return _Composition(
+        inputs,
+        page1_ok,
+        late,
+        int(end["pages"]) if end is not None else None,
+        float(end["free-pt"]) if end is not None else None,
+    )
+
+
+def _excess(measures: Measures, key: list[Placed], others: list[Placed]) -> int:
+    """Lignes en trop (calcul en points, spec 1.2), au moins une quand la composition déborde."""
+    heights = [measures.heights[p.id] for p in [*key, *others]]
+    sections = max(1, bool(key) + bool(others))
+    return max(1, measures.budget.excess_lines(heights, sections))
+
+
+def _selection(
+    plan: Plan, cv: CvSource, language: Language, order: Order, cache: LinesCache | None
+) -> tuple[list[Placed], list[Placed], dict[str, AchievementView], Measures]:
+    by_id = {item.id: item for item in cv.achievements}
+    key = _chronological(list(plan.key), by_id, order)
+    others = _chronological(list(plan.others), by_id, order)
+    views: dict[str, AchievementView] = {}
+    for placed in [*key, *others]:
+        view = achievement_view(cv, by_id[placed.id], language)
+        views[placed.id] = replace(view, text=placed.text) if placed.text is not None else view
+    return key, others, views, measure_views(cv, language, list(views.values()), cache)
+
+
+def check_layout(
+    draft: Draft,
+    cv: CvSource,
+    *,
+    order: Order = "recent_first",
+    key_max: int = 3,
+    cache: LinesCache | None = None,
+) -> list[Rejection]:
+    """Contrôle « Mise en page » de ``verify`` : compose le brouillon tel qu'il est écrit, en
+    mémoire, sans rien retirer. Un accomplissement inconnu est ignoré (rejeté par « Sources »)."""
+    plan = plan_draft(draft, cv, [], key_max=key_max, letter_max_words=0)
+    key, others, views, measures = _selection(plan, cv, draft.language, order, cache)
+    composition = _compose(cv, draft.language, plan.page1, key, others, views)
+    if not composition.page1_ok:
+        return [Rejection("page1", LAYOUT_CONTROL, "déborde")]
+    if composition.late or composition.pages != 2:
+        element = f"{_excess(measures, key, others)} ligne(s) en trop"
+        return [Rejection("achievements", LAYOUT_CONTROL, element)]
+    return []
+
+
 def render_draft(
     draft: Draft,
     cv: CvSource,
@@ -391,49 +467,37 @@ def render_draft(
     """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV."""
     language: Language = draft.language
     plan = plan_draft(draft, cv, rejections, key_max=key_max, letter_max_words=letter_max_words)
-    by_id = {item.id: item for item in cv.achievements}
-    key = _chronological(list(plan.key), by_id, order)
-    others = _chronological(list(plan.others), by_id, order)
-    views: dict[str, AchievementView] = {}
-    for placed in [*key, *others]:
-        view = achievement_view(cv, by_id[placed.id], language)
-        views[placed.id] = replace(view, text=placed.text) if placed.text is not None else view
-    measures: Measures = measure_views(cv, language, list(views.values()), cache)
+    key, others, views, measures = _selection(plan, cv, language, order, cache)
 
     layout_rejections: list[Rejection] = []
     candidates = _page1_candidates(plan.page1, cv)
     level = 0
     while True:
-        sections = _sections(cv, language, key, others, views)
-        inputs = build_inputs(
-            cv, language, "draft", [], page1=candidates[level][1], sections=sections
-        )
-        marks = query_marks(inputs)
-        if [m.get("page") for m in marks if m.get("kind") == "page1-end"] != [1]:
+        composition = _compose(cv, language, candidates[level][1], key, others, views)
+        if not composition.page1_ok:
             if level + 1 >= len(candidates):
                 raise RenderError("page 1 : déborde même avec le CV de référence")
             level += 1
             layout_rejections.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
             continue
-        pages = {m["id"]: m["page"] for m in marks if m.get("kind") == "placed"}
-        end = next((m for m in marks if m.get("kind") == "end"), None)
-        late = [p for p in [*key, *others] if pages.get(p.id) != 2]
-        if not late and end is not None and end.get("pages") == 2:
+        if not composition.late and composition.pages == 2 and composition.free_pt is not None:
             break
         if not (key or others):
             raise RenderError("page 2 : deux pages exactement impossibles")
         victim = _victim(key, others, relevance)
-        excess = sum(measures.lines[p.id] for p in late) or measures.lines[victim.id]
+        excess = _excess(measures, key, others)
         (others if victim in others else key).remove(victim)
         layout_rejections.append(
             Rejection(
                 f"{victim.group}[{victim.index}]", LAYOUT_CONTROL, f"{excess} ligne(s) en trop"
             )
         )
-    pdf = compile_pdf(inputs)
+    pdf = compile_pdf(composition.inputs)
     page1_name, page1 = candidates[level]
-    free_lines = max(0, math.floor(float(end["free-pt"]) / measures.budget.line_pt))
+    free_pt = max(0.0, composition.free_pt)
     shown = [*key, *others]
+    heights = [measures.heights[p.id] for p in shown]
+    sections = _sections(cv, language, key, others, views)
     report: dict[str, Any] = {
         "offer_uid": draft.offer_uid,
         "language": language,
@@ -451,7 +515,9 @@ def render_draft(
         "page2": {
             "budget_lines": measures.budget.lines,
             "used_lines": sum(measures.lines[p.id] for p in shown),
-            "free_lines": free_lines,
+            "occupied_pt": round(measures.budget.occupied_pt(heights, len(sections)), 2),
+            "free_pt": round(free_pt, 2),
+            "free_lines": math.floor(free_pt / measures.budget.line_pt),
         },
         "layout_rejections": len(layout_rejections),
         "page1": page1_name,

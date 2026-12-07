@@ -96,7 +96,7 @@ def test_render_is_fail_closed_and_exits_zero_with_rejections(setup: dict[str, P
         achievements=[{"source": "ach.alpha-rag", "text": "Moteur sur 99 documents."}]
     )
     result = run(setup, data, "--output", str(setup["dir"] / "sortie"))
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 6, result.output  # CV produit, avec une substitution
     assert "1 rejet(s) ou retrait(s)" in result.output
     report = json.loads((setup["dir"] / "sortie" / "rapport.json").read_text(encoding="utf-8"))
     assert report["rejections"] == [
@@ -109,7 +109,7 @@ def test_render_is_fail_closed_and_exits_zero_with_rejections(setup: dict[str, P
 def test_render_reports_removed_achievements(setup: dict[str, Path]) -> None:
     data = draft_data(achievements=[{"source": i, "text": None} for i in ALL_IDS])
     result = run(setup, data)
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 6, result.output  # retraits pour débordement
     report = json.loads((setup["dir"] / "out" / "cv" / "rapport.json").read_text(encoding="utf-8"))
     assert report["layout_rejections"] >= 1
     assert {r["control"] for r in report["rejections"]} == {"Mise en page"}
@@ -145,5 +145,66 @@ def test_render_error_and_write_error_exit_one(
         raise RenderError("compilation Typst impossible (gabarit ou données invalides)")
 
     monkeypatch.setattr(cv_cli, "render_draft", broken)
-    result = run(setup, draft_data())
-    assert result.exit_code == 1 and "compilation Typst impossible" in result.output
+    (setup["dir"] / "out").unlink()
+    result = run(setup, draft_data(), "--output", str(setup["dir"] / "sortie"))
+    assert result.exit_code == 7 and "compilation Typst impossible" in result.output
+    assert not (setup["dir"] / "sortie").exists()
+
+
+# --- codes de sortie de `render` et `verify` (spec 1.2) ----------------------------------------
+
+
+def verify(setup: dict[str, Path], data: dict[str, Any], *extra: str) -> Any:
+    path = setup["dir"] / "brouillon.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    args = ["cv", "verify", str(path), "--config", str(setup["config"]), *extra]
+    return runner.invoke(root, args)
+
+
+def overflowing() -> dict[str, Any]:
+    return draft_data(achievements=[{"source": i, "text": None} for i in ALL_IDS])
+
+
+def test_render_exit_codes(setup: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run(setup, draft_data()).exit_code == 0  # aucune substitution
+    assert run(setup, overflowing()).exit_code == 6  # retraits pour débordement
+    assert run(setup, draft_data(cv_hash="0" * 64)).exit_code == 1  # brouillon invalide
+    assert run(setup, "pas du json").exit_code == 1  # type: ignore[arg-type]
+    monkeypatch.setattr(
+        "vigie.cv.draft_render.query_marks", lambda inputs: (_ for _ in ()).throw(RenderError("x"))
+    )
+    assert run(setup, draft_data(), "--output", str(setup["dir"] / "vide")).exit_code == 7
+    assert not (setup["dir"] / "vide").exists()  # ni fichier pour 1 ni pour 7
+
+
+def test_verify_checks_the_layout_in_memory_and_writes_nothing(setup: dict[str, Path]) -> None:
+    clean = verify(setup, draft_data())
+    assert clean.exit_code == 0 and "0 rejet(s)" in clean.output
+    over = verify(setup, overflowing())
+    assert over.exit_code == 6, over.output
+    line = next(row for row in over.output.splitlines() if "Mise en page" in row)
+    path, control, element = (part.strip() for part in line.split("|"))
+    assert (path, control) == ("achievements", "Mise en page")
+    assert element.endswith("ligne(s) en trop") and int(element.split()[0]) >= 1
+    skipped = verify(setup, overflowing(), "--no-layout")
+    assert skipped.exit_code == 0 and "0 rejet(s)" in skipped.output
+    assert not (setup["dir"] / "out").exists()  # rien d'écrit, pas même le cache
+
+
+def test_verify_reports_a_page1_overflow(setup: dict[str, Path]) -> None:
+    huge = " ".join(["Ingénieur data et IA."] * 500)
+    result = verify(setup, draft_data(summary=[{"text": huge, "sources": ["sum.1"]}]))
+    assert result.exit_code == 6
+    assert "page1 | Mise en page | déborde" in result.output
+
+
+def test_verify_exit_codes_one_and_seven(
+    setup: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert verify(setup, draft_data(cv_hash="0" * 64)).exit_code == 1
+    monkeypatch.setattr(
+        "vigie.cv.draft_render.query_marks", lambda inputs: (_ for _ in ()).throw(RenderError("x"))
+    )
+    result = verify(setup, draft_data())
+    assert result.exit_code == 7
+    assert verify(setup, draft_data(), "--no-layout").exit_code == 0  # sans composition
