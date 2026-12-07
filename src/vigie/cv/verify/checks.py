@@ -111,7 +111,8 @@ class _Verifier:
         # Les lignes d'expérience peuvent nourrir l'accroche (section 4) : elles s'y citent comme
         # les phrases sources, mais pas dans la lettre.
         self.headline_sources: dict[str, SummarySource | ExperienceLine] = {
-            item.id: item for item in (*cv.summary, *cv.experience)
+            **{item.id: item for item in cv.summary},
+            **{item.id: item for item in cv.experience},
         }
         self.languages = frozenset(
             skill

@@ -40,6 +40,7 @@ from vigie.cv.render import (
     build_inputs,
     compile_pdf,
     experience_text,
+    header_items,
     period,
     query_marks,
     reference_page1,
@@ -309,6 +310,15 @@ def _escape(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>|#])", r"\\\1", text)
 
 
+def _markdown_contact(item: dict[str, str | None]) -> str:
+    """Élément d'en-tête : texte seul, ou lien court dont la cible est l'URL complète."""
+    text = _escape(item["text"] or "")
+    if item["url"] is None:
+        return text
+    target = re.sub(r"[ ()<>]", lambda m: f"%{ord(m.group()):02X}", item["url"])
+    return f"[{text}]({target})"
+
+
 def _year_suffix(year: int) -> str:
     shown = shown_year(year)
     return "" if shown is None else f", {shown}"
@@ -325,10 +335,10 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
     """Même contenu que le PDF, pour relecture et copier-coller dans un formulaire."""
     labels = LABELS[language]
     identity = cv.identity
-    contact = [v for v in (identity.email, identity.phone, identity.location, *identity.links) if v]
+    contact = [_markdown_contact(item) for item in header_items(identity)]
     out = [f"# {_escape(identity.name)}", "", _escape(page1.headline)]
     if contact:
-        out += ["", _escape(" · ".join(contact))]
+        out += ["", " · ".join(contact)]
     if page1.summary:
         out += ["", _escape(" ".join(page1.summary))]
     if cv.experience:

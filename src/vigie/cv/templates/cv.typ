@@ -43,6 +43,16 @@
 
 #let described(segments) = segments.map(s => if s.bold { text(weight: "bold", s.text) } else { s.text }).join()
 
+// En-tête : un élément (e-mail, téléphone, lieu, lien) ne se coupe jamais ; le retour à la ligne
+// se fait entre deux éléments. La cible d'un lien est l'URL complète, le texte la forme courte.
+#let contact-line(items) = {
+  for (index, item) in items.enumerate() {
+    let shown = if item.url != none { link(item.url)[#item.text] } else { [#item.text] }
+    box[#shown#if index < items.len() - 1 [~·]]
+    if index < items.len() - 1 [ ]
+  }
+}
+
 // --- page 1 : parcours figé -------------------------------------------------------------------
 
 #let page1() = {
@@ -51,7 +61,7 @@
   text(size: 12pt)[#data.headline]
   if data.identity.contact.len() > 0 {
     linebreak()
-    data.identity.contact.join("  ·  ")
+    contact-line(data.identity.contact)
   }
   if data.summary.len() > 0 {
     v(0.4em)

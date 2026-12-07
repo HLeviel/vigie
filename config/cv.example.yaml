@@ -7,7 +7,9 @@ identity:                         # jamais envoyé au LLM
   email: "camille@example.com"
   phone: "+33 6 00 00 00 00"
   location: "Lyon"
-  links: ["https://github.com/exemple"]
+  links:                         # tous affichés, dans l'ordre saisi, sous forme courte
+    - "https://github.com/exemple"
+    - "https://www.linkedin.com/in/camille-exemple"
 
 summary:                          # phrases sources de l'accroche
   - id: sum.1
