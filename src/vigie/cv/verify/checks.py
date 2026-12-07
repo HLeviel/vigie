@@ -19,7 +19,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from vigie.cv.schema import AchievementChoice, Draft
-from vigie.cv.source import Achievement, CvSource
+from vigie.cv.source import UNKNOWN_MONTH, UNKNOWN_YEAR, Achievement, CvSource
 from vigie.cv.verify.entities import tokens, unknown_entities
 from vigie.cv.verify.numbers import all_months, all_values, duration_tokens, number_tokens
 from vigie.cv.verify.skills import SkillVocabulary
@@ -121,7 +121,9 @@ class _Verifier:
     # --- sources du CV de référence --------------------------------------------------------
 
     def achievement_facts(self, item: Achievement) -> Facts:
-        years = f"{item.start[:4]} {item.end[:4] if item.end else ''}"
+        # Une date non renseignée n'est pas une source : 1970 n'autorise jamais un texte généré.
+        start = "" if item.start == UNKNOWN_MONTH else item.start[:4]
+        years = f"{start} {item.end[:4] if item.end else ''}"
         text = " ".join(
             part
             for part in (item.title, item.text, item.text_en or "", item.client or "", years)
@@ -145,6 +147,8 @@ class _Verifier:
     def check_text(
         self, path: str, text: str, facts: Facts, support_skills: frozenset[str] | None = None
     ) -> None:
+        if str(UNKNOWN_YEAR) in text:  # valeur conventionnelle « non renseignée » (section 3)
+            self.reject(path, DATES, str(UNKNOWN_YEAR))
         values, months = all_values(facts.text), all_months(facts.text)
         for number in number_tokens(text):
             if not number.values & values:

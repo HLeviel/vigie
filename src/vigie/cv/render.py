@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 import typst
 
-from vigie.cv.source import Achievement, CvSource, Job
+from vigie.cv.source import UNKNOWN_MONTH, UNKNOWN_YEAR, Achievement, CvSource, Job
 
 Language = Literal["fr", "en"]
 TEMPLATE = Path(__file__).parent / "templates" / "cv.typ"
@@ -30,6 +30,7 @@ LABELS: dict[str, dict[str, str]] = {
         "key": "Expériences clés pour ce poste",
         "others": "Autres réalisations",
         "present": "présent",
+        "until": "Jusqu'en",
     },
     "en": {
         "career": "Experience",
@@ -41,6 +42,7 @@ LABELS: dict[str, dict[str, str]] = {
         "key": "Key experience for this role",
         "others": "Other achievements",
         "present": "present",
+        "until": "Until",
     },
 }
 _MONTHS = {
@@ -66,7 +68,24 @@ def month_label(month: str | None, language: Language) -> str:
 
 
 def period(start: str, end: str | None, language: Language) -> str:
+    """Période affichée. Un début non renseigné donne « Jusqu'en MM/AAAA » (jamais 1970)."""
+    if start == UNKNOWN_MONTH and end is not None:
+        year, number = end.split("-")
+        return f"{LABELS[language]['until']} {number}/{year}"
     return f"{month_label(start, language)} – {month_label(end, language)}"
+
+
+UNKNOWN_START = "début non renseigné"  # ce que voient le contexte, le LLM et la Skill
+
+
+def shown_month(month: str) -> str:
+    """Début tel que transmis au LLM : jamais la valeur conventionnelle 1970-01."""
+    return UNKNOWN_START if month == UNKNOWN_MONTH else month
+
+
+def shown_year(year: int) -> int | None:
+    """Année affichée d'une formation ou d'une certification : aucune si non renseignée."""
+    return None if year == UNKNOWN_YEAR else year
 
 
 def achievement_text(item: Achievement, language: Language) -> str:
@@ -192,9 +211,10 @@ def build_inputs(
         "career": [_job_data(job, language, page1) for job in cv.career],
         "skills": [{"name": name, "items": list(items)} for name, items in page1.skills],
         "education": [
-            {"degree": e.degree, "school": e.school, "year": e.year} for e in cv.education
+            {"degree": e.degree, "school": e.school, "year": shown_year(e.year)}
+            for e in cv.education
         ],
-        "certifications": [{"name": c.name, "year": c.year} for c in cv.certifications],
+        "certifications": [{"name": c.name, "year": shown_year(c.year)} for c in cv.certifications],
         "languages": [{"name": lang.name, "level": lang.level} for lang in cv.languages],
         "achievements": [view.as_data() for view in achievements],
         "sections": [

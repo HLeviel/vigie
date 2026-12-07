@@ -74,13 +74,13 @@
   if data.education.len() > 0 {
     section(data.labels.education)
     for item in data.education [
-      #item.degree — #item.school, #item.year \
+      #item.degree — #item.school#if item.year != none [, #item.year] \
     ]
   }
   if data.certifications.len() > 0 {
     section(data.labels.certifications)
     for item in data.certifications [
-      #item.name, #item.year \
+      #item.name#if item.year != none [, #item.year] \
     ]
   }
   if data.languages.len() > 0 {

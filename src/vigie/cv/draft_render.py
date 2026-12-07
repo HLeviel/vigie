@@ -42,6 +42,7 @@ from vigie.cv.render import (
     period,
     query_marks,
     reference_page1,
+    shown_year,
     template_version,
 )
 from vigie.cv.schema import Draft, LetterParagraph
@@ -307,6 +308,11 @@ def _escape(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>|#])", r"\\\1", text)
 
 
+def _year_suffix(year: int) -> str:
+    shown = shown_year(year)
+    return "" if shown is None else f", {shown}"
+
+
 def _markdown_description(text: str, terms: tuple[str, ...]) -> str:
     parts = bold_segments(text, terms)
     return "".join(
@@ -343,11 +349,14 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
         out.append("")
     if cv.education:
         out += [f"## {labels['education']}", ""]
-        out += [f"- {_escape(e.degree)} — {_escape(e.school)}, {e.year}" for e in cv.education]
+        out += [
+            f"- {_escape(e.degree)} — {_escape(e.school)}{_year_suffix(e.year)}"
+            for e in cv.education
+        ]
         out.append("")
     if cv.certifications:
         out += [f"## {labels['certifications']}", ""]
-        out += [f"- {_escape(c.name)}, {c.year}" for c in cv.certifications]
+        out += [f"- {_escape(c.name)}{_year_suffix(c.year)}" for c in cv.certifications]
         out.append("")
     if cv.languages:
         out += [f"## {labels['languages']}", ""]

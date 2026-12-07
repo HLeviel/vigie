@@ -1,6 +1,6 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.2, 7 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Version 1.3, 7 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
 > Prérequis : `docs/specs/radar.md` (1.5) et `docs/specs/match.md` (1.4). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque, un modèle ou le format des Agent Skills ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -40,7 +40,7 @@ Le CV tient sur **deux pages**, toujours :
 
 | Page | Contenu | Personnalisation |
 |---|---|---|
-| 1 | Identité, titre, accroche, **parcours professionnel**, compétences, formation, langues | Titre, accroche et ligne de compétences adaptés ; parcours **jamais réécrit**, seulement mis en **gras** (un emploi, un secteur, un client) |
+| 1 | Identité et liens, titre, accroche, **lignes d'expérience**, **parcours professionnel**, compétences, formation, langues | Titre, accroche et ligne de compétences adaptés ; parcours **jamais réécrit**, seulement mis en **gras** (un emploi, un secteur, un client) |
 | 2 | **Accomplissements** choisis, dans l'ordre chronologique, autant qu'il en tient sur la page ; précédés si besoin d'une section **« Expériences clés pour ce poste »** | Choix, ordre de présentation, reformulation encadrée (section 5) |
 
 Le **CV complet** (`vigie cv full`) contient le même page 1 et **tous** les accomplissements, sur autant de pages que nécessaire. Il sert de référence et de mesure : il donne le nombre de lignes de chaque accomplissement dans le PDF.
@@ -55,11 +55,18 @@ identity:                         # jamais envoyé au LLM (section 4)
   email: "camille@example.com"
   phone: "+33 6 00 00 00 00"
   location: "Lyon"
-  links: ["https://github.com/exemple"]
+  links:                          # tous affichés, dans l'ordre saisi, sous forme courte (section 8)
+    - "https://github.com/exemple"
+    - "https://www.linkedin.com/in/camille-exemple"
 
 summary:                          # phrases sources de l'accroche
   - id: sum.1
     text: "Ingénieur data et IA, 10 ans d'expérience en production."
+
+experience:                       # facultatif : lignes de synthèse, page 1, recopiées telles quelles
+  - id: xp.web
+    text: "12 ans en développement d'applications Web et mobiles testées et monitorées."
+    text_en: "12 years building tested and monitored web and mobile applications."   # optionnel
 
 career:                           # parcours professionnel, page 1, du plus récent au plus ancien
   - id: job.freelance
@@ -102,6 +109,7 @@ skills_groups:                    # ligne de compétences de la page 1, par grou
   - { name: "Cloud", items: [aws] }
 education:                        # recopié tel quel, jamais généré
   - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2012 }
+  - { id: edu.2, degree: "Baccalauréat scientifique", school: "Lycée Exemple", year: 1970 }   # année non renseignée
 certifications:
   - { id: cert.1, name: "AWS Certified Exemple", year: 2024 }
 languages:
@@ -116,7 +124,30 @@ Règles :
 - Compétences normalisées avec la table de synonymes de `match` (`vigie.match.profile.canonical_skill`), sans copie.
 - `cv_hash` = SHA-256 du contenu normalisé, hors bloc `identity`.
 - **Cohérence avec `profile.yaml`** : `vigie cv check` compare `career` aux expériences de `profile.yaml` (intitulé, employeur, dates) et signale chaque divergence, sans échouer. L'unification des deux fichiers est une question ouverte (issue `à-vérifier`).
-- **Page 1 fixe** : `vigie cv check` rend la page 1 avec l'accroche et les compétences complètes ; si elle déborde, c'est une erreur de `cv.yaml`, signalée avant toute génération.
+- **Page 1 fixe** : `vigie cv check` rend la page 1 avec l'en-tête, l'accroche, les lignes d'expérience et les compétences complètes ; si elle déborde, c'est une erreur de `cv.yaml`, signalée avant toute génération.
+
+### Lignes d'expérience (`experience`)
+- Section **facultative** : liste d'éléments `{ id, text, text_en }`, `text_en` facultatif. Exemple : « 15 ans en développement d'applications Web, mobiles, natives et SaaS testées et monitorées ».
+- `id` unique avec tous les autres `id` du fichier ; textes nettoyés comme les autres champs ; contenu inclus dans `cv_hash`.
+- Rendu en page 1, **juste après l'accroche et avant le parcours**, une ligne par élément, dans l'ordre saisi, **recopiée telle quelle** : le LLM ne la réécrit jamais et toutes les lignes sont toujours conservées.
+- Langue : `text_en` en anglais s'il existe, sinon le texte français.
+- La mesure de la page 1 inclut ces lignes ; `vigie cv check` refuse un CV dont la page 1 ne tient plus.
+
+### Dates non renseignées
+Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'année `1970` (formation, certifications) signifie **« non renseignée »**. Cette valeur n'est **jamais affichée** telle quelle.
+
+| Cas | Règle |
+|---|---|
+| Emploi, `start` = `1970-01` | rendu « Jusqu'en MM/AAAA » (fr) ou « Until MM/YYYY » (en) à la place de « MM/AAAA-MM/AAAA » |
+| Emploi, `start` = `1970-01` et `end` = `null` | **refusé** par le schéma (incohérent : ni début ni fin) |
+| Accomplissement, `start` = `1970-01` | même règle d'affichage et même refus, avec la fin de l'accomplissement |
+| Contrôle « accomplissement dans les dates de l'emploi » | la comparaison des **débuts** est ignorée quand l'un des deux vaut `1970-01` ; celle des fins s'applique toujours |
+| Formation ou certification, `year` = `1970` | aucune année affichée, ni parenthèses ni tiret orphelin |
+| Tri chronologique | `1970-01` reste une date comme une autre : les entrées sans date réelle se placent en dernier en ordre `recent_first`, en premier en `oldest_first` |
+| `vigie cv check` | un avertissement par date non renseignée, sous forme de **compteur** (« 3 dates non renseignées »), jamais le contenu ; pas d'échec |
+| `cv_hash` | inchangé : la valeur `1970` fait partie du contenu |
+| `context`, LLM, Skill | ne voient jamais `1970` : le champ vaut « début non renseigné » (ou « année non renseignée ») ; le vérificateur rejette tout texte généré contenant `1970` |
+| Mesure des lignes et du budget | calculée sur le texte **réellement affiché** (« Jusqu'en 10/2026 »), pas sur la valeur brute |
 
 ### Mesure des lignes
 - Le nombre de lignes de chaque accomplissement **n'est pas saisi à la main** : il est **mesuré** par le gabarit Typst, dans la largeur réelle de la page 2 (titre de l'accomplissement, ligne de dates et de client, texte).
@@ -135,12 +166,14 @@ Règles :
 - l'évaluation de `match` si elle existe : compétences trouvées, manquantes, points de vigilance, score ;
 - la **langue cible** : `fr` ou `en`, selon `cv.language` ; en mode `auto`, détection simple sur le titre et la description (proportion de mots outils), `fr` en cas de doute ;
 - le **parcours** (`career`) en lecture seule, avec les termes qu'il est permis de mettre en gras ;
+- les **lignes d'expérience** (`experience`), en lecture seule, comme texte source non modifiable (elles peuvent nourrir l'accroche, jamais être réécrites) ;
+- les dates non renseignées remplacées par « début non renseigné » ou « année non renseignée » (section 3) ;
 - **tous les accomplissements**, chacun avec : `id`, emploi, client, dates, titre, texte (dans la langue cible si disponible), compétences, **nombre de lignes mesuré**, **rang de pertinence** et score (section 5) ;
 - le **budget** : lignes disponibles en page 2, coût d'un titre de section, et la sélection de base proposée par l'algorithme sans LLM (section 5), à titre indicatif ;
 - les sources de l'accroche et des compétences ;
 - les contraintes de la lettre.
 
-Le bloc `identity` n'y figure pas. Le contexte est la seule entrée de la rédaction, en CLI comme dans la Skill.
+Le bloc `identity` n'y figure pas, liens compris : ni le nom, ni les coordonnées, ni les liens ne sont envoyés au LLM. Le contexte est la seule entrée de la rédaction, en CLI comme dans la Skill.
 
 ## 5. Sélection et rédaction
 
@@ -238,8 +271,11 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
 - **PDF** avec **Typst**, par le paquet Python `typst` (pas de dépendance système). Gabarits versionnés : `src/vigie/cv/templates/cv.typ` et `letter.typ`, polices libres embarquées par Typst. Le gabarit fixe la page 1 et la page 2 (saut de page imposé avant les accomplissements).
 - Page 2 : titre de section « Expériences clés pour ce poste » (ou « Key experience for this role ») puis « Autres réalisations », ou un seul titre « Réalisations » en présentation chronologique. Chaque accomplissement : titre en gras, emploi et client, dates, puis le texte.
 - Mises en gras de la page 1 appliquées par le gabarit à partir de `highlights`, jamais par du balisage dans le texte.
+- **En-tête** : nom, titre, puis une ligne d'éléments (e-mail, téléphone, lieu, liens). Tous les liens de `identity.links` sont affichés, **dans l'ordre saisi**, sous **forme courte** : sans `https://`, `http://` ni `www.`, sans barre oblique finale (ex. `linkedin.com/in/camille-exemple`). La cible du lien cliquable du PDF reste l'**URL complète**. **Aucune coupure à l'intérieur d'un élément** : chaque élément est insécable ; si l'en-tête dépasse une ligne, le retour à la ligne se fait **entre deux éléments**, jamais au milieu d'un lien ou d'une adresse. La mesure de la page 1 tient compte de ces retours.
+- **Lignes d'expérience** : section « Expérience » (« Experience » en anglais) entre l'accroche et le parcours, une ligne par élément (section 3).
+- **Dates** : affichage selon la section 3 (« Jusqu'en MM/AAAA », année absente pour la formation).
 - Mise en page lisible par les ATS : une colonne, texte sélectionnable, pas de tableau de mise en page, pas d'image, titres de section standards.
-- **Markdown** du même contenu, pour relecture et copier-coller dans un formulaire.
+- **Markdown** du même contenu, pour relecture et copier-coller dans un formulaire ; il comprend la section « Expérience » et les liens en forme courte, avec l'URL complète comme cible. Le JSON de sortie (`rapport.json`, sortie de `vigie cv full`) comprend aussi les lignes d'expérience.
 - Les données passent au gabarit en JSON (`sys.inputs` de Typst), jamais par concaténation de texte dans le code Typst : un caractère spécial dans une offre ou un nom de client ne peut pas casser ou modifier le gabarit.
 - La composition renvoie, par `typst.query`, la page de chaque bloc et la place libre en page 2 : en points, et en lignes entières (arrondi inférieur) sous le nom `free_lines`. C'est ce que lisent le contrôle « Mise en page » et le rapport.
 - Une marque `end` posée après le dernier bloc donne la fin du contenu. Elle ne doit jamais créer de page supplémentaire : tests avec une page 2 vide, pleine à moins d'une ligne près, et exactement pleine.
@@ -398,7 +434,10 @@ tests/cv/
 - **LLM** : faux serveur OpenRouter (respx), y compris réponse hors schéma, refus de `json_schema`, boucle de correction qui échoue.
 - **Skill** : la CI vérifie que `SKILL.md` a un frontmatter valide, que `draft.schema.json` est à jour avec `vigie cv schema`, et que les commandes citées dans `SKILL.md` existent.
 - **Confidentialité** : aucun test ni fixture n'utilise de donnée réelle ; un test vérifie que `identity` n'apparaît jamais dans le contexte ni dans les requêtes LLM.
-- Couverture du paquet `cv` de 85 % au moins, `mypy --strict` et `ruff` sans erreur, comme le reste du dépôt.
+- **Dates non renseignées** : rendu des trois cas (emploi, accomplissement, formation) en fr et en en ; refus de `end: null` avec `start: 1970-01` ; aucune année pour la formation ; ordre chronologique avec des dates `1970-01` ; avertissement de `check` sous forme de compteur ; `1970` absent du contexte ; mesure sur le texte affiché.
+- **Lignes d'expérience** : schéma (id uniques, `text_en` facultatif), rendu fr et en, présence dans le Markdown et le JSON, page 1 qui déborde refusée par `check`, effet sur `cv_hash`, mise en page en points.
+- **En-tête** : forme courte des liens, URL complète comme cible cliquable (lue dans le PDF), ordre saisi, retour à la ligne entre deux éléments et jamais dans un lien, en fr et en en ; liens absents du contexte et des requêtes LLM.
+- Couverture du paquet `cv` à 100 % (niveau actuel, à maintenir), `mypy --strict` et `ruff` sans erreur, comme le reste du dépôt.
 
 ## 18. Critères d'acceptation
 
@@ -435,6 +474,8 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 10. (Optionnel) Import PDF.
 
 ## Journal des modifications
+
+- **1.3** (7 décembre 2026) : dates non renseignées (convention `1970-01` et `1970`, affichage « Jusqu'en », année masquée, tri, avertissement, jamais transmises au LLM) ; section facultative `experience` en page 1, recopiée telle quelle ; en-tête : tous les liens en forme courte avec URL complète cliquable, retour à la ligne entre deux éléments seulement ; couverture de `vigie.cv` maintenue à 100 %.
 
 - **1.2** (7 décembre 2026) : place calculée en points (somme des hauteurs et des espacements), les lignes ne servant qu'à l'affichage et au LLM ; contrôle « Mise en page » intégré à `verify` par une composition en mémoire, `--no-layout` pour les tests ; `free_lines` et marque `end` documentés ; codes de sortie de `render` et `make` (0, 6, 1, 7) et code 7 pour `verify`.
 
