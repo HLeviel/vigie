@@ -90,6 +90,16 @@ def _normalized(text: str) -> str:
     return normalize_skill(clean_text(text))
 
 
+def normalized_text(text: str) -> str:
+    """Texte nettoyé et normalisé comme pour le calcul lexical (réutilisé par ``cv``)."""
+    return _normalized(text)
+
+
+def skill_in_text(normalized: str, canonical: str) -> bool:
+    """Compétence canonique, synonymes compris, dans un texte déjà passé à ``normalized_text``."""
+    return _contains(normalized, canonical)
+
+
 # --- calculs -------------------------------------------------------------------------------------
 
 

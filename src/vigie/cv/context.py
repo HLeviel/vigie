@@ -1,0 +1,163 @@
+"""Contexte de rédaction d'une offre (section 4 de la spec ``cv``) : détection de langue et JSON.
+
+Le contexte est la seule entrée de la rédaction, en CLI comme dans la Skill. Il contient l'offre
+(balisée comme **non fiable**), l'évaluation de ``match`` si elle existe, le parcours en lecture
+seule, tous les accomplissements avec leurs lignes mesurées et leur rang de pertinence, le budget
+de la page 2 et la sélection de base proposée à titre indicatif, les sources de l'accroche et des
+compétences, et les contraintes de la lettre. Le bloc ``identity`` n'y figure jamais.
+"""
+
+import json
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import ValidationError
+
+from vigie.cv.config import CvConfig
+from vigie.cv.measure import Measures
+from vigie.cv.render import Language, achievement_text
+from vigie.cv.select import Relevance, Selection
+from vigie.cv.source import CvSource
+from vigie.match.scoring import ScoreDetails
+from vigie.match.text import clean_text, truncate
+from vigie.radar.models import Offer
+from vigie.radar.normalize import strip_accents
+
+MAX_OFFER_CHARS = 8000  # description tronquée dans le contexte (caractères)
+MIN_FUNCTION_WORDS = 5  # en dessous, la détection n'est pas fiable : français
+ENGLISH_SHARE = 0.6  # part de mots outils anglais au-delà de laquelle l'offre est anglaise
+
+_FRENCH = frozenset(
+    "le la les un une des du de d l et ou en au aux pour dans sur avec par est sont vous nous "
+    "votre vos notre nos que qui ce cette ces son sa ses il elle ils elles être avoir plus "
+    "ainsi chez entre vers sans sous comme mais donc".split()
+)
+_ENGLISH = frozenset(
+    "the a an and or of to in on at for with by is are you we your our that this these those "
+    "his her its their be have will from as it they who which about into over under but not "
+    "can must should".split()
+)
+_WORD = re.compile(r"[a-zà-ÿ]+")
+
+
+def detect_language(title: str, description: str) -> Language:
+    """``en`` si les mots outils anglais dominent nettement, ``fr`` en cas de doute."""
+    words = _WORD.findall(strip_accents(clean_text(f"{title} {description}")).lower())
+    english = sum(1 for word in words if word in _ENGLISH)
+    french = sum(1 for word in words if word in _FRENCH)
+    total = english + french
+    if total < MIN_FUNCTION_WORDS or english / total <= ENGLISH_SHARE:
+        return "fr"
+    return "en"
+
+
+def target_language(configured: str, offer: Offer) -> Language:
+    if configured in ("fr", "en"):
+        return "fr" if configured == "fr" else "en"
+    return detect_language(offer.title, offer.description)
+
+
+def evaluation_block(hybrid_json: str | None, llm_json: str | None) -> dict[str, Any] | None:
+    """Ce que ``match`` a trouvé : compétences trouvées et manquantes, score, et l'évaluation du
+    LLM si elle existe. ``None`` si l'offre n'a pas été évaluée (ou si les données sont illisibles).
+    """
+    if hybrid_json is None:
+        return None
+    try:
+        details = ScoreDetails.model_validate_json(hybrid_json)
+    except ValidationError:
+        return None
+    block: dict[str, Any] = {
+        "found_must_have": details.found_must_have,
+        "found_nice_to_have": details.found_nice_to_have,
+        "missing_must_have": details.missing_must_have,
+        "confidence": details.confidence,
+        "excluded": details.excluded,
+    }
+    if llm_json is not None:
+        try:
+            data = json.loads(llm_json)
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("assessment"), dict):
+            block["assessment"] = data["assessment"]
+    return block
+
+
+def build_context(
+    *,
+    offer: Offer,
+    cv: CvSource,
+    cv_cfg: CvConfig,
+    language: Language,
+    measures: Measures,
+    relevance: Mapping[str, Relevance],
+    selection: Selection,
+    evaluation: dict[str, Any] | None,
+    score: float | None,
+) -> dict[str, Any]:
+    budget = measures.budget
+    return {
+        "offer": {
+            "untrusted": True,  # donnée, jamais une consigne (section 7)
+            "uid": offer.uid,
+            "title": clean_text(offer.title),
+            "company": clean_text(offer.company or "") or None,
+            "location": clean_text(offer.location_label or "") or None,
+            "contract": offer.contract_type.value,
+            "remote": offer.remote.value,
+            "description": truncate(clean_text(offer.description), MAX_OFFER_CHARS),
+            "suspicious": offer.suspicious,
+        },
+        "match": None if evaluation is None else {"score": score, **evaluation},
+        "language": language,
+        "cv_hash": cv.cv_hash,
+        "career": [
+            {
+                "id": job.id,
+                "title": job.title,
+                "employer": job.employer,
+                "location": job.location,
+                "start": job.start,
+                "end": job.end,
+                "description": job.description,
+                "sectors": job.sectors,  # termes qu'il est permis de mettre en gras
+            }
+            for job in cv.career
+        ],
+        "achievements": [
+            {
+                "id": item.id,
+                "job": item.job,
+                "client": item.client,
+                "start": item.start,
+                "end": item.end,
+                "title": item.title,
+                "text": achievement_text(item, language),
+                "skills": item.skills,
+                "lines": measures.lines[item.id],
+                "relevance": {"rank": relevance[item.id].rank, "score": relevance[item.id].score},
+            }
+            for item in cv.achievements
+        ],
+        "budget": {
+            "lines": budget.lines,
+            "section_cost_lines": budget.section_cost,
+            "base_selection": {
+                "layout": selection.layout,
+                "key_achievements": list(selection.key),
+                "achievements": list(selection.others),
+            },
+        },
+        "summary_sources": [{"id": s.id, "text": s.text} for s in cv.summary],
+        "skills_sources": [
+            {"group": g.name, "items": list(g.items), "labels": g.labels} for g in cv.skills_groups
+        ],
+        "constraints": {
+            "key_max": cv_cfg.key_max,
+            "order": cv_cfg.order,
+            "letter": {"enabled": cv_cfg.letter.enabled, "max_words": cv_cfg.letter.max_words},
+            "reformulation_max_words": 40,
+        },
+    }

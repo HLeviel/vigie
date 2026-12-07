@@ -11,6 +11,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
+from vigie.cv.migration import CV_RUNS_MIGRATION
 from vigie.match.schema import (
     EMBEDDING_CALLS_MIGRATION,
     EMBEDDINGS_MIGRATION,
@@ -87,6 +88,7 @@ MIGRATIONS: list[str] = [
     LABELS_MIGRATION,
     LLM_CALLS_MIGRATION,
     EMBEDDING_CALLS_MIGRATION,
+    CV_RUNS_MIGRATION,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
