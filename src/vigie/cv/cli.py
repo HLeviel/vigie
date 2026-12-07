@@ -1,5 +1,5 @@
 """Interface en ligne de commande : ``vigie cv check``, ``schema``, ``verify``, ``lines``, ``full``
-et ``render`` (étapes 1 à 4 bis ; les autres commandes suivent).
+``render``, ``context`` et ``make`` sans LLM (étapes 1 à 5 ; les autres commandes suivent).
 
 Comme pour ``radar`` et ``match``, la sortie n'affiche que des compteurs, des noms de variables et
 des positions : jamais le contenu du CV, ni un secret.
@@ -7,6 +7,7 @@ des positions : jamais le contenu du CV, ni un secret.
 
 import csv
 import io
+import json
 import os
 from datetime import date
 from enum import StrEnum
@@ -16,8 +17,16 @@ from typing import Annotated
 import typer
 
 from vigie.cv.config import CvConfig
-from vigie.cv.draft_render import check_layout, output_stem, render_draft, report_json
+from vigie.cv.draft_render import (
+    LAYOUT_CONTROL,
+    RenderedDraft,
+    check_layout,
+    output_stem,
+    render_draft,
+    report_json,
+)
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
+from vigie.cv.pipeline import Prepared, prepare
 from vigie.cv.render import (
     Language,
     RenderError,
@@ -34,10 +43,14 @@ from vigie.cv.schema import (
     load_draft_file,
 )
 from vigie.cv.source import CvSource, CvSourceError, compare_with_profile, load_cv_file
+from vigie.cv.store import CvRun, CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.match.cli import _database
+from vigie.match.config import MatchConfig
+from vigie.match.embedders.base import EmbedderError, build_embedder
 from vigie.match.profile import Profile, ProfileError, load_profile_file
 from vigie.radar.config import ConfigError, RadarConfig, resolve_config
+from vigie.radar.store import Store
 from vigie.settings import Settings
 
 app = typer.Typer(help="cv : CV adapté et lettre de motivation.", no_args_is_help=True)
@@ -287,18 +300,164 @@ def render(
     except RenderError as exc:
         raise _fail(str(exc), EXIT_TYPST) from None
     stem = output_stem((offer and offer.company) or draft.offer_uid, date.today())
-    try:
-        _write_private(output / f"{stem}.pdf", rendered.pdf)
-        _write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
-        _write_private(output / "brouillon.json", brouillon.read_bytes())
-        _write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
-    except OSError as exc:
-        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    _write_outputs(output, stem, rendered, brouillon.read_bytes())
     report = rendered.report
     typer.echo(
         f"CV rendu : 2 pages, {len(report['achievements'])} accomplissement(s) "
         f"({report['layout']}), {report['page2']['free_lines']} ligne(s) libres en page 2, "
         f"{len(rendered.rejections)} rejet(s) ou retrait(s), 4 fichier(s) écrits"
+    )
+    if rendered.rejections:
+        raise typer.Exit(EXIT_REJECTIONS)
+
+
+def _write_outputs(output: Path, stem: str, rendered: RenderedDraft, draft_json: bytes) -> None:
+    try:
+        _write_private(output / f"{stem}.pdf", rendered.pdf)
+        _write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
+        _write_private(output / "brouillon.json", draft_json)
+        _write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+
+
+def _cv_setup(config: Path | None) -> tuple[RadarConfig, CvConfig, MatchConfig, CvSource]:
+    try:
+        resolved = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    if resolved.cv is None:
+        raise _fail("section cv absente de la configuration")
+    if resolved.match is None:
+        raise _fail("section match absente : les embeddings servent à la pertinence")
+    try:
+        return resolved, resolved.cv, resolved.match, load_cv_file(resolved.cv.source)
+    except CvSourceError as exc:
+        raise _fail(str(exc)) from None
+
+
+def _prepare(
+    uid: str, cv_cfg: CvConfig, match_cfg: MatchConfig, source: CvSource, store: Store
+) -> Prepared:
+    found = store.offers_by_uid([uid])
+    if not found:
+        raise _fail("offre introuvable dans la base")
+    try:
+        embedder = build_embedder(
+            match_cfg.embeddings.provider,
+            match_cfg.embeddings.model,
+            **match_cfg.embeddings.options(),
+        )
+        return prepare(
+            cv=source,
+            cv_cfg=cv_cfg,
+            match_cfg=match_cfg,
+            store=store,
+            offer=found[0],
+            embedder=embedder,
+            cache=LinesCache(DEFAULT_CACHE_PATH),
+        )
+    except (EmbedderError, ProfileError, RenderError) as exc:
+        raise _fail(str(exc)) from None
+
+
+@app.command()
+def context(
+    uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+    output: Annotated[
+        Path | None, typer.Option("--output", help="Fichier JSON (mode 0600) ; défaut : sortie.")
+    ] = None,
+) -> None:
+    """Contexte de rédaction d'une offre (privé : contient l'offre et le parcours).
+
+    Préférer `--output` : sans lui, le JSON est écrit sur la sortie standard.
+    """
+    _, cv_cfg, match_cfg, source = _cv_setup(config)
+    with _database(db, write=False) as store:
+        prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
+    text = json.dumps(prepared.context, ensure_ascii=False, indent=2) + "\n"
+    if output is None:
+        typer.echo(text, nl=False)
+        return
+    try:
+        _write_private(output, text.encode("utf-8"))
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    typer.echo(
+        f"contexte écrit : {len(prepared.context['achievements'])} accomplissement(s), "
+        f"langue {prepared.language}, sélection de base "
+        f"{len(prepared.selection.key) + len(prepared.selection.others)} accomplissement(s)"
+    )
+
+
+@app.command()
+def make(
+    uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+    no_llm: Annotated[
+        bool, typer.Option("--no-llm", help="Sélection de base seule, textes sources.")
+    ] = False,
+    output: Annotated[Path, typer.Option("--output", help="Dossier de sortie.")] = DEFAULT_OUTPUT,
+) -> None:
+    """Contexte, brouillon, vérification et rendu d'un CV pour une offre.
+
+    Sans LLM, le CV est la sélection de base (textes sources à l'identique). Mêmes codes de sortie
+    que `render` : 0, 6 (substitution ou retrait), 1, 7. Une ligne est ajoutée à `cv_runs`
+    (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
+    """
+    resolved, cv_cfg, match_cfg, source = _cv_setup(config)
+    if cv_cfg.llm.enabled and not no_llm:
+        raise _fail("rédaction par LLM : pas encore disponible (étape 6) ; utiliser --no-llm")
+    with _database(db, write=False) as store:
+        prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
+        offer, draft = prepared.offer, prepared.draft
+        info = OfferInfo(offer.title, offer.company, offer.location_label)
+        content = _verify(resolved, cv_cfg, source, draft, info)
+        try:
+            first = len(content) + len(
+                check_layout(draft, source, order=cv_cfg.order, key_max=cv_cfg.key_max)
+            )
+            rendered = render_draft(
+                draft,
+                source,
+                content,
+                order=cv_cfg.order,
+                key_max=cv_cfg.key_max,
+                letter_max_words=cv_cfg.letter.max_words,
+                cache=LinesCache(DEFAULT_CACHE_PATH),
+                relevance={i: r.score for i, r in prepared.relevance.items()},
+            )
+        except RenderError as exc:
+            raise _fail(str(exc), EXIT_TYPST) from None
+        stem = output_stem(offer.company or offer.uid, date.today())
+        _write_outputs(output, stem, rendered, draft.model_dump_json(indent=2).encode("utf-8"))
+        report = rendered.report
+        trimmed = sum(
+            1 for r in rendered.rejections if r.control == LAYOUT_CONTROL and r.path != "page1"
+        )
+        CvRunStore(store).add(
+            CvRun(
+                uid=offer.uid,
+                cv_hash=source.cv_hash,
+                mode="no-llm",
+                model="",
+                prompt_version="",
+                layout=report["layout"],
+                achievements=len(report["achievements"]),
+                lines_free=report["page2"]["free_lines"],
+                trimmed=trimmed,
+                rejections_first=first,
+                rejections_final=len(rendered.rejections),
+            )
+        )
+    typer.echo(
+        f"CV produit sans LLM : 2 pages, {len(report['achievements'])} accomplissement(s) "
+        f"({report['layout']}), langue {prepared.language}, {report['page2']['free_lines']} "
+        f"ligne(s) libres en page 2, {len(rendered.rejections)} rejet(s) ou retrait(s), "
+        "4 fichier(s) écrits"
     )
     if rendered.rejections:
         raise typer.Exit(EXIT_REJECTIONS)

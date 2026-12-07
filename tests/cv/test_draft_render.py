@@ -117,7 +117,7 @@ def test_chronological_order_is_imposed_even_if_the_draft_is_disordered(
     assert headings == [by_id[i] for i in expected]
 
 
-def test_key_section_is_also_chronological() -> None:
+def test_key_section_keeps_the_draft_order() -> None:
     d = draft(
         layout="key_first",
         key_achievements=[
@@ -127,7 +127,7 @@ def test_key_section_is_also_chronological() -> None:
         achievements=[],
     )
     result = render(d)
-    assert [a["id"] for a in result.report["achievements"]] == ["ach.alpha-rag", "ach.exemple-team"]
+    assert [a["id"] for a in result.report["achievements"]] == ["ach.exemple-team", "ach.alpha-rag"]
 
 
 def test_layout_rules_are_imposed_at_render() -> None:

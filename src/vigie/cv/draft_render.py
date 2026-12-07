@@ -423,7 +423,7 @@ def _selection(
     plan: Plan, cv: CvSource, language: Language, order: Order, cache: LinesCache | None
 ) -> tuple[list[Placed], list[Placed], dict[str, AchievementView], Measures]:
     by_id = {item.id: item for item in cv.achievements}
-    key = _chronological(list(plan.key), by_id, order)
+    key = list(plan.key)  # section clé : ordre du brouillon (spec 1.2, section 5)
     others = _chronological(list(plan.others), by_id, order)
     views: dict[str, AchievementView] = {}
     for placed in [*key, *others]:
