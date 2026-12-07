@@ -14,14 +14,22 @@ from typing import Any, Literal
 
 import typst
 
-from vigie.cv.source import UNKNOWN_MONTH, UNKNOWN_YEAR, Achievement, CvSource, Job
+from vigie.cv.source import (
+    UNKNOWN_MONTH,
+    UNKNOWN_YEAR,
+    Achievement,
+    CvSource,
+    ExperienceLine,
+    Job,
+)
 
 Language = Literal["fr", "en"]
 TEMPLATE = Path(__file__).parent / "templates" / "cv.typ"
 
 LABELS: dict[str, dict[str, str]] = {
     "fr": {
-        "career": "Expérience",
+        "experience": "Expérience",
+        "career": "Parcours",
         "skills": "Compétences",
         "education": "Formation",
         "certifications": "Certifications",
@@ -33,7 +41,8 @@ LABELS: dict[str, dict[str, str]] = {
         "until": "Jusqu'en",
     },
     "en": {
-        "career": "Experience",
+        "experience": "Experience",
+        "career": "Career",
         "skills": "Skills",
         "education": "Education",
         "certifications": "Certifications",
@@ -86,6 +95,11 @@ def shown_month(month: str) -> str:
 def shown_year(year: int) -> int | None:
     """Année affichée d'une formation ou d'une certification : aucune si non renseignée."""
     return None if year == UNKNOWN_YEAR else year
+
+
+def experience_text(item: ExperienceLine, language: Language) -> str:
+    """Ligne d'expérience dans la langue demandée : ``text_en`` en anglais s'il existe."""
+    return item.text_en if language == "en" and item.text_en else item.text
 
 
 def achievement_text(item: Achievement, language: Language) -> str:
@@ -208,6 +222,7 @@ def build_inputs(
         "identity": {"name": identity.name, "contact": contact},
         "headline": page1.headline,
         "summary": list(page1.summary),
+        "experience": [experience_text(item, language) for item in cv.experience],
         "career": [_job_data(job, language, page1) for job in cv.career],
         "skills": [{"name": name, "items": list(items)} for name, items in page1.skills],
         "education": [

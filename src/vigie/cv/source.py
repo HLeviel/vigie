@@ -97,6 +97,14 @@ class SummarySource(_Strict):
     text: Text
 
 
+class ExperienceLine(_Strict):
+    """Ligne de synthèse de la page 1 (« 15 ans en… ») : recopiée telle quelle, jamais réécrite."""
+
+    id: Id
+    text: Text
+    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+
+
 class Job(_Strict):
     """Emploi du parcours professionnel (page 1) : recopié tel quel au rendu, jamais réécrit."""
 
@@ -189,6 +197,7 @@ class Language(_Strict):
 class CvSource(_Strict):
     identity: Identity
     summary: list[SummarySource] = Field(default_factory=list)
+    experience: list[ExperienceLine] = Field(default_factory=list)
     career: list[Job] = Field(default_factory=list)
     achievements: list[Achievement] = Field(default_factory=list)
     skills_groups: list[SkillGroup] = Field(default_factory=list)
@@ -242,6 +251,7 @@ class CvSource(_Strict):
 
     def all_ids(self) -> Iterator[str]:
         yield from (item.id for item in self.summary)
+        yield from (item.id for item in self.experience)
         yield from (job.id for job in self.career)
         yield from (item.id for item in self.achievements)
         yield from (item.id for item in self.education)

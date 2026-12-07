@@ -181,7 +181,14 @@ def test_full_cv_has_page_1_then_all_achievements() -> None:
     pages = full_pages(CV)
     assert pages[0][0] == "Camille Exemple"
     page1 = "\n".join(pages[0])
-    for expected in ("EXPÉRIENCE", "COMPÉTENCES", "FORMATION", "LANGUES", "Anglais (C1)"):
+    for expected in (
+        "EXPÉRIENCE",
+        "PARCOURS",
+        "COMPÉTENCES",
+        "FORMATION",
+        "LANGUES",
+        "Anglais (C1)",
+    ):
         assert expected in page1
     assert "Alpha Industrie" in page1 and "Moteur de recherche documentaire RAG" not in page1
     assert pages[1][0] == "RÉALISATIONS"
@@ -221,6 +228,7 @@ def test_pdf_text_is_selectable_in_reading_order() -> None:
             "Camille Exemple",
             "Ingénieur data",
             "EXPÉRIENCE",
+            "PARCOURS",
             "COMPÉTENCES",
             "FORMATION",
             "LANGUES",

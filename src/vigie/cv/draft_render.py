@@ -39,6 +39,7 @@ from vigie.cv.render import (
     bold_segments,
     build_inputs,
     compile_pdf,
+    experience_text,
     period,
     query_marks,
     reference_page1,
@@ -330,6 +331,9 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
         out += ["", _escape(" · ".join(contact))]
     if page1.summary:
         out += ["", _escape(" ".join(page1.summary))]
+    if cv.experience:
+        out += ["", f"## {labels['experience']}", ""]
+        out += [f"- {_escape(experience_text(item, language))}" for item in cv.experience]
     out += ["", f"## {labels['career']}", ""]
     for job in cv.career:
         employer = _escape(job.employer)
@@ -512,6 +516,10 @@ def render_draft(
         "language": language,
         "layout": "key_first" if key else "chronological",
         "rationale": draft.rationale,
+        # Lignes d'expérience : recopiées telles quelles, jamais réécrites (section 3).
+        "experience": [
+            {"id": item.id, "text": experience_text(item, language)} for item in cv.experience
+        ],
         "achievements": [
             {
                 "id": p.id,

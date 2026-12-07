@@ -57,6 +57,12 @@
     v(0.4em)
     data.summary.join(" ")
   }
+  if data.experience.len() > 0 {
+    section(data.labels.experience)
+    for line in data.experience [
+      #line \
+    ]
+  }
   section(data.labels.career)
   for job in data.career {
     block(width: 100%, breakable: false, below: 0.6em)[

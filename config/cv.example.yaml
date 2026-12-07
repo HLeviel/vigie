@@ -15,6 +15,13 @@ summary:                          # phrases sources de l'accroche
   - id: sum.2
     text: "Spécialisé en RAG et en déploiement sur AWS."
 
+experience:                       # facultatif : lignes de synthèse de la page 1, recopiées telles quelles
+  - id: xp.prod
+    text: "12 ans en développement d'applications de données testées et monitorées en production."
+    text_en: "12 years building tested and monitored data applications in production."
+  - id: xp.ia
+    text: "5 ans en conception d'outils d'IA : recherche sémantique, RAG, évaluation."
+
 career:                           # parcours professionnel (page 1), du plus récent au plus ancien
   - id: job.freelance
     title: "Consultant data et IA indépendant"

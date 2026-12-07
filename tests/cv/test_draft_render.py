@@ -327,7 +327,7 @@ def test_two_pages_cannot_be_reached_is_an_error(monkeypatch: pytest.MonkeyPatch
 # --- parcours, gras, caractères spéciaux ---------------------------------------------------------
 
 
-def career_text(page: str, start: str = "EXPÉRIENCE", end: str = "COMPÉTENCES") -> str:
+def career_text(page: str, start: str = "PARCOURS", end: str = "COMPÉTENCES") -> str:
     text = flat(page)
     return text[text.index(start) : text.index(end)]
 
@@ -343,9 +343,7 @@ def test_career_text_is_identical_to_the_full_cv_whatever_the_draft() -> None:
         assert career_text(pages(result.pdf)[0]) == reference
     english = pages(render(draft(language="en")).pdf)[0]
     reference_en = pages(full_cv_pdf(CV, "en"))[0]
-    assert career_text(english, "EXPERIENCE", "SKILLS") == career_text(
-        reference_en, "EXPERIENCE", "SKILLS"
-    )
+    assert career_text(english, "CAREER", "SKILLS") == career_text(reference_en, "CAREER", "SKILLS")
 
 
 def test_bold_segments_cover_each_term_case_sensitively_without_overlap() -> None:
@@ -396,6 +394,8 @@ def test_markdown_has_the_same_content_as_the_pdf() -> None:
     assert markdown.startswith("# Camille Exemple\n")
     for expected in (
         "## Expérience",
+        "- 12 ans en développement d'applications de données",
+        "## Parcours",
         "**Consultant data et IA indépendant** — **Indépendant**, Lyon (janv. 2019 – présent)",
         "de la **santé**",
         "## Compétences",
