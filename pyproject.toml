@@ -34,6 +34,7 @@ dev = [
     "respx>=0.21",
     "types-PyYAML",
     "pre-commit>=3.8",
+    "hypothesis>=6.100",
 ]
 
 [build-system]

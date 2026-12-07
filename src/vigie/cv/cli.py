@@ -1,4 +1,4 @@
-"""Interface en ligne de commande : ``vigie cv check`` et ``vigie cv schema`` (étapes 1 et 2 ; les
+"""Interface en ligne de commande : ``vigie cv check``, ``schema`` et ``verify`` (étapes 1 à 3 ; les
 autres commandes suivent).
 
 Le contrôle de la page 1 et des gabarits viendra avec le rendu (étape 4).
@@ -12,9 +12,11 @@ from typing import Annotated
 
 import typer
 
-from vigie.cv.schema import draft_json_schema_text
+from vigie.cv.schema import DraftError, draft_json_schema_text, ensure_matches_cv, load_draft_file
 from vigie.cv.source import CvSource, CvSourceError, compare_with_profile, load_cv_file
-from vigie.match.profile import ProfileError, load_profile_file
+from vigie.cv.verify import OfferInfo, verify_draft
+from vigie.match.cli import _database
+from vigie.match.profile import Profile, ProfileError, load_profile_file
 from vigie.radar.config import ConfigError, resolve_config
 from vigie.settings import Settings
 
@@ -24,7 +26,10 @@ ConfigOption = Annotated[
     Path | None, typer.Option("--config", help="Fichier de configuration YAML.")
 ]
 
+DbOption = Annotated[Path | None, typer.Option("--db", help="Chemin de radar.db.")]
+
 EXIT_CONFIG = 1
+EXIT_REJECTIONS = 6  # au moins un rejet du vérificateur (comme le code 6 de `radar run`)
 
 
 def _fail(message: str) -> typer.Exit:
@@ -99,3 +104,64 @@ def schema(
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     typer.echo(f"schéma du brouillon écrit : {len(text.splitlines())} ligne(s)")
+
+
+def _profile_skills(profile: Profile) -> list[str]:
+    skills = profile.skills
+    return [*skills.must_have, *skills.nice_to_have, *skills.avoid]
+
+
+@app.command()
+def verify(
+    brouillon: Annotated[Path, typer.Argument(help="Brouillon JSON à vérifier.")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+) -> None:
+    """Vérifie un brouillon (garde-fou) : code 6 si au moins un rejet, 1 si invalide.
+
+    La base n'est lue que si le brouillon contient une lettre (noms propres de l'offre).
+    """
+    try:
+        resolved = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    cv_cfg = resolved.cv
+    if cv_cfg is None:
+        raise _fail("section cv absente de la configuration")
+    try:
+        source = load_cv_file(cv_cfg.source)
+        draft = load_draft_file(brouillon)
+        ensure_matches_cv(draft, source.cv_hash)
+    except (CvSourceError, DraftError) as exc:
+        raise _fail(str(exc)) from None
+
+    offer: OfferInfo | None = None
+    if draft.letter:
+        with _database(db, write=False) as store:
+            found = store.offers_by_uid([draft.offer_uid])
+        if not found:
+            raise _fail("offre du brouillon introuvable dans la base")
+        item = found[0]
+        offer = OfferInfo(item.title, item.company, item.location_label)
+
+    extra: list[str] = []
+    if resolved.match is not None:
+        try:
+            extra = _profile_skills(load_profile_file(resolved.match.profile))
+        except ProfileError:
+            typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
+    rejections = verify_draft(
+        draft,
+        source,
+        offer=offer,
+        key_max=cv_cfg.key_max,
+        letter_max_words=cv_cfg.letter.max_words,
+        extra_skills=extra,
+    )
+    typer.echo(f"brouillon lu : {len(rejections)} rejet(s)")
+    # Chemin, contrôle et élément en cause (un chiffre, une compétence, un identifiant) :
+    # jamais la phrase. À lire en local ou dans vigie-run, comme `context` et `make`.
+    for rejection in rejections:
+        typer.echo(f"  {rejection.path} | {rejection.control} | {rejection.element}")
+    if rejections:
+        raise typer.Exit(EXIT_REJECTIONS)
