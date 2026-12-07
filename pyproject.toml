@@ -16,6 +16,7 @@ dependencies = [
     "boto3>=1.35",
     "beautifulsoup4>=4.15.0",
     "tzdata>=2026.6",
+    "typst>=0.15.2",
 ]
 
 [project.optional-dependencies]
@@ -35,6 +36,7 @@ dev = [
     "types-PyYAML",
     "pre-commit>=3.8",
     "hypothesis>=6.100",
+    "pypdf>=7.3.0",
 ]
 
 [build-system]

@@ -128,3 +128,43 @@ def test_check_llm_requires_the_secret(tmp_path: Path, monkeypatch: pytest.Monke
 def test_vigie_run_template_is_identical_to_the_example() -> None:
     template = ROOT / "examples" / "vigie-run" / "config" / "radar.yaml"
     assert template.read_text() == EXAMPLE_RADAR.read_text()
+
+
+def test_check_reports_template_and_page_1(tmp_path: Path) -> None:
+    config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n  language: auto\n")
+    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
+    assert result.exit_code == 0, result.output
+    assert "gabarit : version" in result.output
+    assert "page 1 (fr) : tient sur une page" in result.output
+    assert "page 1 (en) : tient sur une page" in result.output
+    only_en = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n  language: en\n")
+    result = runner.invoke(root, ["cv", "check", "--config", str(only_en)])
+    assert "page 1 (en)" in result.output and "page 1 (fr)" not in result.output
+
+
+def test_check_fails_when_page_1_overflows(tmp_path: Path) -> None:
+    long = EXAMPLE_CV.read_text().replace(
+        "15 ans d'expérience en production.", "15 ans d'expérience. " + "Très long. " * 800
+    )
+    source = tmp_path / "cv.yaml"
+    source.write_text(long, encoding="utf-8")
+    config = write_config(tmp_path, f"cv:\n  source: {source}\n")
+    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
+    assert result.exit_code == 1 and "page 1 (fr) : déborde" in result.output
+    assert "Très long" not in result.output
+
+
+def test_check_reports_no_divergence_when_the_profile_matches(tmp_path: Path) -> None:
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(
+        "summary: s\ntarget_roles: [r]\nskills: {must_have: [python]}\nexperiences:\n"
+        "  - {title: Consultant data et IA indépendant, company: Indépendant, start: 2019-01}\n"
+        "  - {title: 'Co-fondateur, CTO', company: Exemple SAS, start: 2015-03, end: 2018-12}\n"
+        "  - {title: Data scientist, company: Modèle SA, start: 2010-09, end: 2015-02}\n",
+        encoding="utf-8",
+    )
+    config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n")
+    config.write_text(config.read_text().replace(str(EXAMPLE_PROFILE), str(profile)))
+    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
+    assert result.exit_code == 0, result.output
+    assert "aucune divergence" in result.output

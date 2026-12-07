@@ -191,3 +191,32 @@ def test_compare_with_profile_reports_each_divergence() -> None:
     assert compare_with_profile(cv, profile.model_copy(update={"experiences": []})) == [
         "emploi 1 du CV : employeur absent du profil"
     ]
+
+
+def test_skill_labels_keep_the_spelling_while_items_are_normalized() -> None:
+    cv = load_cv_text(MINIMAL)
+    group = cv.skills_groups[0]
+    assert group.items == ["python", "retrieval augmented generation"]
+    assert group.labels == ["Python", "RAG"]  # graphie saisie, dans l'ordre des compétences
+
+
+def test_skill_labels_are_deduplicated_and_never_typed() -> None:
+    both = MINIMAL.replace(
+        "items: [Python, RAG]", "items: [rag, Retrieval Augmented  Generation, python]"
+    )
+    group = load_cv_text(both).skills_groups[0]
+    assert group.items == ["retrieval augmented generation", "python"]
+    assert group.labels == ["rag", "python"]
+    typed = MINIMAL.replace("items: [Python, RAG]", "items: [Python], labels: [X]")
+    with pytest.raises(CvSourceError, match="labels"):
+        load_cv_text(typed)
+
+
+def test_hash_ignores_the_spelling_of_skills() -> None:
+    other = MINIMAL.replace("items: [Python, RAG]", "items: [PYTHON, rag]")
+    assert load_cv_text(other).cv_hash == load_cv_text(MINIMAL).cv_hash
+
+
+def test_skill_group_items_must_be_a_list() -> None:
+    with pytest.raises(CvSourceError, match="skills_groups"):
+        load_cv_text(MINIMAL.replace("items: [Python, RAG]", "items: Python"))
