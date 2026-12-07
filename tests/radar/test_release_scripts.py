@@ -92,6 +92,7 @@ def test_version_falls_back_when_the_package_is_not_installed(
 WHEEL_FILES = [
     "vigie/templates/digest.html.j2",
     "vigie/match/judge/prompt_v1.md",
+    "vigie/cv/templates/cv.typ",
     "vigie/py.typed",
     "vigie/radar/cli.py",
 ]
@@ -113,6 +114,7 @@ def test_wheel_without_the_template_is_rejected(tmp_path: Path) -> None:
     error = load_script("check_wheel").check(tmp_path)
     assert error is not None
     assert "vigie/templates/digest.html.j2" in error
+    assert "vigie/cv/templates/cv.typ" in error
 
 
 def test_wheel_check_needs_exactly_one_wheel(tmp_path: Path) -> None:

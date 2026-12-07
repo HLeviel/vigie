@@ -7,11 +7,24 @@ Comme pour ``radar`` et ``match``, la sortie n'affiche que des compteurs, des no
 des positions : jamais le contenu du CV, ni un secret.
 """
 
+import csv
+import io
+import os
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
+from vigie.cv.render import (
+    Language,
+    RenderError,
+    full_cv_pdf,
+    page1_fits,
+    period,
+    template_version,
+)
 from vigie.cv.schema import DraftError, draft_json_schema_text, ensure_matches_cv, load_draft_file
 from vigie.cv.source import CvSource, CvSourceError, compare_with_profile, load_cv_file
 from vigie.cv.verify import OfferInfo, verify_draft
@@ -27,6 +40,17 @@ ConfigOption = Annotated[
 ]
 
 DbOption = Annotated[Path | None, typer.Option("--db", help="Chemin de radar.db.")]
+
+
+class Lang(StrEnum):
+    FR = "fr"
+    EN = "en"
+
+
+LangOption = Annotated[
+    Lang | None, typer.Option("--lang", help="Langue du CV (défaut : cv.language, sinon fr).")
+]
+DEFAULT_OUTPUT = Path("out/cv")
 
 EXIT_CONFIG = 1
 EXIT_REJECTIONS = 6  # au moins un rejet du vérificateur (comme le code 6 de `radar run`)
@@ -61,6 +85,17 @@ def check(config: ConfigOption = None) -> None:
     )
     typer.echo(f"empreinte du CV : {source.cv_hash[:12]}")
     _check_profile_consistency(resolved.match.profile if resolved.match else None, source)
+    typer.echo(f"gabarit : version {template_version()}")
+    try:
+        for language in _languages(cv_cfg.language, None):
+            if not page1_fits(source, language):
+                raise _fail(
+                    f"page 1 ({language}) : déborde sur une deuxième page ; raccourcir l'accroche, "
+                    "les descriptions d'emploi ou les compétences de cv.yaml"
+                )
+            typer.echo(f"page 1 ({language}) : tient sur une page")
+    except RenderError as exc:
+        raise _fail(str(exc)) from None
     if cv_cfg.llm.enabled:
         missing = Settings().missing(["cv_llm"])
         if missing:
@@ -68,6 +103,20 @@ def check(config: ConfigOption = None) -> None:
         typer.echo("rédaction LLM : activée (OpenRouter), secrets : présents")
     else:
         typer.echo("rédaction LLM : désactivée")
+
+
+def _languages(cv_language: str, requested: Lang | None) -> list[Language]:
+    if requested is not None:
+        return [requested.value]
+    return ["fr", "en"] if cv_language == "auto" else [cv_language]  # type: ignore[list-item]
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """Fichier en mode 0600 : le CV et ses mesures contiennent des données personnelles."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(data)
 
 
 def _check_profile_consistency(profile_path: Path | None, source: CvSource) -> None:
@@ -165,3 +214,79 @@ def verify(
         typer.echo(f"  {rejection.path} | {rejection.control} | {rejection.element}")
     if rejections:
         raise typer.Exit(EXIT_REJECTIONS)
+
+
+def _load_source(config: Path | None) -> tuple[CvSource, str]:
+    try:
+        resolved = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    if resolved.cv is None:
+        raise _fail("section cv absente de la configuration")
+    try:
+        return load_cv_file(resolved.cv.source), resolved.cv.language
+    except CvSourceError as exc:
+        raise _fail(str(exc)) from None
+
+
+def _measure(source: CvSource, language: Language) -> Measures:
+    try:
+        return measure(source, language, LinesCache(DEFAULT_CACHE_PATH))
+    except RenderError as exc:
+        raise _fail(str(exc)) from None
+
+
+@app.command()
+def lines(config: ConfigOption = None, lang: LangOption = None) -> None:
+    """Lignes mesurées par accomplissement et budget de la page 2 (privé : données du CV)."""
+    source, cv_language = _load_source(config)
+    language = _languages(cv_language, lang)[0]
+    result = _measure(source, language)
+    budget = result.budget
+    typer.echo(
+        f"page 2 : {budget.lines} lignes disponibles, titre de section : {budget.section_cost} "
+        f"ligne(s), hauteur d'une ligne : {budget.line_pt:.2f} pt"
+    )
+    typer.echo("id | emploi | dates | lignes")
+    jobs = {job.id: job for job in source.career}
+    for item in source.achievements:
+        dates = period(item.start, item.end, language)
+        typer.echo(f"{item.id} | {jobs[item.job].id} | {dates} | {result.lines[item.id]}")
+    typer.echo(
+        f"total : {sum(result.lines.values())} ligne(s) pour {len(result.lines)} "
+        f"accomplissement(s) (mesurés : {result.measured}, en cache : {result.cached})"
+    )
+
+
+@app.command()
+def full(
+    config: ConfigOption = None,
+    lang: LangOption = None,
+    output: Annotated[Path, typer.Option("--output", help="Dossier de sortie.")] = DEFAULT_OUTPUT,
+) -> None:
+    """CV complet (tous les accomplissements, autant de pages que nécessaire) et CSV des lignes."""
+    source, cv_language = _load_source(config)
+    language = _languages(cv_language, lang)[0]
+    try:
+        if not page1_fits(source, language):
+            raise _fail("page 1 : déborde sur une deuxième page (voir `vigie cv check`)")
+        pdf = full_cv_pdf(source, language)
+    except RenderError as exc:
+        raise _fail(str(exc)) from None
+    result = _measure(source, language)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["id", "job", "start", "end", "lines", "lang"])
+    for item in source.achievements:
+        writer.writerow(
+            [item.id, item.job, item.start, item.end or "", result.lines[item.id], language]
+        )
+    try:
+        _write_private(output / f"cv-complet-{language}.pdf", pdf)
+        _write_private(output / f"lignes-{language}.csv", buffer.getvalue().encode("utf-8"))
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    typer.echo(
+        f"CV complet écrit : {len(source.achievements)} accomplissement(s), "
+        f"{sum(result.lines.values())} ligne(s) mesurées, tableau des lignes en CSV"
+    )

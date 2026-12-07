@@ -11,6 +11,7 @@ from pathlib import Path
 REQUIRED = (
     "vigie/templates/digest.html.j2",
     "vigie/match/judge/prompt_v1.md",  # prompt de l'étage LLM (lu à l'exécution)
+    "vigie/cv/templates/cv.typ",  # gabarit du CV (lu à l'exécution par Typst)
     "vigie/py.typed",
     "vigie/radar/cli.py",
 )

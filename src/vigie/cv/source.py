@@ -23,7 +23,7 @@ from pydantic import (
     model_validator,
 )
 
-from vigie.match.profile import Profile, Skills, normalize_skill
+from vigie.match.profile import Profile, Skills, canonical_skill, normalize_skill
 from vigie.radar.normalize import normalize_spaces
 
 _ID = re.compile(r"^[a-z0-9.-]+$")
@@ -130,6 +130,33 @@ class Achievement(_Strict):
 class SkillGroup(_Strict):
     name: Text
     items: Skills = Field(default_factory=list)
+    # Graphie saisie (« RAG », « AWS »), pour l'affichage : `items` est normalisé (forme
+    # canonique, minuscules). Calculé au chargement, jamais saisi, hors de l'empreinte.
+    labels: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_spelling(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "labels" in data:
+                raise ValueError("labels est calculé : ne pas le saisir")
+            raw = data.get("items")
+            if isinstance(raw, list):
+                labels: list[str] = []
+                for entry in raw:
+                    if isinstance(entry, str) and normalize_spaces(entry):
+                        labels.append(normalize_spaces(entry))
+                return {**data, "labels": labels}
+        return data
+
+    @model_validator(mode="after")
+    def _align_labels(self) -> Self:
+        # Une graphie par compétence normalisée (la première), dans l'ordre de `items`.
+        spelling: dict[str, str] = {}
+        for label in self.labels:
+            spelling.setdefault(canonical_skill(label), label)
+        self.labels = [spelling[item] for item in self.items]
+        return self
 
 
 class Education(_Strict):
@@ -209,6 +236,7 @@ class CvSource(_Strict):
             achievement["skills"] = sorted(achievement["skills"])
         for group in data["skills_groups"]:
             group["items"] = sorted(group["items"])
+            del group["labels"]  # graphie d'affichage : sans effet sur le contenu
         return data
 
     @property
