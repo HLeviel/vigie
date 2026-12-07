@@ -111,9 +111,18 @@ def _budget_key(language: Language, version: str) -> str:
 
 def measure(cv: CvSource, language: Language, cache: LinesCache | None = None) -> Measures:
     """Lignes de chaque accomplissement du CV et budget de la page 2, dans la langue demandée."""
+    return measure_views(cv, language, all_views(cv, language), cache)
+
+
+def measure_views(
+    cv: CvSource,
+    language: Language,
+    views: list[AchievementView],
+    cache: LinesCache | None = None,
+) -> Measures:
+    """Mesure des blocs donnés (texte source ou reformulé) : l'empreinte inclut le texte affiché."""
     cache = cache or LinesCache(None)
     version = template_version()
-    views = all_views(cv, language)
     known = {view.id: cache.lines(_line_key(view, language, version)) for view in views}
     budget = cache.budget(_budget_key(language, version))
     missing = [view for view in views if known[view.id] is None]

@@ -1,7 +1,5 @@
-"""Interface en ligne de commande : ``vigie cv check``, ``schema`` et ``verify`` (étapes 1 à 3 ; les
-autres commandes suivent).
-
-Le contrôle de la page 1 et des gabarits viendra avec le rendu (étape 4).
+"""Interface en ligne de commande : ``vigie cv check``, ``schema``, ``verify``, ``lines``, ``full``
+et ``render`` (étapes 1 à 4 bis ; les autres commandes suivent).
 
 Comme pour ``radar`` et ``match``, la sortie n'affiche que des compteurs, des noms de variables et
 des positions : jamais le contenu du CV, ni un secret.
@@ -10,12 +8,15 @@ des positions : jamais le contenu du CV, ni un secret.
 import csv
 import io
 import os
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from vigie.cv.config import CvConfig
+from vigie.cv.draft_render import output_stem, render_draft, report_json
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.render import (
     Language,
@@ -25,12 +26,18 @@ from vigie.cv.render import (
     period,
     template_version,
 )
-from vigie.cv.schema import DraftError, draft_json_schema_text, ensure_matches_cv, load_draft_file
+from vigie.cv.schema import (
+    Draft,
+    DraftError,
+    draft_json_schema_text,
+    ensure_matches_cv,
+    load_draft_file,
+)
 from vigie.cv.source import CvSource, CvSourceError, compare_with_profile, load_cv_file
-from vigie.cv.verify import OfferInfo, verify_draft
+from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.match.cli import _database
 from vigie.match.profile import Profile, ProfileError, load_profile_file
-from vigie.radar.config import ConfigError, resolve_config
+from vigie.radar.config import ConfigError, RadarConfig, resolve_config
 from vigie.settings import Settings
 
 app = typer.Typer(help="cv : CV adapté et lettre de motivation.", no_args_is_help=True)
@@ -160,16 +167,9 @@ def _profile_skills(profile: Profile) -> list[str]:
     return [*skills.must_have, *skills.nice_to_have, *skills.avoid]
 
 
-@app.command()
-def verify(
-    brouillon: Annotated[Path, typer.Argument(help="Brouillon JSON à vérifier.")],
-    config: ConfigOption = None,
-    db: DbOption = None,
-) -> None:
-    """Vérifie un brouillon (garde-fou) : code 6 si au moins un rejet, 1 si invalide.
-
-    La base n'est lue que si le brouillon contient une lettre (noms propres de l'offre).
-    """
+def _load_draft(
+    config: Path | None, brouillon: Path
+) -> tuple[RadarConfig, CvConfig, CvSource, Draft]:
     try:
         resolved = resolve_config(config)
     except ConfigError as exc:
@@ -183,23 +183,35 @@ def verify(
         ensure_matches_cv(draft, source.cv_hash)
     except (CvSourceError, DraftError) as exc:
         raise _fail(str(exc)) from None
+    return resolved, cv_cfg, source, draft
 
-    offer: OfferInfo | None = None
-    if draft.letter:
-        with _database(db, write=False) as store:
-            found = store.offers_by_uid([draft.offer_uid])
-        if not found:
-            raise _fail("offre du brouillon introuvable dans la base")
-        item = found[0]
-        offer = OfferInfo(item.title, item.company, item.location_label)
 
+def _offer_info(db: Path | None, draft: Draft, *, needed: bool) -> OfferInfo | None:
+    """Noms propres de l'offre du brouillon ; la base n'est lue que si ``needed``."""
+    if not needed:
+        return None
+    with _database(db, write=False) as store:
+        found = store.offers_by_uid([draft.offer_uid])
+    if not found:
+        raise _fail("offre du brouillon introuvable dans la base")
+    item = found[0]
+    return OfferInfo(item.title, item.company, item.location_label)
+
+
+def _verify(
+    resolved: RadarConfig,
+    cv_cfg: CvConfig,
+    source: CvSource,
+    draft: Draft,
+    offer: OfferInfo | None,
+) -> list[Rejection]:
     extra: list[str] = []
     if resolved.match is not None:
         try:
             extra = _profile_skills(load_profile_file(resolved.match.profile))
         except ProfileError:
             typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
-    rejections = verify_draft(
+    return verify_draft(
         draft,
         source,
         offer=offer,
@@ -207,6 +219,22 @@ def verify(
         letter_max_words=cv_cfg.letter.max_words,
         extra_skills=extra,
     )
+
+
+@app.command()
+def verify(
+    brouillon: Annotated[Path, typer.Argument(help="Brouillon JSON à vérifier.")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+) -> None:
+    """Vérifie un brouillon (garde-fou) : code 6 si au moins un rejet, 1 si invalide.
+
+    La base n'est lue que si le brouillon contient une lettre (noms propres de l'offre). Le
+    contrôle « Mise en page » se fait au rendu (`vigie cv render`), pas ici.
+    """
+    resolved, cv_cfg, source, draft = _load_draft(config, brouillon)
+    offer = _offer_info(db, draft, needed=bool(draft.letter))
+    rejections = _verify(resolved, cv_cfg, source, draft, offer)
     typer.echo(f"brouillon lu : {len(rejections)} rejet(s)")
     # Chemin, contrôle et élément en cause (un chiffre, une compétence, un identifiant) :
     # jamais la phrase. À lire en local ou dans vigie-run, comme `context` et `make`.
@@ -214,6 +242,50 @@ def verify(
         typer.echo(f"  {rejection.path} | {rejection.control} | {rejection.element}")
     if rejections:
         raise typer.Exit(EXIT_REJECTIONS)
+
+
+@app.command()
+def render(
+    brouillon: Annotated[Path, typer.Argument(help="Brouillon JSON à rendre.")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+    output: Annotated[Path, typer.Option("--output", help="Dossier de sortie.")] = DEFAULT_OUTPUT,
+) -> None:
+    """CV de deux pages (PDF et Markdown), échec fermé : sort toujours un CV vérifié.
+
+    Les rejets du vérificateur ne bloquent pas le rendu : l'élément rejeté est remplacé par le
+    texte source ou retiré (voir `rapport.json`). La base n'est lue que s'il y a une lettre ou
+    si `--db` est donné (nom de l'entreprise dans le nom des fichiers).
+    """
+    resolved, cv_cfg, source, draft = _load_draft(config, brouillon)
+    offer = _offer_info(db, draft, needed=bool(draft.letter) or db is not None)
+    rejections = _verify(resolved, cv_cfg, source, draft, offer)
+    try:
+        rendered = render_draft(
+            draft,
+            source,
+            rejections,
+            order=cv_cfg.order,
+            key_max=cv_cfg.key_max,
+            letter_max_words=cv_cfg.letter.max_words,
+            cache=LinesCache(DEFAULT_CACHE_PATH),
+        )
+    except RenderError as exc:
+        raise _fail(str(exc)) from None
+    stem = output_stem((offer and offer.company) or draft.offer_uid, date.today())
+    try:
+        _write_private(output / f"{stem}.pdf", rendered.pdf)
+        _write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
+        _write_private(output / "brouillon.json", brouillon.read_bytes())
+        _write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    report = rendered.report
+    typer.echo(
+        f"CV rendu : 2 pages, {len(report['achievements'])} accomplissement(s) "
+        f"({report['layout']}), {report['page2']['free_lines']} ligne(s) libres en page 2, "
+        f"{len(rendered.rejections)} rejet(s) ou retrait(s), 4 fichier(s) écrits"
+    )
 
 
 def _load_source(config: Path | None) -> tuple[CvSource, str]:

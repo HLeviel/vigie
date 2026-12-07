@@ -1,0 +1,479 @@
+"""Rendu d'un brouillon en CV de deux pages, échec fermé (sections 7 et 8 de la spec ``cv``).
+
+Le brouillon ne contient ni parcours, ni titres, ni dates, ni clients : tout cela est recopié de
+``cv.yaml`` à partir des ``id``. Ce module applique les rejets du vérificateur **en retirant ou en
+remplaçant** l'élément fautif, jamais en le réparant :
+
+- une reformulation rejetée est remplacée par le texte source ; un accomplissement dont la source
+  est rejetée (inconnue, doublon) est retiré ;
+- une phrase de lettre rejetée est supprimée ;
+- un titre ou une accroche rejetés reviennent à ceux du CV de référence ; une compétence, un terme
+  ou un emploi en gras rejetés sont retirés ;
+- si la page 2 déborde (constaté sur le PDF, pas sur le budget en lignes, qui est prudent),
+  les accomplissements sont retirés par pertinence croissante (ceux de la suite chronologique
+  d'abord, puis ceux de la section clé) jusqu'à tenir ; si la page 1 déborde,
+  le rendu revient à une page 1 sans gras, puis à celle du CV de référence.
+
+L'ordre de présentation est imposé ici (chronologique selon ``cv.order``), quel que soit l'ordre
+du brouillon. Un CV rendu ne contient donc aucune phrase non vérifiée et tient sur deux pages.
+"""
+
+import json
+import math
+import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date
+from typing import Any, Literal
+
+from vigie.cv.measure import LinesCache, Measures, measure_views
+from vigie.cv.render import (
+    LABELS,
+    AchievementView,
+    Language,
+    Page1,
+    RenderError,
+    Section,
+    achievement_view,
+    bold_segments,
+    build_inputs,
+    compile_pdf,
+    period,
+    query_marks,
+    reference_page1,
+    template_version,
+)
+from vigie.cv.schema import Draft, LetterParagraph
+from vigie.cv.source import Achievement, CvSource
+from vigie.cv.verify import Rejection
+from vigie.match.profile import canonical_skill
+
+LAYOUT_CONTROL = "Mise en page"
+KEY = "key_achievements"
+OTHERS = "achievements"
+_INDEXED = re.compile(r"^(?P<name>[a-z_]+)\[(?P<index>\d+)\](?:\.(?P<field>.+))?$")
+_ITEM = re.compile(r"^items\[(?P<position>\d+)\]$")
+_HIGHLIGHT = re.compile(r"^highlights\.(?P<kind>jobs|terms)\[(?P<index>\d+)\]$")
+Order = Literal["recent_first", "oldest_first"]
+
+
+@dataclass(frozen=True)
+class Placed:
+    """Un accomplissement retenu ; ``group`` et ``index`` retrouvent sa place dans le brouillon."""
+
+    id: str
+    group: str
+    index: int
+    rank: int  # position dans le brouillon (clé d'abord) : plus petit = cité plus tôt
+    text: str | None  # reformulation conservée ; None : texte source
+
+
+@dataclass
+class _Parsed:
+    """Rejets du vérificateur, rangés par élément du brouillon."""
+
+    headline: bool = False
+    summary: bool = False
+    letter_total: bool = False
+    fields: dict[tuple[str, int], set[str]] = field(default_factory=dict)
+    highlight_jobs: set[int] = field(default_factory=set)
+    highlight_terms: set[int] = field(default_factory=set)
+
+    def at(self, name: str, index: int) -> set[str]:
+        return self.fields.get((name, index), set())
+
+
+def _parse(rejections: list[Rejection]) -> _Parsed:
+    parsed = _Parsed()
+    for rejection in rejections:
+        path = rejection.path
+        if path == "headline":
+            parsed.headline = True
+        elif path == "letter":
+            parsed.letter_total = True
+        elif highlight := _HIGHLIGHT.match(path):
+            target = (
+                parsed.highlight_jobs if highlight["kind"] == "jobs" else parsed.highlight_terms
+            )
+            target.add(int(highlight["index"]))
+        elif found := _INDEXED.match(path):
+            if found["name"] == "summary":
+                parsed.summary = True
+            key = (found["name"], int(found["index"]))
+            parsed.fields.setdefault(key, set()).add(found["field"] or "")
+    return parsed
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Brouillon débarrassé de tout ce que le vérificateur a rejeté."""
+
+    page1: Page1
+    key: tuple[Placed, ...]
+    others: tuple[Placed, ...]
+    letter: tuple[LetterParagraph, ...]
+    gaps: tuple[str, ...]
+    fallbacks: dict[str, bool]
+    kept_texts: int  # reformulations conservées
+    replaced_texts: int  # reformulations remplacées par le texte source
+
+
+def _labels_by_skill(cv: CvSource) -> dict[str, str]:
+    return {
+        canonical: label
+        for group in cv.skills_groups
+        for canonical, label in zip(group.items, group.labels, strict=True)
+    }
+
+
+def _skills(draft: Draft, cv: CvSource, parsed: _Parsed) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    labels = _labels_by_skill(cv)
+    groups = {group.name for group in cv.skills_groups}
+    lines: list[tuple[str, tuple[str, ...]]] = []
+    for index, line in enumerate(draft.skills):
+        rejected = parsed.at("skills", index)
+        if line.group not in groups or "group" in rejected:
+            continue
+        items: list[str] = []
+        for position, item in enumerate(line.items):
+            if f"items[{position}]" in rejected:
+                continue
+            label = labels.get(canonical_skill(item))
+            if label is not None and label not in items:
+                items.append(label)
+        if items:
+            lines.append((line.group, tuple(items)))
+    return tuple(lines)
+
+
+def _choices(
+    draft: Draft, cv: CvSource, parsed: _Parsed, key_max: int
+) -> tuple[list[Placed], list[Placed], int, int]:
+    known = {item.id for item in cv.achievements}
+    seen: set[str] = set()
+    placed: dict[str, list[Placed]] = {KEY: [], OTHERS: []}
+    kept = replaced = 0
+    rank = 0
+    for name, choices in ((KEY, draft.key_achievements), (OTHERS, draft.achievements)):
+        for index, choice in enumerate(choices):
+            rank += 1
+            rejected = parsed.at(name, index)
+            if "source" in rejected or choice.source not in known or choice.source in seen:
+                continue
+            seen.add(choice.source)
+            text = choice.text
+            if text is not None:
+                if rejected & {"text"}:
+                    text = None
+                    replaced += 1
+                else:
+                    kept += 1
+            placed[name].append(Placed(choice.source, name, index, rank, text))
+    # Section clé : seulement avec `key_first`, `key_max` éléments au plus ; le reste passe dans la
+    # suite chronologique (la règle ne dépend pas des rejets, elle est imposée au rendu).
+    key = placed[KEY] if draft.layout == "key_first" else []
+    others = [*placed[KEY][len(key) :], *placed[OTHERS]]
+    if len(key) > key_max:
+        key, others = key[:key_max], [*key[key_max:], *others]
+    return key, others, kept, replaced
+
+
+def plan_draft(
+    draft: Draft,
+    cv: CvSource,
+    rejections: list[Rejection],
+    *,
+    key_max: int,
+    letter_max_words: int,
+) -> Plan:
+    """Applique l'échec fermé aux rejets du vérificateur (voir le docstring du module)."""
+    parsed = _parse(rejections)
+    reference = reference_page1(cv)
+    headline = reference.headline if parsed.headline else draft.headline
+    summary = reference.summary if parsed.summary else tuple(s.text for s in draft.summary)
+    skills = _skills(draft, cv, parsed)
+    jobs = {job.id for job in cv.career}
+    bold_jobs = frozenset(
+        job_id
+        for index, job_id in enumerate(draft.highlights.jobs)
+        if job_id in jobs and index not in parsed.highlight_jobs
+    )
+    bold_terms = tuple(
+        term
+        for index, term in enumerate(draft.highlights.terms)
+        if term and index not in parsed.highlight_terms
+    )
+    page1 = Page1(headline, summary, skills or reference.skills, bold_jobs, bold_terms)
+
+    letter = [
+        paragraph for index, paragraph in enumerate(draft.letter) if not parsed.at("letter", index)
+    ]
+    while letter and sum(len(p.text.split()) for p in letter) > letter_max_words:
+        letter.pop()  # lettre trop longue : on retire la fin, jamais on ne la raccourcit
+    gaps = tuple(gap for index, gap in enumerate(draft.gaps) if not parsed.at("gaps", index))
+
+    key, others, kept, replaced = _choices(draft, cv, parsed, key_max)
+    return Plan(
+        page1,
+        tuple(key),
+        tuple(others),
+        tuple(letter),
+        gaps,
+        {
+            "headline": parsed.headline,
+            "summary": parsed.summary,
+            "skills": not skills,
+        },
+        kept,
+        replaced,
+    )
+
+
+# --- ordre, budget, retraits ---------------------------------------------------------------
+
+
+def _chronological(
+    items: list[Placed], by_id: Mapping[str, Achievement], order: Order
+) -> list[Placed]:
+    def when(placed: Placed) -> tuple[str, str]:
+        item = by_id[placed.id]
+        return (item.start, item.end or "9999-12")  # « en cours » est le plus récent
+
+    return sorted(items, key=when, reverse=order == "recent_first")
+
+
+def _victim(
+    key: list[Placed], others: list[Placed], relevance: Mapping[str, float] | None
+) -> Placed:
+    """Prochain accomplissement à retirer : le moins pertinent, la suite avant la section clé.
+
+    Sans pertinence calculée (étape 5), le dernier cité du brouillon est le moins pertinent.
+    """
+    pool = others or key
+
+    def score(placed: Placed) -> tuple[float, int]:
+        value = relevance.get(placed.id, 0.0) if relevance is not None else -float(placed.rank)
+        return (value, -placed.rank)
+
+    return min(pool, key=score)
+
+
+# --- rendu ------------------------------------------------------------------------------------
+
+
+def _sections(
+    cv: CvSource,
+    language: Language,
+    key: list[Placed],
+    others: list[Placed],
+    views: Mapping[str, AchievementView],
+) -> list[Section]:
+    labels = LABELS[language]
+
+    def part(title: str, items: list[Placed]) -> Section:
+        return Section(title, tuple(views[p.id] for p in items))
+
+    if key:
+        sections = [part(labels["key"], key)]
+        if others:
+            sections.append(part(labels["others"], others))
+        return sections
+    return [part(labels["achievements"], others)]  # vide : la page 2 existe toujours
+
+
+def _page1_candidates(page1: Page1, cv: CvSource) -> list[tuple[str, Page1]]:
+    plain = replace(page1, bold_jobs=frozenset(), bold_terms=())
+    reference = reference_page1(cv)
+    candidates = [("brouillon", page1), ("sans gras", plain), ("référence", reference)]
+    unique: list[tuple[str, Page1]] = []
+    for name, candidate in candidates:
+        if all(candidate != other for _, other in unique):
+            unique.append((name, candidate))
+    return unique
+
+
+def slug(text: str) -> str:
+    """Nom réduit à ``[a-z0-9-]`` pour un nom de fichier (entreprise)."""
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-") or "offre"
+
+
+def output_stem(company: str, today: date) -> str:
+    return f"cv-{slug(company)}-{today.isoformat()}"
+
+
+def _escape(text: str) -> str:
+    return re.sub(r"([\\`*_\[\]<>|#])", r"\\\1", text)
+
+
+def _markdown_description(text: str, terms: tuple[str, ...]) -> str:
+    parts = bold_segments(text, terms)
+    return "".join(
+        f"**{_escape(part['text'])}**" if part["bold"] else _escape(part["text"]) for part in parts
+    )
+
+
+def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[Section]) -> str:
+    """Même contenu que le PDF, pour relecture et copier-coller dans un formulaire."""
+    labels = LABELS[language]
+    identity = cv.identity
+    contact = [v for v in (identity.email, identity.phone, identity.location, *identity.links) if v]
+    out = [f"# {_escape(identity.name)}", "", _escape(page1.headline)]
+    if contact:
+        out += ["", _escape(" · ".join(contact))]
+    if page1.summary:
+        out += ["", _escape(" ".join(page1.summary))]
+    out += ["", f"## {labels['career']}", ""]
+    for job in cv.career:
+        employer = _escape(job.employer)
+        employer = f"**{employer}**" if job.id in page1.bold_jobs else employer
+        place = f", {_escape(job.location)}" if job.location else ""
+        out.append(
+            f"**{_escape(job.title)}** — {employer}{place} ({period(job.start, job.end, language)})"
+        )
+        if job.description:
+            out.append(_markdown_description(job.description, page1.bold_terms))
+        out.append("")
+    if page1.skills:
+        out += [f"## {labels['skills']}", ""]
+        out += [
+            f"- **{_escape(name)}** : {_escape(', '.join(items))}" for name, items in page1.skills
+        ]
+        out.append("")
+    if cv.education:
+        out += [f"## {labels['education']}", ""]
+        out += [f"- {_escape(e.degree)} — {_escape(e.school)}, {e.year}" for e in cv.education]
+        out.append("")
+    if cv.certifications:
+        out += [f"## {labels['certifications']}", ""]
+        out += [f"- {_escape(c.name)}, {c.year}" for c in cv.certifications]
+        out.append("")
+    if cv.languages:
+        out += [f"## {labels['languages']}", ""]
+        out += [f"- {_escape(item.name)} ({_escape(item.level)})" for item in cv.languages]
+        out.append("")
+    for section in sections:
+        out += [f"## {section.title}", ""]
+        for view in section.items:
+            out += [
+                f"### {_escape(view.title)}",
+                f"_{_escape(view.meta)}_",
+                "",
+                _escape(view.text),
+                "",
+            ]
+    return "\n".join(out).rstrip() + "\n"
+
+
+@dataclass(frozen=True)
+class RenderedDraft:
+    pdf: bytes
+    markdown: str
+    report: dict[str, Any]
+    rejections: tuple[Rejection, ...]  # ceux du vérificateur, puis ceux de la mise en page
+    letter: tuple[
+        LetterParagraph, ...
+    ]  # phrases de lettre conservées (rendu de la lettre : étape 7)
+
+
+def render_draft(
+    draft: Draft,
+    cv: CvSource,
+    rejections: list[Rejection],
+    *,
+    order: Order = "recent_first",
+    key_max: int = 3,
+    letter_max_words: int = 250,
+    cache: LinesCache | None = None,
+    relevance: Mapping[str, float] | None = None,
+) -> RenderedDraft:
+    """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV."""
+    language: Language = draft.language
+    plan = plan_draft(draft, cv, rejections, key_max=key_max, letter_max_words=letter_max_words)
+    by_id = {item.id: item for item in cv.achievements}
+    key = _chronological(list(plan.key), by_id, order)
+    others = _chronological(list(plan.others), by_id, order)
+    views: dict[str, AchievementView] = {}
+    for placed in [*key, *others]:
+        view = achievement_view(cv, by_id[placed.id], language)
+        views[placed.id] = replace(view, text=placed.text) if placed.text is not None else view
+    measures: Measures = measure_views(cv, language, list(views.values()), cache)
+
+    layout_rejections: list[Rejection] = []
+    candidates = _page1_candidates(plan.page1, cv)
+    level = 0
+    while True:
+        sections = _sections(cv, language, key, others, views)
+        inputs = build_inputs(
+            cv, language, "draft", [], page1=candidates[level][1], sections=sections
+        )
+        marks = query_marks(inputs)
+        if [m.get("page") for m in marks if m.get("kind") == "page1-end"] != [1]:
+            if level + 1 >= len(candidates):
+                raise RenderError("page 1 : déborde même avec le CV de référence")
+            level += 1
+            layout_rejections.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
+            continue
+        pages = {m["id"]: m["page"] for m in marks if m.get("kind") == "placed"}
+        end = next((m for m in marks if m.get("kind") == "end"), None)
+        late = [p for p in [*key, *others] if pages.get(p.id) != 2]
+        if not late and end is not None and end.get("pages") == 2:
+            break
+        if not (key or others):
+            raise RenderError("page 2 : deux pages exactement impossibles")
+        victim = _victim(key, others, relevance)
+        excess = sum(measures.lines[p.id] for p in late) or measures.lines[victim.id]
+        (others if victim in others else key).remove(victim)
+        layout_rejections.append(
+            Rejection(
+                f"{victim.group}[{victim.index}]", LAYOUT_CONTROL, f"{excess} ligne(s) en trop"
+            )
+        )
+    pdf = compile_pdf(inputs)
+    page1_name, page1 = candidates[level]
+    free_lines = max(0, math.floor(float(end["free-pt"]) / measures.budget.line_pt))
+    shown = [*key, *others]
+    report: dict[str, Any] = {
+        "offer_uid": draft.offer_uid,
+        "language": language,
+        "layout": "key_first" if key else "chronological",
+        "rationale": draft.rationale,
+        "achievements": [
+            {
+                "id": p.id,
+                "section": "key" if p in key else "others",
+                "lines": measures.lines[p.id],
+                "reformulated": p.text is not None,
+            }
+            for p in shown
+        ],
+        "page2": {
+            "budget_lines": measures.budget.lines,
+            "used_lines": sum(measures.lines[p.id] for p in shown),
+            "free_lines": free_lines,
+        },
+        "layout_rejections": len(layout_rejections),
+        "page1": page1_name,
+        "fallbacks": plan.fallbacks,
+        "reformulations": {"kept": plan.kept_texts, "replaced_by_source": plan.replaced_texts},
+        "letter": {"kept": len(plan.letter), "dropped": len(draft.letter) - len(plan.letter)},
+        "gaps": list(plan.gaps),
+        "rejections": [
+            {"path": r.path, "control": r.control, "element": r.element}
+            for r in [*rejections, *layout_rejections]
+        ],
+        "tokens": None,  # aucun appel LLM à ce stade (étape 6)
+        "template": template_version(),
+    }
+    return RenderedDraft(
+        pdf,
+        to_markdown(cv, language, page1, sections),
+        report,
+        (*rejections, *layout_rejections),
+        plan.letter,
+    )
+
+
+def report_json(report: Mapping[str, Any]) -> str:
+    return json.dumps(report, indent=2, ensure_ascii=False) + "\n"

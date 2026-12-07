@@ -6,7 +6,10 @@
 // sélectionnable, ni tableau de mise en page ni image, titres de section standards.
 //
 // Modes : `full` (CV complet, autant de pages que nécessaire), `page1` (page 1 seule, contrôle de
-// débordement), `measure` (rien à l'écran : mesure des lignes de chaque accomplissement).
+// débordement), `measure` (rien à l'écran : mesure des lignes de chaque accomplissement), `draft`
+// (CV adapté : page 1, saut de page, page 2 en sections ; marque la page de chaque accomplissement).
+// Les mises en gras de la page 1 arrivent en données (`job.bold`, `job.segments`), jamais en
+// balisage dans le texte.
 #let data = json(bytes(sys.inputs.data))
 
 #let margin-x = 18mm
@@ -28,11 +31,17 @@
 
 #let section(title) = heading(level: 1)[#title]
 
-#let achievement(item) = block(width: 100%, breakable: false, below: block-gap)[
+// `mark` : pose, en fin de bloc, la page où le bloc a été placé (mode `draft` seulement ; jamais
+// dans la mesure, qui ne doit pas dépendre d'un emplacement).
+#let achievement(item, mark: false) = block(width: 100%, breakable: false, below: block-gap)[
   #text(weight: "bold")[#item.title] \
   #text(style: "italic")[#item.meta] \
-  #item.text
+  #item.text#if mark {
+    context [#metadata((kind: "placed", id: item.id, page: here().page())) <m>]
+  }
 ]
+
+#let described(segments) = segments.map(s => if s.bold { text(weight: "bold", s.text) } else { s.text }).join()
 
 // --- page 1 : parcours figé -------------------------------------------------------------------
 
@@ -51,9 +60,9 @@
   section(data.labels.career)
   for job in data.career {
     block(width: 100%, breakable: false, below: 0.6em)[
-      #text(weight: "bold")[#job.title] — #job.employer#if job.location != none [, #job.location]
+      #text(weight: "bold")[#job.title] — #if job.bold [#text(weight: "bold")[#job.employer]] else [#job.employer]#if job.location != none [, #job.location]
       #h(1fr) #job.period
-      #if job.description != "" [ \ #job.description]
+      #if job.segments.len() > 0 [ \ #described(job.segments)]
     ]
   }
   if data.skills.len() > 0 {
@@ -87,6 +96,20 @@
   for item in data.achievements { achievement(item) }
 }
 
+// Mode `draft` : une ou deux sections (titre, accomplissements) ; la marque `end` donne le nombre
+// de pages et la place libre sous le dernier bloc, en points.
+#let page2-draft() = {
+  for part in data.sections {
+    section(part.title)
+    for item in part.items { achievement(item, mark: true) }
+  }
+  context [#metadata((
+    kind: "end",
+    pages: counter(page).final().first(),
+    free-pt: (page.height - margin-y - here().position().y) / 1pt,
+  )) <m>]
+}
+
 // --- mesure ----------------------------------------------------------------------------------------
 
 #let measure-all() = layout(size => context {
@@ -117,5 +140,8 @@
   if data.mode == "full" {
     pagebreak()
     page2()
+  } else if data.mode == "draft" {
+    pagebreak()
+    page2-draft()
   }
 }
