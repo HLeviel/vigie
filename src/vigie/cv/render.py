@@ -1,8 +1,8 @@
 """Rendu Typst du CV (section 8 de la spec ``cv``) : gabarit, données, PDF et requêtes.
 
 Les données passent au gabarit en JSON par ``sys.inputs`` (jamais concaténées dans le code Typst).
-Ce module sert, à l'étape 4, au CV complet (``vigie cv full``), au contrôle de la page 1 et à la
-mesure des lignes ; le rendu d'un brouillon (deux pages, section clé) viendra à l'étape 4 bis.
+Ce module sert au CV complet (``vigie cv full``), au contrôle de la page 1, à la mesure des lignes
+et, avec ``draft_render``, au rendu d'un brouillon (deux pages, section clé, mises en gras).
 Les polices sont celles que Typst embarque : le rendu et la mesure ne dépendent pas de la machine.
 """
 
@@ -27,6 +27,8 @@ LABELS: dict[str, dict[str, str]] = {
         "certifications": "Certifications",
         "languages": "Langues",
         "achievements": "Réalisations",
+        "key": "Expériences clés pour ce poste",
+        "others": "Autres réalisations",
         "present": "présent",
     },
     "en": {
@@ -36,6 +38,8 @@ LABELS: dict[str, dict[str, str]] = {
         "certifications": "Certifications",
         "languages": "Languages",
         "achievements": "Achievements",
+        "key": "Key experience for this role",
+        "others": "Other achievements",
         "present": "present",
     },
 }
@@ -95,40 +99,108 @@ def achievement_view(cv: CvSource, item: Achievement, language: Language) -> Ach
     return AchievementView(item.id, item.title, meta, achievement_text(item, language))
 
 
-def _job_data(job: Job, language: Language) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Page1:
+    """Ce qu'un brouillon peut changer en page 1 : titre, accroche, compétences et gras.
+
+    Le parcours (emplois, formation, langues) n'y figure pas : il est toujours recopié du CV.
+    """
+
+    headline: str
+    summary: tuple[str, ...]
+    skills: tuple[tuple[str, tuple[str, ...]], ...]
+    bold_jobs: frozenset[str] = frozenset()
+    bold_terms: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Section:
+    """Section de la page 2 : un titre et les accomplissements, déjà dans l'ordre d'affichage."""
+
+    title: str
+    items: tuple[AchievementView, ...]
+
+
+def reference_page1(cv: CvSource) -> Page1:
+    """Page 1 du CV de référence : celle du CV complet, sans mise en gras."""
+    return Page1(
+        headline=cv.identity.headline,
+        summary=tuple(item.text for item in cv.summary),
+        skills=tuple((g.name, tuple(g.labels)) for g in cv.skills_groups),
+    )
+
+
+def bold_segments(text: str, terms: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Découpe ``text`` en segments ``{text, bold}`` ; les termes (mot pour mot, sensibles à la
+    casse) sont en gras. Le gras est une donnée, jamais du balisage dans le texte."""
+    spans: list[tuple[int, int]] = []
+    for term in terms:
+        start = text.find(term) if term else -1
+        while start != -1:
+            spans.append((start, start + len(term)))
+            start = text.find(term, start + len(term))
+    merged: list[tuple[int, int]] = []
+    for begin, end in sorted(spans):
+        if merged and begin <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((begin, end))
+    segments: list[dict[str, Any]] = []
+    cursor = 0
+    for begin, end in merged:
+        if begin > cursor:
+            segments.append({"text": text[cursor:begin], "bold": False})
+        segments.append({"text": text[begin:end], "bold": True})
+        cursor = end
+    if cursor < len(text):
+        segments.append({"text": text[cursor:], "bold": False})
+    return segments
+
+
+def _job_data(job: Job, language: Language, page1: Page1) -> dict[str, Any]:
     return {
         "title": job.title,
         "employer": job.employer,
         "location": job.location,
         "period": period(job.start, job.end, language),
         "description": job.description,
+        "bold": job.id in page1.bold_jobs,
+        "segments": bold_segments(job.description, page1.bold_terms) if job.description else [],
     }
 
 
 def build_inputs(
     cv: CvSource,
     language: Language,
-    mode: Literal["full", "page1", "measure"],
+    mode: Literal["full", "page1", "measure", "draft"],
     achievements: list[AchievementView],
+    *,
+    page1: Page1 | None = None,
+    sections: list[Section] | None = None,
 ) -> dict[str, str]:
     """Entrées Typst : un seul objet JSON, passé tel quel au gabarit."""
     identity = cv.identity
+    page1 = page1 or reference_page1(cv)
     contact = [v for v in (identity.email, identity.phone, identity.location, *identity.links) if v]
     data = {
         "mode": mode,
         "lang": language,
         "labels": LABELS[language],
         "identity": {"name": identity.name, "contact": contact},
-        "headline": identity.headline,
-        "summary": [item.text for item in cv.summary],
-        "career": [_job_data(job, language) for job in cv.career],
-        "skills": [{"name": g.name, "items": g.labels} for g in cv.skills_groups],
+        "headline": page1.headline,
+        "summary": list(page1.summary),
+        "career": [_job_data(job, language, page1) for job in cv.career],
+        "skills": [{"name": name, "items": list(items)} for name, items in page1.skills],
         "education": [
             {"degree": e.degree, "school": e.school, "year": e.year} for e in cv.education
         ],
         "certifications": [{"name": c.name, "year": c.year} for c in cv.certifications],
         "languages": [{"name": lang.name, "level": lang.level} for lang in cv.languages],
         "achievements": [view.as_data() for view in achievements],
+        "sections": [
+            {"title": part.title, "items": [view.as_data() for view in part.items]}
+            for part in sections or []
+        ],
     }
     return {"data": json.dumps(data, ensure_ascii=False)}
 

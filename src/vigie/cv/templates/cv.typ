@@ -6,7 +6,10 @@
 // sélectionnable, ni tableau de mise en page ni image, titres de section standards.
 //
 // Modes : `full` (CV complet, autant de pages que nécessaire), `page1` (page 1 seule, contrôle de
-// débordement), `measure` (rien à l'écran : mesure des lignes de chaque accomplissement).
+// débordement), `measure` (rien à l'écran : mesure des lignes de chaque accomplissement), `draft`
+// (CV adapté : page 1, saut de page, page 2 en sections ; marque la page de chaque accomplissement).
+// Les mises en gras de la page 1 arrivent en données (`job.bold`, `job.segments`), jamais en
+// balisage dans le texte.
 #let data = json(bytes(sys.inputs.data))
 
 #let margin-x = 18mm
@@ -28,11 +31,17 @@
 
 #let section(title) = heading(level: 1)[#title]
 
-#let achievement(item) = block(width: 100%, breakable: false, below: block-gap)[
+// `mark` : pose, en fin de bloc, la page où le bloc a été placé (mode `draft` seulement ; jamais
+// dans la mesure, qui ne doit pas dépendre d'un emplacement).
+#let achievement(item, mark: false) = block(width: 100%, breakable: false, below: block-gap)[
   #text(weight: "bold")[#item.title] \
   #text(style: "italic")[#item.meta] \
-  #item.text
+  #item.text#if mark {
+    context [#metadata((kind: "placed", id: item.id, page: here().page())) <m>]
+  }
 ]
+
+#let described(segments) = segments.map(s => if s.bold { text(weight: "bold", s.text) } else { s.text }).join()
 
 // --- page 1 : parcours figé -------------------------------------------------------------------
 
@@ -51,9 +60,9 @@
   section(data.labels.career)
   for job in data.career {
     block(width: 100%, breakable: false, below: 0.6em)[
-      #text(weight: "bold")[#job.title] — #job.employer#if job.location != none [, #job.location]
+      #text(weight: "bold")[#job.title] — #if job.bold [#text(weight: "bold")[#job.employer]] else [#job.employer]#if job.location != none [, #job.location]
       #h(1fr) #job.period
-      #if job.description != "" [ \ #job.description]
+      #if job.segments.len() > 0 [ \ #described(job.segments)]
     ]
   }
   if data.skills.len() > 0 {
@@ -87,24 +96,40 @@
   for item in data.achievements { achievement(item) }
 }
 
+// Mode `draft` : une ou deux sections (titre, accomplissements) ; la marque `end` donne le nombre
+// de pages et la place libre sous le dernier bloc, en points.
+#let page2-draft() = {
+  for part in data.sections {
+    section(part.title)
+    for item in part.items { achievement(item, mark: true) }
+  }
+  context [#metadata((
+    kind: "end",
+    pages: counter(page).final().first(),
+    free-pt: (page.height - margin-y - here().position().y) / 1pt,
+  )) <m>]
+}
+
 // --- mesure ----------------------------------------------------------------------------------------
 
+// Tout est mesuré en points (spec 1.2, section 3) : hauteur de chaque bloc (sans l'espacement qui
+// le suit), espacement entre blocs, hauteur d'un titre de section (espacements compris), hauteur
+// disponible de la page 2, hauteur d'une ligne de corps. Python en déduit les lignes (affichage).
 #let measure-all() = layout(size => context {
   // Hauteur d'une ligne de corps : écart entre un bloc de deux lignes et un bloc d'une ligne,
   // dans la largeur réelle de la page (interligne compris).
   let probe(body) = measure(block(width: size.width)[#body]).height
   let line = probe[A \ B] - probe[A]
-  let lines(height) = calc.ceil((height / line) - 0.0001)
   for item in data.achievements {
-    let height = measure(achievement(item), width: size.width).height + block-gap
-    [#metadata((kind: "lines", id: item.id, lines: lines(height))) <m>]
+    let height = measure(achievement(item), width: size.width).height
+    [#metadata((kind: "lines", id: item.id, height-pt: height / 1pt)) <m>]
   }
   let title-height = measure(section("X"), width: size.width).height + section-above + section-below
-  let body-height = page.height - 2 * margin-y
   [#metadata((
     kind: "budget",
-    lines: calc.floor(body-height / line + 0.0001),
-    section-cost: lines(title-height),
+    body-pt: (page.height - 2 * margin-y) / 1pt,
+    gap-pt: block-gap / 1pt,
+    title-pt: title-height / 1pt,
     line-pt: line / 1pt,
   )) <m>]
 })
@@ -117,5 +142,8 @@
   if data.mode == "full" {
     pagebreak()
     page2()
+  } else if data.mode == "draft" {
+    pagebreak()
+    page2-draft()
   }
 }
