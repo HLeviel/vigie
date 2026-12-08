@@ -476,6 +476,20 @@ def check_layout(
     return []
 
 
+def reformulation_lines(
+    draft: Draft,
+    cv: CvSource,
+    *,
+    order: Order = "recent_first",
+    key_max: int = 3,
+    cache: LinesCache | None = None,
+) -> dict[str, int]:
+    """Lignes mesurées des reformulations du brouillon, par ``id`` source (retour au LLM)."""
+    plan = plan_draft(draft, cv, [], key_max=key_max, letter_max_words=0)
+    key, others, _, measures = _selection(plan, cv, draft.language, order, cache)
+    return {p.id: measures.lines[p.id] for p in [*key, *others] if p.text is not None}
+
+
 def render_draft(
     draft: Draft,
     cv: CvSource,
@@ -486,8 +500,13 @@ def render_draft(
     letter_max_words: int = 250,
     cache: LinesCache | None = None,
     relevance: Mapping[str, float] | None = None,
+    llm: Mapping[str, Any] | None = None,
 ) -> RenderedDraft:
-    """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV."""
+    """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV.
+
+    ``llm`` (``model``, ``prompt_version``, ``calls``, ``tokens_in``, ``tokens_out``) alimente les
+    clés ``llm`` et ``tokens`` du rapport ; ``None`` sans LLM.
+    """
     language: Language = draft.language
     plan = plan_draft(draft, cv, rejections, key_max=key_max, letter_max_words=letter_max_words)
     key, others, views, measures = _selection(plan, cv, language, order, cache)
@@ -556,7 +575,16 @@ def render_draft(
             {"path": r.path, "control": r.control, "element": r.element}
             for r in [*rejections, *layout_rejections]
         ],
-        "tokens": None,  # aucun appel LLM à ce stade (étape 6)
+        "llm": (
+            {"model": llm["model"], "prompt_version": llm["prompt_version"]}
+            if llm is not None
+            else None
+        ),
+        "tokens": (
+            {"calls": llm["calls"], "in": llm["tokens_in"], "out": llm["tokens_out"]}
+            if llm is not None
+            else None
+        ),
         "template": template_version(),
     }
     return RenderedDraft(

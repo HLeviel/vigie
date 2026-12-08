@@ -178,6 +178,31 @@ def _strictify(node: Any) -> Any:
     return node
 
 
+def inline_refs(json_schema: dict[str, Any]) -> dict[str, Any]:
+    """Remplace chaque ``$ref`` local (``#/$defs/X``) par sa définition et retire ``$defs``.
+
+    ``strict_schema`` retire ``$defs`` : un schéma imbriqué (modèle pydantic contenant d'autres
+    modèles) doit donc être mis à plat avant. Une référence cyclique est refusée.
+    """
+    definitions = json_schema.get("$defs", {})
+
+    def resolve(node: Any, stack: tuple[str, ...]) -> Any:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str):
+                name = ref.removeprefix("#/$defs/")
+                if name in stack or name not in definitions:
+                    raise ValueError("schéma JSON : référence cyclique ou inconnue")
+                merged = {**definitions[name], **{k: v for k, v in node.items() if k != "$ref"}}
+                return resolve(merged, (*stack, name))
+            return {k: resolve(v, stack) for k, v in node.items() if k != "$defs"}
+        if isinstance(node, list):
+            return [resolve(item, stack) for item in node]
+        return node
+
+    return dict(resolve(json_schema, ()))
+
+
 def strict_schema(json_schema: dict[str, Any]) -> dict[str, Any]:
     """Schéma JSON simplifié pour le mode strict : mots-clés non gérés retirés, champs tous
     requis, propriétés supplémentaires interdites."""

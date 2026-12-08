@@ -190,3 +190,38 @@ def test_strict_schema_of_a_pydantic_model_has_no_bounds() -> None:
     text = str(schema)
     assert "maxItems" not in text and "minimum" not in text and "default" not in text
     assert schema["required"] == ["items", "score"]
+
+
+# --- inline_refs ---------------------------------------------------------------------------------
+
+
+def test_inline_refs_resolves_nested_definitions() -> None:
+    from vigie.llm.openrouter import inline_refs
+
+    schema = {
+        "$defs": {
+            "A": {"type": "object", "properties": {"b": {"$ref": "#/$defs/B"}}},
+            "B": {"type": "string"},
+        },
+        "type": "object",
+        "properties": {
+            "a": {"$ref": "#/$defs/A"},
+            "l": {"type": "array", "items": {"$ref": "#/$defs/B"}},
+        },
+    }
+    result = inline_refs(schema)
+    assert "$defs" not in result and "$ref" not in json.dumps(result)
+    assert result["properties"]["a"]["properties"]["b"] == {"type": "string"}
+    assert result["properties"]["l"]["items"] == {"type": "string"}
+    assert "$defs" in schema  # l'entrée n'est pas modifiée
+
+
+@pytest.mark.parametrize(
+    "defs",
+    [{"A": {"$ref": "#/$defs/A"}}, {"A": {"$ref": "#/$defs/Inconnu"}}],
+)
+def test_inline_refs_rejects_cycles_and_unknown_references(defs: dict[str, Any]) -> None:
+    from vigie.llm.openrouter import inline_refs
+
+    with pytest.raises(ValueError, match="référence cyclique ou inconnue"):
+        inline_refs({"$defs": defs, "properties": {"a": {"$ref": "#/$defs/A"}}})

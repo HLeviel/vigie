@@ -93,6 +93,7 @@ WHEEL_FILES = [
     "vigie/templates/digest.html.j2",
     "vigie/match/judge/prompt_v1.md",
     "vigie/cv/templates/cv.typ",
+    "vigie/cv/prompts/cv_v1.md",
     "vigie/py.typed",
     "vigie/radar/cli.py",
 ]

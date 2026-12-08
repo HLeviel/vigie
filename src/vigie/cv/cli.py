@@ -22,6 +22,7 @@ from vigie.cv.draft_render import (
     RenderedDraft,
     check_layout,
     output_stem,
+    reformulation_lines,
     render_draft,
     report_json,
 )
@@ -51,6 +52,13 @@ from vigie.cv.source import (
 )
 from vigie.cv.store import CvRun, CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
+from vigie.cv.writer import (
+    PROMPT_VERSION,
+    WriterError,
+    WriterResult,
+    write_draft,
+)
+from vigie.llm.openrouter import OpenRouterClient
 from vigie.match.cli import _database
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import EmbedderError, build_embedder
@@ -403,6 +411,48 @@ def context(
 
 
 @app.command()
+def draft(
+    uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+    output: Annotated[
+        Path | None, typer.Option("--output", help="Fichier JSON (défaut : sortie standard).")
+    ] = None,
+) -> None:
+    """Brouillon rédigé par le LLM et corrigé, sans rendu (privé : texte du brouillon).
+
+    Le brouillon est vérifié et corrigé au plus `cv.llm.max_repairs` fois ; les rejets restants
+    sont comptés (code 6) mais le fichier est écrit : `render` les remplacera ou retirera.
+    """
+    resolved, cv_cfg, match_cfg, source = _cv_setup(config)
+    if not cv_cfg.llm.enabled:
+        raise _fail("rédaction LLM désactivée (cv.llm.enabled) ; utiliser `make --no-llm`")
+    with _database(db, write=False) as store:
+        prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
+        offer = prepared.offer
+        info = OfferInfo(offer.title, offer.company, offer.location_label)
+        written = _write(resolved, cv_cfg, source, prepared, info)
+    text = written.draft.model_dump_json(indent=2) + "\n"
+    if output is None:
+        typer.echo(text, nl=False)
+    else:
+        try:
+            _write_private(output, text.encode("utf-8"))
+        except OSError as exc:
+            raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    typer.echo(
+        f"brouillon rédigé : {written.usage.calls} appel(s), {written.repairs} correction(s), "
+        f"{len(written.rejections)} rejet(s) restant(s) "
+        f"(premier jet : {written.first_rejections}), "
+        f"{written.usage.prompt_tokens} jeton(s) en entrée, {written.usage.completion_tokens} "
+        "en sortie",
+        err=output is None,
+    )
+    if written.rejections:
+        raise typer.Exit(EXIT_REJECTIONS)
+
+
+@app.command()
 def make(
     uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
     config: ConfigOption = None,
@@ -419,16 +469,22 @@ def make(
     (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
     """
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
-    if cv_cfg.llm.enabled and not no_llm:
-        raise _fail("rédaction par LLM : pas encore disponible (étape 6) ; utiliser --no-llm")
+    use_llm = cv_cfg.llm.enabled and not no_llm
     with _database(db, write=False) as store:
         prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
         offer, draft = prepared.offer, prepared.draft
         info = OfferInfo(offer.title, offer.company, offer.location_label)
+        written: WriterResult | None = None
+        if use_llm:
+            written = _write(resolved, cv_cfg, source, prepared, info)
+            draft = written.draft
         content = _verify(resolved, cv_cfg, source, draft, info)
         try:
-            first = len(content) + len(
-                check_layout(draft, source, order=cv_cfg.order, key_max=cv_cfg.key_max)
+            first = (
+                written.first_rejections
+                if written is not None
+                else len(content)
+                + len(check_layout(draft, source, order=cv_cfg.order, key_max=cv_cfg.key_max))
             )
             rendered = render_draft(
                 draft,
@@ -439,6 +495,7 @@ def make(
                 letter_max_words=cv_cfg.letter.max_words,
                 cache=LinesCache(DEFAULT_CACHE_PATH),
                 relevance={i: r.score for i, r in prepared.relevance.items()},
+                llm=_llm_report(cv_cfg, written),
             )
         except RenderError as exc:
             raise _fail(str(exc), EXIT_TYPST) from None
@@ -452,25 +509,93 @@ def make(
             CvRun(
                 uid=offer.uid,
                 cv_hash=source.cv_hash,
-                mode="no-llm",
-                model="",
-                prompt_version="",
+                mode="cli" if written is not None else "no-llm",
+                model=(cv_cfg.llm.model or "") if written is not None else "",
+                prompt_version=PROMPT_VERSION if written is not None else "",
                 layout=report["layout"],
                 achievements=len(report["achievements"]),
                 lines_free=report["page2"]["free_lines"],
                 trimmed=trimmed,
                 rejections_first=first,
                 rejections_final=len(rendered.rejections),
+                tokens_in=written.usage.prompt_tokens if written else 0,
+                tokens_out=written.usage.completion_tokens if written else 0,
             )
         )
     typer.echo(
-        f"CV produit sans LLM : 2 pages, {len(report['achievements'])} accomplissement(s) "
+        f"CV produit {'par LLM' if written else 'sans LLM'} : 2 pages, "
+        f"{len(report['achievements'])} accomplissement(s) "
         f"({report['layout']}), langue {prepared.language}, {report['page2']['free_lines']} "
         f"ligne(s) libres en page 2, {len(rendered.rejections)} rejet(s) ou retrait(s), "
         "4 fichier(s) écrits"
     )
+    if written is not None:
+        typer.echo(
+            f"LLM : {written.usage.calls} appel(s), {written.repairs} correction(s), "
+            f"{written.usage.prompt_tokens} jeton(s) en entrée, "
+            f"{written.usage.completion_tokens} en sortie"
+        )
     if rendered.rejections:
         raise typer.Exit(EXIT_REJECTIONS)
+
+
+def _llm_report(cv_cfg: CvConfig, written: WriterResult | None) -> dict[str, object] | None:
+    if written is None:
+        return None
+    return {
+        "model": cv_cfg.llm.model or "",
+        "prompt_version": PROMPT_VERSION,
+        "calls": written.usage.calls,
+        "tokens_in": written.usage.prompt_tokens,
+        "tokens_out": written.usage.completion_tokens,
+    }
+
+
+def _write(
+    resolved: RadarConfig,
+    cv_cfg: CvConfig,
+    source: CvSource,
+    prepared: Prepared,
+    info: OfferInfo,
+) -> WriterResult:
+    """Appelle le LLM (clé exigée) ; échec fermé : aucune sortie, message sans texte du serveur."""
+    settings = Settings()
+    missing = settings.missing(["cv_llm"])
+    if missing:
+        raise _fail("rédaction LLM : variables manquantes : " + ", ".join(missing))
+    llm = cv_cfg.llm
+    if settings.openrouter_api_key is None or llm.model is None:  # pragma: no cover - `missing`
+        raise _fail("rédaction LLM : clé ou modèle manquant")  # et la config l'excluent déjà
+    cache = LinesCache(DEFAULT_CACHE_PATH)
+
+    def check(candidate: Draft) -> list[Rejection]:
+        found = _verify(resolved, cv_cfg, source, candidate, info)
+        found += check_layout(
+            candidate, source, order=cv_cfg.order, key_max=cv_cfg.key_max, cache=cache
+        )
+        return found
+
+    def lines_of(candidate: Draft) -> dict[str, int]:
+        return reformulation_lines(
+            candidate, source, order=cv_cfg.order, key_max=cv_cfg.key_max, cache=cache
+        )
+
+    try:
+        return write_draft(
+            prepared.context,
+            prepared.draft,
+            api=OpenRouterClient(settings.openrouter_api_key),
+            model=llm.model,
+            temperature=llm.temperature,
+            max_tokens=llm.max_tokens,
+            max_repairs=llm.max_repairs,
+            check=check,
+            measure_reformulations=lines_of,
+        )
+    except WriterError as exc:
+        raise _fail(f"{exc} ; utiliser --no-llm ou changer de modèle") from None
+    except RenderError as exc:
+        raise _fail(str(exc), EXIT_TYPST) from None
 
 
 def _load_source(config: Path | None) -> tuple[CvSource, str]:

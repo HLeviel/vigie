@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from vigie.cv.source import Id
+from vigie.llm.openrouter import inline_refs, strict_schema
 
 # Une source citée par une phrase : un `id` du CV de référence, ou « offer » (lettre seulement ;
 # cette restriction est un contrôle du vérificateur).
@@ -88,6 +89,41 @@ class Draft(_Strict):
     rationale: str = Field(
         description="Pourquoi cette présentation et ce choix ; affiché dans le rapport seulement."
     )
+
+
+class LlmDraft(_Strict):
+    """Ce que le LLM rédige : le brouillon sans ce que le code impose (``offer_uid``, ``cv_hash``,
+    ``language``, ``letter`` à l'étape 6, ``gaps`` tirés de l'évaluation de ``match``)."""
+
+    headline: str = Field(min_length=1, description="Titre de la page 1.")
+    summary: list[SummaryLine]
+    highlights: Highlights
+    skills: list[SkillsLine]
+    layout: Literal["chronological", "key_first"]
+    key_achievements: list[AchievementChoice] = Field(
+        description="Section « Expériences clés » ; vide si `layout` vaut `chronological`."
+    )
+    achievements: list[AchievementChoice]
+    rationale: str = Field(
+        description="Pourquoi cette présentation et ce choix ; affiché dans le rapport seulement."
+    )
+
+    def to_draft(
+        self, *, offer_uid: str, cv_hash: str, language: Literal["fr", "en"], gaps: list[str]
+    ) -> Draft:
+        return Draft(
+            offer_uid=offer_uid,
+            cv_hash=cv_hash,
+            language=language,
+            letter=[],
+            gaps=gaps,
+            **self.model_dump(),
+        )
+
+
+def llm_draft_response_schema() -> dict[str, Any]:
+    """Schéma strict du ``response_format`` de la rédaction (références mises à plat)."""
+    return strict_schema(inline_refs(LlmDraft.model_json_schema()))
 
 
 def draft_json_schema() -> dict[str, Any]:
