@@ -315,3 +315,13 @@ def test_render_text_is_plain_and_complete() -> None:
     assert "adzuna : récupérées 2, nouvelles 2" in text
     assert "\\" not in text
     assert "Aucune exécution enregistrée" in render_text(digest_of(store_with()))
+
+
+def test_every_format_shows_the_uid_of_each_offer() -> None:
+    """Le `uid` sert à lancer `cv-make.yml` (spec cv, section 13) ; il est échappé."""
+    offer = make_offer(source_id="a<b>*c")
+    digest = digest_of(store_with(offer))
+    assert f"uid : {offer.uid}" in render_text(digest)
+    html = render_html(digest)
+    assert "uid : adzuna:a&lt;b&gt;*c" in html and "<b>" not in html
+    assert f"uid : {md_escape(offer.uid)}" in render_markdown(digest)

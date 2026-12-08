@@ -121,6 +121,16 @@ class LlmDraft(_Strict):
         )
 
 
+class LlmLetter(_Strict):
+    """Ce que le LLM rédige pour la lettre : les paragraphes, rien d'autre."""
+
+    letter: list[LetterParagraph] = Field(description="Trois paragraphes (section 5).")
+
+
+def llm_letter_response_schema() -> dict[str, Any]:
+    return strict_schema(inline_refs(LlmLetter.model_json_schema()))
+
+
 def llm_draft_response_schema() -> dict[str, Any]:
     """Schéma strict du ``response_format`` de la rédaction (références mises à plat)."""
     return strict_schema(inline_refs(LlmDraft.model_json_schema()))

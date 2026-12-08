@@ -448,6 +448,7 @@ def render_markdown(digest: Digest) -> str:
             lines.append("  " + " · ".join(item.meta_parts(md_escape)))
             if item.explanation():
                 lines.append("  " + item.explanation(md_escape))
+            lines.append(f"  uid : {md_escape(item.uid)}")  # pour `vigie cv make` (spec cv, 13)
             if item.suspicious:
                 lines.append(
                     "  ⚠ Contenu suspect (instructions ou caractères invisibles) : "
@@ -477,6 +478,7 @@ def render_text(digest: Digest) -> str:
             if item.explanation():
                 lines.append("   " + item.explanation())
             lines.append(f"   {item.url}")
+            lines.append(f"   uid : {item.uid}")
             if item.suspicious:
                 lines.append("   ⚠ Contenu suspect : lire avec prudence.")
             lines.append("")
