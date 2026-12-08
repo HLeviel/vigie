@@ -19,6 +19,7 @@
     {% if item.explanation() %}
     <div style="color:#57606a;font-size:12px;">{{ item.explanation() }}</div>
     {% endif %}
+    <div style="color:#8b949e;font-size:11px;">uid : {{ item.uid }}</div>
     {% if item.suspicious %}
     <div style="color:#9a3412;font-size:12px;">Contenu suspect (instructions ou caractères invisibles) : lire avec prudence.</div>
     {% endif %}

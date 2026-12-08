@@ -40,7 +40,7 @@ flowchart LR
     H --> CV[Adaptation CV<br/>et lettre]
 ```
 
-La collecte, le dédoublonnage et les filtres appartiennent à `radar`. Les trois étages de score appartiennent à `match`. Le digest est la sortie quotidienne ; l'`agent` orchestre l'ensemble et demande une validation humaine avant toute action.
+La collecte, le dédoublonnage et les filtres appartiennent à `radar`. Les trois étages de score appartiennent à `match`. Le digest est la sortie quotidienne (il donne l'`uid` de chaque offre, à copier dans le workflow `cv-make.yml`) ; l'`agent` orchestre l'ensemble et demande une validation humaine avant toute action.
 
 ## Modules
 
