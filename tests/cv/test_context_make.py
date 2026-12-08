@@ -245,13 +245,14 @@ def test_cv_runs_table_is_part_of_the_schema(tmp_path: Path) -> None:
         assert CvRunStore(store).count() == 0
 
 
-def test_make_without_the_flag_needs_the_llm_step_when_llm_is_enabled(
+def test_make_without_the_flag_needs_the_key_when_llm_is_enabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     extra = "  llm: { enabled: true, model: 'fournisseur/modele' }\n"
     env = prepare_environment(tmp_path, monkeypatch, cv_extra=extra)
     refused = invoke(env, "make", uid_of(env))
-    assert refused.exit_code == 1 and "--no-llm" in refused.output
+    assert refused.exit_code == 1 and "OPENROUTER_API_KEY" in refused.output
     assert invoke(env, "make", uid_of(env), "--no-llm").exit_code == 0
 
 
