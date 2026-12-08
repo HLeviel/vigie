@@ -11,6 +11,8 @@ from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vigie.llm.openrouter import Usage as Usage  # noqa: PLC0414  (ré-export historique)
+from vigie.llm.openrouter import strict_schema
 from vigie.match.config import LlmConfig
 from vigie.match.profile import Profile
 from vigie.match.text import clean_text, truncate
@@ -39,42 +41,9 @@ class Assessment(BaseModel):
     risks: list[Sentence] = Field(max_length=3)
 
 
-# Mots-clés du schéma que les modes stricts des fournisseurs ne gèrent pas tous : ils sont retirés
-# de la requête ; les bornes sont vérifiées localement par ``Assessment``.
-_UNSUPPORTED = {
-    "title", "default", "description", "minimum", "maximum", "minItems", "maxItems",
-    "minLength", "maxLength", "format", "pattern", "$defs",
-}  # fmt: skip
-
-
-def _strictify(node: Any) -> Any:
-    if isinstance(node, dict):
-        cleaned = {k: _strictify(v) for k, v in node.items() if k not in _UNSUPPORTED}
-        if cleaned.get("type") == "object" and "properties" in cleaned:
-            cleaned["required"] = list(cleaned["properties"])
-            cleaned["additionalProperties"] = False
-        return cleaned
-    if isinstance(node, list):
-        return [_strictify(item) for item in node]
-    return node
-
-
 def assessment_schema() -> dict[str, Any]:
     """Schéma JSON strict généré depuis le modèle pydantic ``Assessment``."""
-    return dict(_strictify(Assessment.model_json_schema()))
-
-
-@dataclass
-class Usage:
-    """Jetons consommés (entrée et sortie) et nombre d'appels : compteurs seulement."""
-
-    calls: int = 0
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
-
-    @property
-    def total_tokens(self) -> int:
-        return self.prompt_tokens + self.completion_tokens
+    return strict_schema(Assessment.model_json_schema())
 
 
 class JudgeError(Exception):

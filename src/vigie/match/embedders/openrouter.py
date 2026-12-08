@@ -13,13 +13,22 @@ from typing import Any
 
 from pydantic import SecretStr
 
+from vigie.llm.openrouter import (
+    EMBEDDINGS_URL,
+    OpenRouterClient,
+    RequestFailed,
+    UnexpectedResponse,
+    UnreadableResponse,
+    count_tokens,
+    failure_message,
+)
 from vigie.match.embedders.base import EmbedderError, EmbedUsage, Kind
-from vigie.radar.http import SourceHttpClient, SourceHttpError
+from vigie.radar.http import SourceHttpClient
 from vigie.settings import Settings
 
 logger = logging.getLogger(__name__)
 
-URL = "https://openrouter.ai/api/v1/embeddings"
+URL = EMBEDDINGS_URL
 # Textes par requête : 96 par défaut (spec), la documentation d'OpenRouter ne donne pas de limite
 # différente ; l'appelant (le cache des embeddings) en envoie 64 à la fois.
 MAX_TEXTS = 96
@@ -39,10 +48,9 @@ class OpenRouterEmbedder:
         if dimensions <= 0:
             raise EmbedderError("dimensions doit être strictement positif")
         self._model = model
-        self._key = api_key
         self.dim = dimensions
         self.name = f"openrouter:{model}@{dimensions}"
-        self._client = client or SourceHttpClient("openrouter")
+        self._api = OpenRouterClient(api_key, client)
         self.usage = EmbedUsage()  # cumul de ce fournisseur
         self.last_usage = EmbedUsage()  # dernier appel à ``embed`` (tous ses lots)
 
@@ -62,14 +70,14 @@ class OpenRouterEmbedder:
             "input_type": "search_query" if kind == "query" else "search_document",
             "provider": {"data_collection": "deny"},
         }
-        headers = {"Authorization": f"Bearer {self._key.get_secret_value()}"}
         try:
-            response = self._client.request("POST", URL, json=body, headers=headers)
-            payload = response.json()
-        except SourceHttpError as exc:
-            raise _failure(exc.status_code) from None
-        except ValueError:
+            payload = self._api.post(URL, body)
+        except RequestFailed as exc:
+            raise _failure(exc.status) from None
+        except UnreadableResponse:
             raise EmbedderError("réponse OpenRouter illisible (JSON attendu)") from None
+        except UnexpectedResponse:
+            raise EmbedderError("réponse OpenRouter inattendue (embeddings)") from None
         vectors = self._parse(payload, len(texts))
         self._record_usage(payload, len(texts))
         return vectors
@@ -79,11 +87,7 @@ class OpenRouterEmbedder:
         usage = payload.get("usage")
         usage = usage if isinstance(usage, dict) else {}
         tokens = usage.get("prompt_tokens", usage.get("total_tokens"))
-        used = (
-            tokens
-            if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0
-            else 0
-        )
+        used = count_tokens(tokens)
         for total in (self.usage, self.last_usage):
             total.calls += 1
             total.texts += texts
@@ -119,19 +123,16 @@ class OpenRouterEmbedder:
 
 def _failure(status: int | None) -> EmbedderError:
     """Message fixe selon le code HTTP : jamais le corps de la réponse ni un texte envoyé."""
-    if status in (401, 403):
-        return EmbedderError(f"OpenRouter a refusé la clé OPENROUTER_API_KEY (HTTP {status})")
-    if status == 402:
-        return EmbedderError("OpenRouter : crédits insuffisants sur le compte (HTTP 402)")
-    if status == 429:
-        return EmbedderError("OpenRouter : limite de débit atteinte (HTTP 429)")
-    if status is not None:
-        return EmbedderError(
-            f"OpenRouter n'a pas pu traiter la requête d'embeddings (HTTP {status}) : le modèle "
-            f"n'existe pas pour les embeddings ou n'accepte pas les paramètres envoyés "
-            f"({', '.join(SENT_PARAMETERS)})"
+    return EmbedderError(
+        failure_message(
+            status,
+            other=(
+                "OpenRouter n'a pas pu traiter la requête d'embeddings (HTTP {status}) : le "
+                "modèle n'existe pas pour les embeddings ou n'accepte pas les paramètres envoyés "
+                f"({', '.join(SENT_PARAMETERS)})"
+            ),
         )
-    return EmbedderError("OpenRouter injoignable (erreur réseau)")
+    )
 
 
 def create(model: str, **options: Any) -> OpenRouterEmbedder:
