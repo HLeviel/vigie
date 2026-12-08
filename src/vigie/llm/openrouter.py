@@ -1,0 +1,184 @@
+"""Client OpenRouter commun à ``match`` (juge LLM, embeddings) et à ``cv`` (section 9 de ``cv``).
+
+Ce module ne contient que ce qui est identique pour tous les appelants : le transport (clé,
+``POST`` JSON, nouvelles tentatives du client HTTP des sources), les paramètres de confidentialité
+des requêtes de conversation, la lecture de la réponse et des jetons, la simplification du schéma
+JSON pour le mode strict, et les messages d'erreur fixes. Chaque appelant garde ses propres
+exceptions et ses propres messages métier : le comportement de ``match`` est inchangé.
+
+Aucune clé, aucun texte envoyé ni aucune réponse du serveur dans les messages d'erreur ; la clé
+n'est jamais journalisée.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import SecretStr
+
+from vigie.radar.http import SourceHttpClient, SourceHttpError
+
+CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings"
+# Paramètres exigés à chaque requête de conversation : nommés dans le message si le modèle ne les
+# permet pas.
+REQUIRED_CHAT_PARAMETERS = (
+    "response_format (json_schema strict)",
+    "provider.require_parameters",
+    "provider.data_collection=deny",
+)
+
+
+class RequestFailed(Exception):
+    """Échec HTTP définitif. ``status`` vaut ``None`` pour une erreur réseau."""
+
+    def __init__(self, status: int | None) -> None:
+        super().__init__("requête OpenRouter en échec")
+        self.status = status
+
+
+class UnreadableResponse(Exception):
+    """Réponse qui n'est pas du JSON."""
+
+
+class UnexpectedResponse(Exception):
+    """Réponse JSON de forme inattendue. Le message est fixe."""
+
+
+@dataclass
+class Usage:
+    """Jetons consommés (entrée et sortie) et nombre d'appels : compteurs seulement."""
+
+    calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+@dataclass(frozen=True)
+class ChatReply:
+    """Premier choix d'une réponse de conversation, avant toute validation du contenu."""
+
+    content: object
+    finish_reason: object
+
+    @property
+    def truncated(self) -> bool:
+        """Coupée par ``max_tokens`` : un nouvel essai donnerait la même chose."""
+        return self.finish_reason == "length"
+
+
+class OpenRouterClient:
+    """Transport commun : clé en en-tête, ``POST`` JSON, réponse JSON de type objet."""
+
+    def __init__(self, api_key: SecretStr, client: SourceHttpClient | None = None) -> None:
+        self._key = api_key
+        self._client = client or SourceHttpClient("openrouter")
+
+    def post(self, url: str, body: dict[str, Any]) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {self._key.get_secret_value()}"}
+        try:
+            response = self._client.request("POST", url, json=body, headers=headers)
+            payload = response.json()
+        except SourceHttpError as exc:
+            raise RequestFailed(exc.status_code) from None
+        except ValueError:
+            raise UnreadableResponse from None
+        if not isinstance(payload, dict):
+            raise UnexpectedResponse("réponse OpenRouter inattendue")
+        return payload
+
+
+def chat_body(
+    model: str,
+    messages: list[dict[str, str]],
+    *,
+    schema_name: str,
+    schema: dict[str, Any],
+    temperature: float,
+    max_tokens: int,
+) -> dict[str, Any]:
+    """Requête de conversation à sortie structurée stricte, fournisseurs qui conservent les
+    données exclus et fournisseurs qui ignorent le schéma exclus."""
+    return {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": schema_name, "strict": True, "schema": schema},
+        },
+        "provider": {"require_parameters": True, "data_collection": "deny"},
+    }
+
+
+def chat_reply(payload: dict[str, Any]) -> ChatReply:
+    """Contenu et motif d'arrêt du premier choix ; ``UnexpectedResponse`` si ``choices`` manque."""
+    try:
+        choice = payload["choices"][0]
+        content = choice["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise UnexpectedResponse("réponse OpenRouter inattendue (choices absent)") from None
+    return ChatReply(content, choice.get("finish_reason"))
+
+
+def count_tokens(value: object) -> int:
+    """Nombre de jetons renvoyé par l'API : une valeur absente ou invalide compte 0."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def chat_usage(payload: dict[str, Any]) -> Usage:
+    """Jetons d'un appel de conversation (``calls`` vaut 1)."""
+    usage = payload.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    return Usage(
+        calls=1,
+        prompt_tokens=count_tokens(usage.get("prompt_tokens")),
+        completion_tokens=count_tokens(usage.get("completion_tokens")),
+    )
+
+
+def failure_message(status: int | None, *, other: str) -> str:
+    """Message fixe selon le code HTTP : jamais le corps de la réponse ni un texte envoyé.
+
+    ``other`` est le message de l'appelant pour les autres codes (il sait quels paramètres il
+    envoie) ; ``status`` vaut ``None`` pour une erreur réseau.
+    """
+    if status in (401, 403):
+        return f"OpenRouter a refusé la clé OPENROUTER_API_KEY (HTTP {status})"
+    if status == 402:
+        return "OpenRouter : crédits insuffisants sur le compte (HTTP 402)"
+    if status == 429:
+        return "OpenRouter : limite de débit atteinte (HTTP 429)"
+    if status is not None:
+        return other.format(status=status)
+    return "OpenRouter injoignable (erreur réseau)"
+
+
+# Mots-clés du schéma que les modes stricts des fournisseurs ne gèrent pas tous : ils sont retirés
+# de la requête ; les bornes sont vérifiées localement par le modèle pydantic.
+_UNSUPPORTED = {
+    "title", "default", "description", "minimum", "maximum", "minItems", "maxItems",
+    "minLength", "maxLength", "format", "pattern", "$defs",
+}  # fmt: skip
+
+
+def _strictify(node: Any) -> Any:
+    if isinstance(node, dict):
+        cleaned = {k: _strictify(v) for k, v in node.items() if k not in _UNSUPPORTED}
+        if cleaned.get("type") == "object" and "properties" in cleaned:
+            cleaned["required"] = list(cleaned["properties"])
+            cleaned["additionalProperties"] = False
+        return cleaned
+    if isinstance(node, list):
+        return [_strictify(item) for item in node]
+    return node
+
+
+def strict_schema(json_schema: dict[str, Any]) -> dict[str, Any]:
+    """Schéma JSON simplifié pour le mode strict : mots-clés non gérés retirés, champs tous
+    requis, propriétés supplémentaires interdites."""
+    return dict(_strictify(json_schema))
