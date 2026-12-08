@@ -21,7 +21,14 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from vigie.cv.schema import Draft, LlmDraft, llm_draft_response_schema
+from vigie.cv.schema import (
+    Draft,
+    LetterParagraph,
+    LlmDraft,
+    LlmLetter,
+    llm_draft_response_schema,
+    llm_letter_response_schema,
+)
 from vigie.cv.verify import Rejection
 from vigie.llm.openrouter import (
     CHAT_URL,
@@ -41,6 +48,7 @@ from vigie.llm.openrouter import (
 PROMPT_VERSION = "cv_v1"
 PROMPT_FILE = f"prompts/{PROMPT_VERSION}.md"
 SCHEMA_NAME = "brouillon"
+LETTER_SCHEMA_NAME = "lettre"
 LAYOUT_CONTROL = "Mise en page"
 
 
@@ -115,20 +123,38 @@ class WriterResult:
     usage: Usage = field(default_factory=Usage)
 
 
+@dataclass(frozen=True)
+class LetterResult:
+    letter: list[LetterParagraph]
+    rejections: list[Rejection]
+    first_rejections: int
+    repairs: int
+    invalid_responses: int
+    usage: Usage = field(default_factory=Usage)
+
+
+@dataclass(frozen=True)
+class _Outcome[T]:
+    value: T
+    rejections: list[Rejection]
+    first: int
+    repairs: int
+    invalid: int
+    usage: Usage
+
+
 Checker = Callable[[Draft], list[Rejection]]
 Measurer = Callable[[Draft], dict[str, int]]
+LetterChecker = Callable[[list[LetterParagraph]], list[Rejection]]
 
 
-def _parse(content: object, base: Draft) -> Draft | None:
+def _json(content: object) -> Any | None:
     if not isinstance(content, str) or not content.strip():
         return None
     try:
-        written = LlmDraft.model_validate(json.loads(content))
-    except (ValueError, ValidationError):
+        return json.loads(content)
+    except ValueError:
         return None
-    return written.to_draft(
-        offer_uid=base.offer_uid, cv_hash=base.cv_hash, language=base.language, gaps=base.gaps
-    )
 
 
 def _unavailable(status: int | None) -> WriterUnavailable:
@@ -142,6 +168,81 @@ def _unavailable(status: int | None) -> WriterUnavailable:
             ),
         )
     )
+
+
+def _converse[T](
+    messages: list[dict[str, str]],
+    *,
+    api: OpenRouterClient,
+    model: str,
+    temperature: float,
+    max_tokens: int,
+    max_repairs: int,
+    schema_name: str,
+    schema: dict[str, Any],
+    parse: Callable[[Any], T | None],
+    check: Callable[[T], list[Rejection]],
+    repair: Callable[[T, list[Rejection]], str],
+) -> _Outcome[T]:
+    """Appel, validation, vérification, puis au plus ``max_repairs`` corrections."""
+    usage = Usage()
+    invalid = 0
+    first: int | None = None
+    last: tuple[T, list[Rejection]] | None = None
+    for attempt in range(max_repairs + 1):
+        body = chat_body(
+            model,
+            messages,
+            schema_name=schema_name,
+            schema=schema,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        try:
+            payload = api.post(CHAT_URL, body)
+            reply = chat_reply(payload)
+        except RequestFailed as exc:
+            raise _unavailable(exc.status) from None
+        except (UnreadableResponse, UnexpectedResponse):
+            reply = None
+            payload = {}
+        call = chat_usage(payload)
+        usage.calls += 1
+        usage.prompt_tokens += call.prompt_tokens
+        usage.completion_tokens += call.completion_tokens
+        if reply is not None and reply.truncated:
+            raise WriterTruncated("réponse tronquée : augmenter cv.llm.max_tokens")
+        content = reply.content if reply and isinstance(reply.content, str) else ""
+        try:
+            value = parse(_json(content))
+        except ValidationError:
+            value = None
+        final_attempt = attempt == max_repairs
+        if value is None:
+            invalid += 1
+            if final_attempt:
+                break
+            messages += [
+                {"role": "assistant", "content": content or "{}"},
+                {"role": "user", "content": INVALID_MESSAGE},
+            ]
+            continue
+        rejections = check(value)
+        last = (value, rejections)
+        if first is None:
+            first = len(rejections)
+        if not rejections or final_attempt:
+            break
+        messages += [
+            {"role": "assistant", "content": content},
+            {"role": "user", "content": repair(value, rejections)},
+        ]
+    if last is None:
+        raise WriterNoDraft(
+            f"aucune réponse exploitable du modèle après {usage.calls} appel(s) : "
+            "réponse hors schéma"
+        )
+    return _Outcome(last[0], last[1], first or 0, usage.calls - 1, invalid, usage)
 
 
 def write_draft(
@@ -162,67 +263,120 @@ def write_draft(
     rejets du vérificateur et de la mise en page ; ``measure_reformulations`` les lignes mesurées
     des reformulations d'un brouillon. Lève ``WriterNoDraft`` si aucune réponse n'est exploitable.
     """
-    schema = llm_draft_response_schema()
-    messages = initial_messages(context)
-    usage = Usage()
-    invalid = 0
-    first: int | None = None
-    last: tuple[Draft, list[Rejection]] | None = None
-    for attempt in range(max_repairs + 1):
-        body = chat_body(
-            model,
-            messages,
-            schema_name=SCHEMA_NAME,
-            schema=schema,
-            temperature=temperature,
-            max_tokens=max_tokens,
+
+    def parse(data: Any) -> Draft | None:
+        if data is None:
+            return None
+        return LlmDraft.model_validate(data).to_draft(
+            offer_uid=base.offer_uid, cv_hash=base.cv_hash, language=base.language, gaps=base.gaps
         )
-        try:
-            payload = api.post(CHAT_URL, body)
-            reply = chat_reply(payload)
-        except RequestFailed as exc:
-            raise _unavailable(exc.status) from None
-        except (UnreadableResponse, UnexpectedResponse):
-            reply = None
-            payload = {}
-        call = chat_usage(payload)
-        usage.calls += 1
-        usage.prompt_tokens += call.prompt_tokens
-        usage.completion_tokens += call.completion_tokens
-        if reply is not None and reply.truncated:
-            raise WriterTruncated("réponse tronquée : augmenter cv.llm.max_tokens")
-        draft = _parse(reply.content if reply else None, base)
-        final_attempt = attempt == max_repairs
-        content = reply.content if reply and isinstance(reply.content, str) else ""
-        if draft is None:
-            invalid += 1
-            if final_attempt:
-                break
-            messages += [
-                {"role": "assistant", "content": content or "{}"},
-                {"role": "user", "content": INVALID_MESSAGE},
-            ]
-            continue
-        rejections = check(draft)
-        last = (draft, rejections)
-        if first is None:
-            first = len(rejections)
-        if not rejections or final_attempt:
-            break
-        messages += [
-            {"role": "assistant", "content": content},
-            {"role": "user", "content": repair_message(rejections, measure_reformulations(draft))},
-        ]
-    if last is None:
-        raise WriterNoDraft(
-            f"aucune réponse exploitable du modèle après {usage.calls} appel(s) : "
-            "réponse hors schéma"
-        )
+
+    outcome = _converse(
+        initial_messages(context),
+        api=api,
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        max_repairs=max_repairs,
+        schema_name=SCHEMA_NAME,
+        schema=llm_draft_response_schema(),
+        parse=parse,
+        check=check,
+        repair=lambda draft, rejections: repair_message(rejections, measure_reformulations(draft)),
+    )
     return WriterResult(
-        draft=last[0],
-        rejections=last[1],
-        first_rejections=first or 0,
-        repairs=usage.calls - 1,
-        invalid_responses=invalid,
-        usage=usage,
+        outcome.value,
+        outcome.rejections,
+        outcome.first,
+        outcome.repairs,
+        outcome.invalid,
+        outcome.usage,
+    )
+
+
+# --- lettre ---------------------------------------------------------------------------------------
+
+LETTER_PROMPT_VERSION = "letter_v1"
+LETTER_PARAGRAPHS = 3
+STRUCTURE_CONTROL = "Structure"
+PHRASES_CONTROL = "Formules"
+
+
+def forbidden_phrases() -> list[str]:
+    """Formules creuses interdites, versionnées avec le prompt (`#` : commentaire)."""
+    text = resources.files("vigie.cv").joinpath(f"prompts/{LETTER_PROMPT_VERSION}.phrases.txt")
+    lines = text.read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+
+
+def letter_system_prompt() -> str:
+    phrases = "\n".join(f"- « {phrase} »" for phrase in forbidden_phrases())
+    template = resources.files("vigie.cv").joinpath(f"prompts/{LETTER_PROMPT_VERSION}.md")
+    return template.read_text(encoding="utf-8").replace("{{formules_interdites}}", phrases)
+
+
+def letter_structure_rejections(
+    letter: Sequence[LetterParagraph],
+) -> list[Rejection]:
+    """Trois paragraphes et aucune formule interdite (contrôles propres à la rédaction)."""
+    found: list[Rejection] = []
+    if len(letter) != LETTER_PARAGRAPHS:
+        found.append(Rejection("letter", STRUCTURE_CONTROL, f"{len(letter)} paragraphe(s)"))
+    phrases = forbidden_phrases()
+    for index, paragraph in enumerate(letter):
+        lowered = " ".join(paragraph.text.lower().split())
+        found += [
+            Rejection(f"letter[{index}]", PHRASES_CONTROL, phrase)
+            for phrase in phrases
+            if phrase.lower() in lowered
+        ]
+    return found
+
+
+def write_letter(
+    context: dict[str, Any],
+    *,
+    api: OpenRouterClient,
+    model: str,
+    temperature: float,
+    max_tokens: int,
+    max_repairs: int,
+    check: LetterChecker,
+) -> LetterResult:
+    """Lettre en trois paragraphes ; ``check`` rend les rejets du vérificateur (chemins ``letter``).
+
+    Les contrôles de structure et de formules interdites s'y ajoutent. Aucune identité n'est
+    transmise : la signature et les coordonnées viennent du gabarit.
+    """
+    messages = [
+        {"role": "system", "content": letter_system_prompt()},
+        {"role": "user", "content": user_message(context)},
+    ]
+
+    def parse(data: Any) -> list[LetterParagraph] | None:
+        return None if data is None else LlmLetter.model_validate(data).letter
+
+    def verify(letter: list[LetterParagraph]) -> list[Rejection]:
+        return [*check(letter), *letter_structure_rejections(letter)]
+
+    outcome = _converse(
+        messages,
+        api=api,
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        max_repairs=max_repairs,
+        schema_name=LETTER_SCHEMA_NAME,
+        schema=llm_letter_response_schema(),
+        parse=parse,
+        check=verify,
+        repair=lambda _letter, rejections: repair_message(rejections, {}),
+    )
+    return LetterResult(
+        outcome.value,
+        outcome.rejections,
+        outcome.first,
+        outcome.repairs,
+        outcome.invalid,
+        outcome.usage,
     )

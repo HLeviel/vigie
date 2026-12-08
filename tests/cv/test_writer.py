@@ -33,7 +33,10 @@ from vigie.radar.store import Store
 
 KEY = "cle-fictive-pour-les-tests"
 MODEL = "fournisseur/modele"
-LLM = f"  llm: {{ enabled: true, model: '{MODEL}', max_repairs: 2 }}\n"
+LLM = (
+    f"  llm: {{ enabled: true, model: '{MODEL}', max_repairs: 2 }}\n"
+    "  letter: { enabled: false }\n"  # la lettre a ses propres tests (test_letter.py)
+)
 INVENTED = "Réduit les coûts de 73 % grâce à une refonte complète."  # chiffre absent de la source
 SOURCE = "ach.alpha-rag"
 

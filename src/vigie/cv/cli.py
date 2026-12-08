@@ -26,6 +26,7 @@ from vigie.cv.draft_render import (
     render_draft,
     report_json,
 )
+from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.pipeline import Prepared, prepare
 from vigie.cv.render import (
@@ -39,6 +40,7 @@ from vigie.cv.render import (
 from vigie.cv.schema import (
     Draft,
     DraftError,
+    LetterParagraph,
     draft_json_schema_text,
     ensure_matches_cv,
     load_draft_file,
@@ -53,12 +55,15 @@ from vigie.cv.source import (
 from vigie.cv.store import CvRun, CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import (
+    LETTER_PROMPT_VERSION,
     PROMPT_VERSION,
+    LetterResult,
     WriterError,
     WriterResult,
     write_draft,
+    write_letter,
 )
-from vigie.llm.openrouter import OpenRouterClient
+from vigie.llm.openrouter import OpenRouterClient, Usage
 from vigie.match.cli import _database
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import EmbedderError, build_embedder
@@ -410,11 +415,18 @@ def context(
     )
 
 
+LetterOption = Annotated[
+    bool | None,
+    typer.Option("--letter/--no-letter", help="Lettre (défaut : `cv.letter.enabled`)."),
+]
+
+
 @app.command()
 def draft(
     uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
     config: ConfigOption = None,
     db: DbOption = None,
+    letter: LetterOption = None,
     output: Annotated[
         Path | None, typer.Option("--output", help="Fichier JSON (défaut : sortie standard).")
     ] = None,
@@ -431,8 +443,18 @@ def draft(
         prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
         offer = prepared.offer
         info = OfferInfo(offer.title, offer.company, offer.location_label)
-        written = _write(resolved, cv_cfg, source, prepared, info)
-    text = written.draft.model_dump_json(indent=2) + "\n"
+        written, written_letter = _write_all(
+            resolved,
+            cv_cfg,
+            source,
+            prepared,
+            info,
+            cv_cfg.letter.enabled if letter is None else letter,
+        )
+    final = written.draft
+    if written_letter is not None:
+        final = final.model_copy(update={"letter": written_letter.letter})
+    text = final.model_dump_json(indent=2) + "\n"
     if output is None:
         typer.echo(text, nl=False)
     else:
@@ -440,15 +462,17 @@ def draft(
             _write_private(output, text.encode("utf-8"))
         except OSError as exc:
             raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    remaining = len(written.rejections) + (len(written_letter.rejections) if written_letter else 0)
+    first = written.first_rejections + (written_letter.first_rejections if written_letter else 0)
+    usage = _total_usage(written, written_letter)
     typer.echo(
-        f"brouillon rédigé : {written.usage.calls} appel(s), {written.repairs} correction(s), "
-        f"{len(written.rejections)} rejet(s) restant(s) "
-        f"(premier jet : {written.first_rejections}), "
-        f"{written.usage.prompt_tokens} jeton(s) en entrée, {written.usage.completion_tokens} "
-        "en sortie",
+        f"brouillon rédigé{' avec lettre' if written_letter else ''} : {usage.calls} appel(s), "
+        f"{usage.calls - (2 if written_letter else 1)} correction(s), {remaining} rejet(s) "
+        f"restant(s) (premier jet : {first}), {usage.prompt_tokens} jeton(s) en entrée, "
+        f"{usage.completion_tokens} en sortie",
         err=output is None,
     )
-    if written.rejections:
+    if remaining:
         raise typer.Exit(EXIT_REJECTIONS)
 
 
@@ -460,28 +484,39 @@ def make(
     no_llm: Annotated[
         bool, typer.Option("--no-llm", help="Sélection de base seule, textes sources.")
     ] = False,
+    letter: LetterOption = None,
     output: Annotated[Path, typer.Option("--output", help="Dossier de sortie.")] = DEFAULT_OUTPUT,
 ) -> None:
-    """Contexte, brouillon, vérification et rendu d'un CV pour une offre.
+    """Contexte, brouillon, vérification et rendu d'un CV (et d'une lettre) pour une offre.
 
     Sans LLM, le CV est la sélection de base (textes sources à l'identique). Mêmes codes de sortie
-    que `render` : 0, 6 (substitution ou retrait), 1, 7. Une ligne est ajoutée à `cv_runs`
+    que `render` : 0, 6 (substitution ou retrait), 1, 7. La lettre exige le LLM : sans lui,
+    `--letter` est refusé. Une ligne est ajoutée à `cv_runs`
     (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
     """
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
     use_llm = cv_cfg.llm.enabled and not no_llm
+    if letter and not use_llm:
+        raise _fail("lettre : exige la rédaction par LLM (cv.llm.enabled, sans --no-llm)")
+    want_letter = use_llm and (cv_cfg.letter.enabled if letter is None else letter)
     with _database(db, write=False) as store:
         prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
         offer, draft = prepared.offer, prepared.draft
         info = OfferInfo(offer.title, offer.company, offer.location_label)
         written: WriterResult | None = None
+        written_letter: LetterResult | None = None
         if use_llm:
-            written = _write(resolved, cv_cfg, source, prepared, info)
+            written, written_letter = _write_all(
+                resolved, cv_cfg, source, prepared, info, want_letter
+            )
             draft = written.draft
+            if written_letter is not None:
+                draft = draft.model_copy(update={"letter": written_letter.letter})
         content = _verify(resolved, cv_cfg, source, draft, info)
         try:
             first = (
                 written.first_rejections
+                + (written_letter.first_rejections if written_letter else 0)
                 if written is not None
                 else len(content)
                 + len(check_layout(draft, source, order=cv_cfg.order, key_max=cv_cfg.key_max))
@@ -495,12 +530,18 @@ def make(
                 letter_max_words=cv_cfg.letter.max_words,
                 cache=LinesCache(DEFAULT_CACHE_PATH),
                 relevance={i: r.score for i, r in prepared.relevance.items()},
-                llm=_llm_report(cv_cfg, written),
+                llm=_llm_report(cv_cfg, written, written_letter),
             )
         except RenderError as exc:
             raise _fail(str(exc), EXIT_TYPST) from None
-        stem = output_stem(offer.company or offer.uid, date.today())
+        today = date.today()
+        stem = output_stem(offer.company or offer.uid, today)
         _write_outputs(output, stem, rendered, draft.model_dump_json(indent=2).encode("utf-8"))
+        files = 4
+        if rendered.letter:  # une lettre sans aucun paragraphe vérifié n'est pas produite
+            files += _write_letter_files(
+                output, offer.company or offer.uid, source, prepared.language, rendered, info, today
+            )
         report = rendered.report
         trimmed = sum(
             1 for r in rendered.rejections if r.control == LAYOUT_CONTROL and r.path != "page1"
@@ -511,15 +552,17 @@ def make(
                 cv_hash=source.cv_hash,
                 mode="cli" if written is not None else "no-llm",
                 model=(cv_cfg.llm.model or "") if written is not None else "",
-                prompt_version=PROMPT_VERSION if written is not None else "",
+                prompt_version=_prompt_versions(written_letter) if written is not None else "",
                 layout=report["layout"],
                 achievements=len(report["achievements"]),
                 lines_free=report["page2"]["free_lines"],
                 trimmed=trimmed,
                 rejections_first=first,
                 rejections_final=len(rendered.rejections),
-                tokens_in=written.usage.prompt_tokens if written else 0,
-                tokens_out=written.usage.completion_tokens if written else 0,
+                tokens_in=_total_usage(written, written_letter).prompt_tokens if written else 0,
+                tokens_out=_total_usage(written, written_letter).completion_tokens
+                if written
+                else 0,
             )
         )
     typer.echo(
@@ -527,28 +570,69 @@ def make(
         f"{len(report['achievements'])} accomplissement(s) "
         f"({report['layout']}), langue {prepared.language}, {report['page2']['free_lines']} "
         f"ligne(s) libres en page 2, {len(rendered.rejections)} rejet(s) ou retrait(s), "
-        "4 fichier(s) écrits"
+        f"{files} fichier(s) écrits"
     )
     if written is not None:
+        usage = _total_usage(written, written_letter)
         typer.echo(
-            f"LLM : {written.usage.calls} appel(s), {written.repairs} correction(s), "
-            f"{written.usage.prompt_tokens} jeton(s) en entrée, "
-            f"{written.usage.completion_tokens} en sortie"
+            f"LLM : {usage.calls} appel(s), {usage.calls - (2 if written_letter else 1)} "
+            f"correction(s), {usage.prompt_tokens} jeton(s) en entrée, "
+            f"{usage.completion_tokens} en sortie ; lettre : "
+            f"{report['letter']['kept']} paragraphe(s) conservé(s) sur {len(draft.letter)}"
         )
     if rendered.rejections:
         raise typer.Exit(EXIT_REJECTIONS)
 
 
-def _llm_report(cv_cfg: CvConfig, written: WriterResult | None) -> dict[str, object] | None:
+def _total_usage(written: WriterResult, written_letter: LetterResult | None) -> Usage:
+    usage = Usage()
+    for part in (written.usage, written_letter.usage if written_letter else Usage()):
+        usage.calls += part.calls
+        usage.prompt_tokens += part.prompt_tokens
+        usage.completion_tokens += part.completion_tokens
+    return usage
+
+
+def _prompt_versions(written_letter: LetterResult | None) -> str:
+    return PROMPT_VERSION + (f"+{LETTER_PROMPT_VERSION}" if written_letter else "")
+
+
+def _llm_report(
+    cv_cfg: CvConfig, written: WriterResult | None, written_letter: LetterResult | None
+) -> dict[str, object] | None:
     if written is None:
         return None
+    usage = _total_usage(written, written_letter)
     return {
         "model": cv_cfg.llm.model or "",
-        "prompt_version": PROMPT_VERSION,
-        "calls": written.usage.calls,
-        "tokens_in": written.usage.prompt_tokens,
-        "tokens_out": written.usage.completion_tokens,
+        "prompt_version": _prompt_versions(written_letter),
+        "calls": usage.calls,
+        "tokens_in": usage.prompt_tokens,
+        "tokens_out": usage.completion_tokens,
     }
+
+
+def _write_letter_files(
+    output: Path,
+    company: str,
+    source: CvSource,
+    language: Language,
+    rendered: RenderedDraft,
+    info: OfferInfo,
+    today: date,
+) -> int:
+    try:
+        pdf = letter_pdf(source, language, rendered.letter, info, today)
+    except RenderError as exc:
+        raise _fail(str(exc), EXIT_TYPST) from None
+    stem = letter_stem(company, today)
+    markdown = letter_markdown(source, language, rendered.letter, info, today)
+    try:
+        _write_private(output / f"{stem}.pdf", pdf)
+        _write_private(output / f"{stem}.md", markdown.encode("utf-8"))
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    return 2
 
 
 def _write(
@@ -680,3 +764,58 @@ def full(
         f"CV complet écrit : {len(source.achievements)} accomplissement(s), "
         f"{sum(result.lines.values())} ligne(s) mesurées, tableau des lignes en CSV"
     )
+
+
+def _write_all(
+    resolved: RadarConfig,
+    cv_cfg: CvConfig,
+    source: CvSource,
+    prepared: Prepared,
+    info: OfferInfo,
+    want_letter: bool,
+) -> tuple[WriterResult, LetterResult | None]:
+    written = _write(resolved, cv_cfg, source, prepared, info)
+    if not want_letter:
+        return written, None
+    return written, _write_letter(resolved, cv_cfg, source, prepared, info, written.draft)
+
+
+def _write_letter(
+    resolved: RadarConfig,
+    cv_cfg: CvConfig,
+    source: CvSource,
+    prepared: Prepared,
+    info: OfferInfo,
+    draft: Draft,
+) -> LetterResult:
+    """Seconde rédaction : la lettre, avec le même contexte (sans identité) et le choix du CV."""
+    settings = Settings()
+    llm = cv_cfg.llm
+    api_key = settings.openrouter_api_key
+    if api_key is None or llm.model is None:  # pragma: no cover - déjà contrôlé par `_write`
+        raise _fail("rédaction LLM : clé ou modèle manquant")
+    context = {
+        **prepared.context,
+        "cv_selection": {
+            "key": [choice.source for choice in draft.key_achievements],
+            "others": [choice.source for choice in draft.achievements],
+        },
+    }
+
+    def check(letter: list[LetterParagraph]) -> list[Rejection]:
+        candidate = draft.model_copy(update={"letter": letter})
+        found = _verify(resolved, cv_cfg, source, candidate, info)
+        return [r for r in found if r.path.split("[")[0] == "letter"]
+
+    try:
+        return write_letter(
+            context,
+            api=OpenRouterClient(api_key),
+            model=llm.model,
+            temperature=llm.temperature,
+            max_tokens=llm.max_tokens,
+            max_repairs=llm.max_repairs,
+            check=check,
+        )
+    except WriterError as exc:
+        raise _fail(f"{exc} ; utiliser --no-llm ou --no-letter") from None

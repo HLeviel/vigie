@@ -1,0 +1,16 @@
+# Formules creuses interdites dans la lettre (une par ligne ; comparaison sans tenir compte de la casse).
+# Versionnée avec letter_v1.md : changer la liste, c'est changer la version du prompt.
+dynamique et motivé
+je me permets de
+fort de mon expérience
+forte de mon expérience
+vif intérêt
+au sein de votre prestigieuse
+n'hésitez pas à me contacter
+dans l'attente de votre réponse favorable
+passionné par
+team player
+fast learner
+I am writing to express my interest
+I am a highly motivated
+dynamic and motivated
