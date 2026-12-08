@@ -16,6 +16,7 @@ vigie-run/                       # PRIVÉ
 ├── .github/workflows/match-label-export.yml   # module match : export du CSV à annoter
 ├── .github/workflows/match-label-import.yml   # module match : import des étiquettes
 ├── .github/workflows/match-eval.yml           # module match : rapport d'évaluation
+├── .github/workflows/cv-make.yml              # module cv : CV adapté à une offre du digest
 └── README.md
 ```
 
@@ -388,6 +389,21 @@ la cause (code HTTP et paramètres exigés), jamais une offre. Avec un autre mod
 > documentation d'OpenRouter, mais le code HTTP renvoyé quand aucun fournisseur ne convient n'y est pas
 > précisé. Ne l'active par défaut que si l'évaluation (`match-eval.yml`, au moins deux modèles via
 > `match.evaluation.llm_models`) montre un gain de `hybrid+llm` sur `hybrid`.
+
+## 9. CV adapté à une offre (module `cv`)
+
+1. Copier le fichier `cv-make.yml` dans `.github/workflows/` de `vigie-run` ; `config/radar.yaml` a
+   une section `cv` (voir `config/cv.example.yaml` du dépôt public pour le CV de référence).
+2. Dans le digest, l'`uid` de l'offre est écrit en petit sous chaque offre : le copier.
+3. Actions > `cv-make` > Run workflow, coller l'`uid`. « Sans LLM » produit la sélection de base
+   (textes du CV à l'identique) ; sinon la rédaction passe par OpenRouter (`cv.llm.enabled: true`,
+   modèle dans `cv.llm.model`, secret `OPENROUTER_API_KEY` de l'environnement « radar », section 8).
+4. Télécharger l'artefact `cv` (PDF, Markdown, `brouillon.json`, `rapport.json`), conservé 1 jour,
+   visible des seuls collaborateurs du dépôt privé. Les journaux ne montrent que des compteurs.
+
+Le job n'échoue pas pour le code de sortie 6 (CV produit avec au moins une substitution par le texte
+du CV ou un retrait pour débordement) : le détail est dans `rapport.json`. L'état S3 est lu seulement ;
+la ligne `cv_runs` n'est donc pas conservée.
 
 ## Repli sans S3
 

@@ -364,6 +364,7 @@ def test_readme_restricts_the_environment_to_main() -> None:
 # --- workflows d'annotation et d'évaluation du modèle (module match) ---
 
 ANNOTATION = ("match-label-export.yml", "match-label-import.yml", "match-eval.yml")
+SHARED = (*ANNOTATION, "cv-make.yml")  # mêmes garde-fous que radar.yml
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}( # v[0-9.]+)?$")
 
 
@@ -375,7 +376,7 @@ def annotation_runs(name: str) -> list[str]:
     return [s["run"] for s in all_steps(annotation_workflow(name)) if "run" in s]
 
 
-@pytest.mark.parametrize("name", ANNOTATION)
+@pytest.mark.parametrize("name", SHARED)
 def test_annotation_workflows_share_the_radar_guard_rails(name: str) -> None:
     workflow = annotation_workflow(name)
     text = (MODEL_WORKFLOWS / name).read_text()
@@ -397,7 +398,7 @@ def test_annotation_workflows_share_the_radar_guard_rails(name: str) -> None:
     assert aws["with"]["role-to-assume"] == "${{ vars.AWS_ROLE_ARN }}"
 
 
-@pytest.mark.parametrize("name", ANNOTATION)
+@pytest.mark.parametrize("name", SHARED)
 def test_annotation_workflows_install_the_pinned_tag_and_echo_nothing_else(name: str) -> None:
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     assert annotation_workflow(name)["env"]["VIGIE_REF"] == f"v{version}"
@@ -447,6 +448,66 @@ def test_eval_workflow_is_manual_and_uploads_only_the_report() -> None:
     assert triggers(workflow)["workflow_dispatch"]["inputs"]["local"]["default"] is False
     [upload] = [s for s in all_steps(workflow) if "upload-artifact" in s.get("uses", "")]
     assert upload["with"]["path"] == "eval/" and upload["with"]["retention-days"] <= 7
+
+
+def test_cv_make_workflow_is_manual_and_takes_the_uid_through_the_environment() -> None:
+    workflow = annotation_workflow("cv-make.yml")
+    assert set(triggers(workflow)) == {"workflow_dispatch"}
+    inputs = triggers(workflow)["workflow_dispatch"]["inputs"]
+    assert inputs["uid"]["required"] is True and inputs["no_llm"]["default"] is False
+    [job] = workflow["jobs"].values()
+    [step] = [s for s in job["steps"] if "vigie cv make" in s.get("run", "")]
+    assert "${{" not in step["run"] and '"$UID_OFFER"' in step["run"]
+    assert step["env"]["UID_OFFER"] == "${{ inputs.uid }}"
+    assert set(step["env"]) == {"UID_OFFER", "NO_LLM", "VIGIE_STATE_BUCKET", "OPENROUTER_API_KEY"}
+    exposed = [s for s in job["steps"] if "secrets." in json.dumps(s)]
+    assert exposed == [step]  # les secrets n'atteignent que l'étape de Vigie
+    assert "set -x" not in step["run"] and "--debug" not in step["run"]
+
+
+def test_cv_make_workflow_keeps_the_artifact_one_day_and_accepts_exit_six() -> None:
+    workflow = annotation_workflow("cv-make.yml")
+    [upload] = [s for s in all_steps(workflow) if "upload-artifact" in s.get("uses", "")]
+    assert upload["with"]["retention-days"] == 1
+    paths = upload["with"]["path"].split()
+    assert "out/cv/lines-cache.json" not in paths and "out/cv/rapport.json" in paths
+    [make] = [c for c in annotation_runs("cv-make.yml") if "vigie cv make" in c]
+    assert '"$code" -eq 6' in make and "echo" not in make  # jamais de texte dans les journaux
+
+
+@pytest.mark.parametrize(
+    ("no_llm", "code", "expected_exit", "flag"),
+    [("false", 0, 0, False), ("true", 0, 0, True), ("false", 6, 0, False), ("false", 7, 7, False)],
+)
+def test_cv_make_script_arguments_and_exit_codes(
+    tmp_path: Path, no_llm: str, code: int, expected_exit: int, flag: bool
+) -> None:
+    """Exécute le vrai bloc `run:` avec un faux `vigie` : l'uid reste un seul argument."""
+    steps = all_steps(annotation_workflow("cv-make.yml"))
+    script = next(s["run"] for s in steps if "vigie cv make" in s.get("run", ""))
+    fake = tmp_path / "vigie"
+    fake.write_text(
+        f'#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > args.txt\nexit {code}\n'
+    )
+    fake.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "UID_OFFER": "adzuna:a b; touch pwned",
+        "NO_LLM": no_llm,
+    }
+    done = subprocess.run(  # noqa: S603
+        ["bash", "-e", "-c", script],  # noqa: S607
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == expected_exit and not (tmp_path / "pwned").exists()
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[:2] == ["cv", "make"] and args[2] == "adzuna:a b; touch pwned"
+    assert ("--no-llm" in args) is flag and args[-1] != "--output"
 
 
 def run_import_step(tmp_path: Path, names: list[str]) -> list[str]:
