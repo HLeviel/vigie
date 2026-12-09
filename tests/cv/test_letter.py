@@ -216,13 +216,13 @@ def test_make_writes_the_letter_files_and_counts_both_calls(env: dict[str, Any])
     )
     report = json.loads((out / "rapport.json").read_text(encoding="utf-8"))
     assert report["tokens"] == {"calls": 2, "in": 2000, "out": 400}
-    assert report["llm"]["prompt_version"] == "cv_v1+letter_v1"
+    assert report["llm"]["prompt_version"] == "cv_v2+letter_v1"
     assert report["letter"] == {"kept": 3, "dropped": 0}
     draft = json.loads((out / "brouillon.json").read_text(encoding="utf-8"))
     assert len(draft["letter"]) == 3
     with Store.open(env["db"]) as store:
         (run,) = CvRunStore(store).list_for(uid_of(env))
-    assert (run.tokens_in, run.tokens_out, run.prompt_version) == (2000, 400, "cv_v1+letter_v1")
+    assert (run.tokens_in, run.tokens_out, run.prompt_version) == (2000, 400, "cv_v2+letter_v1")
     letter_request = sent(route)[1]
     assert letter_request["response_format"]["json_schema"]["name"] == "lettre"
     context = letter_request["messages"][1]["content"]

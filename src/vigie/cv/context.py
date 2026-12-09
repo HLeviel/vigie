@@ -16,7 +16,13 @@ from pydantic import ValidationError
 
 from vigie.cv.config import CvConfig
 from vigie.cv.measure import Measures
-from vigie.cv.render import Language, achievement_text, experience_text, shown_month
+from vigie.cv.render import (
+    Language,
+    achievement_text,
+    experience_text,
+    shown_month,
+    year_for_llm,
+)
 from vigie.cv.select import Relevance, Selection
 from vigie.cv.source import CvSource
 from vigie.match.scoring import ScoreDetails
@@ -140,10 +146,25 @@ def build_context(
                 "title": item.title,
                 "text": achievement_text(item, language),
                 "skills": item.skills,
+                "pinned": item.pin,  # toujours présent dans le brouillon (condensation permise)
                 "lines": measures.lines[item.id],
                 "relevance": {"rank": relevance[item.id].rank, "score": relevance[item.id].score},
             }
             for item in cv.achievements
+        ],
+        "education": [
+            {
+                "id": e.id,
+                "degree": e.degree,
+                "school": e.school,
+                "year": year_for_llm(e.year),
+                "pinned": e.pin,
+            }
+            for e in cv.education
+        ],
+        "certifications": [
+            {"id": c.id, "name": c.name, "year": year_for_llm(c.year), "pinned": c.pin}
+            for c in cv.certifications
         ],
         "budget": {
             "lines": budget.lines,

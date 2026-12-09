@@ -36,6 +36,7 @@ from vigie.cv.render import (
     RenderError,
     Section,
     achievement_view,
+    activities_texts,
     bold_segments,
     build_inputs,
     compile_pdf,
@@ -179,6 +180,11 @@ def _choices(
     others = [*placed[KEY][len(key) :], *placed[OTHERS]]
     if len(key) > key_max:
         key, others = key[:key_max], [*key[key_max:], *others]
+    # Un accomplissement épinglé omis est ajouté, texte source : il figure dans tout CV produit.
+    for item in cv.achievements:
+        if item.pin and item.id not in seen:
+            rank += 1
+            others.append(Placed(item.id, OTHERS, len(draft.achievements), rank, None))
     return key, others, kept, replaced
 
 
@@ -247,13 +253,19 @@ def _chronological(
 
 
 def _victim(
-    key: list[Placed], others: list[Placed], relevance: Mapping[str, float] | None
-) -> Placed:
+    key: list[Placed],
+    others: list[Placed],
+    relevance: Mapping[str, float] | None,
+    pinned: frozenset[str] = frozenset(),
+) -> Placed | None:
     """Prochain accomplissement à retirer : le moins pertinent, la suite avant la section clé.
 
-    Sans pertinence calculée (étape 5), le dernier cité du brouillon est le moins pertinent.
+    Un épinglé n'est jamais retiré : ``None`` quand il ne reste que des épinglés. Sans pertinence
+    calculée (étape 5), le dernier cité du brouillon est le moins pertinent.
     """
-    pool = others or key
+    pool = [p for p in others if p.id not in pinned] or [p for p in key if p.id not in pinned]
+    if not pool:
+        return None
 
     def score(placed: Placed) -> tuple[float, int]:
         value = relevance.get(placed.id, 0.0) if relevance is not None else -float(placed.rank)
@@ -386,6 +398,9 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
                 _escape(view.text),
                 "",
             ]
+    if cv.activities:
+        out += [f"## {labels['activities']}", ""]
+        out.append(" · ".join(_escape(text) for text in activities_texts(cv, language)))
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -511,6 +526,7 @@ def render_draft(
     plan = plan_draft(draft, cv, rejections, key_max=key_max, letter_max_words=letter_max_words)
     key, others, views, measures = _selection(plan, cv, language, order, cache)
 
+    pinned = frozenset(cv.pinned_achievements())
     layout_rejections: list[Rejection] = []
     candidates = _page1_candidates(plan.page1, cv)
     level = 0
@@ -524,9 +540,9 @@ def render_draft(
             continue
         if not composition.late and composition.pages == 2 and composition.free_pt is not None:
             break
-        if not (key or others):
+        victim = _victim(key, others, relevance, pinned)
+        if victim is None:  # il ne reste que des épinglés, qui ne sont jamais retirés
             raise RenderError("page 2 : deux pages exactement impossibles")
-        victim = _victim(key, others, relevance)
         excess = _excess(measures, key, others)
         (others if victim in others else key).remove(victim)
         layout_rejections.append(
@@ -549,6 +565,9 @@ def render_draft(
         "experience": [
             {"id": item.id, "text": experience_text(item, language)} for item in cv.experience
         ],
+        # Activités : recopiées telles quelles, jamais transmises au LLM (section 3).
+        "activities": activities_texts(cv, language),
+        "pinned": sorted(pinned),
         "achievements": [
             {
                 "id": p.id,

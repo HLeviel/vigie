@@ -1,6 +1,6 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.3, 7 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Version 1.4, 9 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
 > Prérequis : `docs/specs/radar.md` (1.5) et `docs/specs/match.md` (1.4). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque, un modèle ou le format des Agent Skills ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -24,7 +24,7 @@ Principes :
 | Lot | Contenu |
 |---|---|
 | C1 | CV de référence, mesure des lignes, CV complet, contexte d'une offre, sélection sans LLM, format de brouillon, vérificateur, rendu PDF et Markdown, CLI |
-| C2 | Rédaction par LLM (OpenRouter) du CV et de la lettre, boucle de correction, workflow `vigie-run` |
+| C2 | Rédaction par LLM (OpenRouter) du CV et de la lettre, boucle d'outil de vérification, workflow `vigie-run` |
 | C3 | Agent Skill `vigie-cv`, évaluation (fidélité, couverture), rapport publiable |
 | C4 (optionnel) | Import d'un CV PDF existant vers un brouillon de CV de référence |
 
@@ -40,8 +40,8 @@ Le CV tient sur **deux pages**, toujours :
 
 | Page | Contenu | Personnalisation |
 |---|---|---|
-| 1 | Identité et liens, titre, accroche, **lignes d'expérience**, **parcours professionnel**, compétences, formation, langues | Titre, accroche et ligne de compétences adaptés ; parcours **jamais réécrit**, seulement mis en **gras** (un emploi, un secteur, un client) |
-| 2 | **Accomplissements** choisis, dans l'ordre chronologique, autant qu'il en tient sur la page ; précédés si besoin d'une section **« Expériences clés pour ce poste »** | Choix, ordre de présentation, reformulation encadrée (section 5) |
+| 1 | Identité et liens, titre, accroche, **lignes d'expérience**, **parcours professionnel**, compétences, formation, certifications, langues | Titre, accroche, lignes d'expérience et compétences rédigés par le LLM à partir des modèles de `cv.yaml` ; formation et certifications choisies (les épinglées toujours présentes) ; parcours **jamais réécrit**, seulement mis en **gras** (un emploi, un secteur, un client) |
+| 2 | **Accomplissements** choisis, dans l'ordre chronologique, autant qu'il en tient sur la page ; précédés si besoin d'une section **« Expériences clés pour ce poste »** ; puis, en fin de CV, **Activités** | Choix, ordre de présentation, condensation encadrée (section 5) ; accomplissements épinglés toujours présents ; activités recopiées telles quelles |
 
 Le **CV complet** (`vigie cv full`) contient le même page 1 et **tous** les accomplissements, sur autant de pages que nécessaire. Il sert de référence et de mesure : il donne le nombre de lignes de chaque accomplissement dans le PDF.
 
@@ -104,17 +104,21 @@ achievements:                     # accomplissements, page 2 ; tous figurent dan
     text: "Encadrement d'une équipe de 4 développeurs, mise en place de l'intégration continue."
     skills: [management, ci/cd]
 
-skills_groups:                    # ligne de compétences de la page 1, par groupe
+skills_groups:                    # modèle de la ligne de compétences de la page 1, par groupe
   - { name: "IA", items: [rag, embeddings, langchain] }
   - { name: "Cloud", items: [aws] }
-education:                        # recopié tel quel, jamais généré
-  - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2012 }
+education:                        # choisie selon l'offre, recopiée telle quelle ; pin = toujours affichée
+  - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2012, pin: true }
   - { id: edu.2, degree: "Baccalauréat scientifique", school: "Lycée Exemple", year: 1970 }   # année non renseignée
-certifications:
-  - { id: cert.1, name: "AWS Certified Exemple", year: 2024 }
+certifications:                   # même règle que la formation
+  - { id: cert.1, name: "AWS Certified Exemple (score 900/1000)", year: 2024, pin: true }
 languages:
   - { name: "Anglais", level: "C1" }
+activities:                       # facultatif : fin de CV, recopiées telles quelles, toutes affichées
+  - { id: act.voile, text: "Voile hauturière", text_en: "Offshore sailing" }
+  - { id: act.photo, text: "Photographie" }
 ```
+Un accomplissement accepte aussi `pin: true` (toujours présent en page 2, section 3 « Épingles »).
 
 Règles :
 - Schéma strict (pydantic, `extra=forbid`), mêmes règles d'erreur que `radar` (jamais la valeur saisie dans un message).
@@ -126,12 +130,34 @@ Règles :
 - **Cohérence avec `profile.yaml`** : `vigie cv check` compare `career` aux expériences de `profile.yaml` (intitulé, employeur, dates) et signale chaque divergence, sans échouer. L'unification des deux fichiers est une question ouverte (issue `à-vérifier`).
 - **Page 1 fixe** : `vigie cv check` rend la page 1 avec l'en-tête, l'accroche, les lignes d'expérience et les compétences complètes ; si elle déborde, c'est une erreur de `cv.yaml`, signalée avant toute génération.
 
+### Modèles et champs recopiés
+Deux catégories de contenu dans `cv.yaml` :
+
+| Catégorie | Champs | Traitement |
+|---|---|---|
+| **Modèles** | `identity.headline`, `summary`, `experience`, `skills_groups` | Le LLM rédige la version adaptée à l'offre en s'en inspirant ; chaque ligne générée cite ses sources (ces modèles, des accomplissements, des emplois) et passe le vérificateur. Sans LLM, les modèles sont rendus tels quels |
+| **Recopiés** | `career`, titres, dates et clients des accomplissements, `education`, `certifications`, `languages`, `activities` | Jamais réécrits ; le LLM peut seulement choisir (formation, certifications, accomplissements) ou mettre en gras (parcours) |
+
 ### Lignes d'expérience (`experience`)
-- Section **facultative** : liste d'éléments `{ id, text, text_en }`, `text_en` facultatif. Exemple : « 15 ans en développement d'applications Web, mobiles, natives et SaaS testées et monitorées ».
+- Section **facultative** de `cv.yaml` : liste d'éléments `{ id, text, text_en }`, `text_en` facultatif. Exemple : « 15 ans en développement d'applications Web, mobiles, natives et SaaS testées et monitorées ».
 - `id` unique avec tous les autres `id` du fichier ; textes nettoyés comme les autres champs ; contenu inclus dans `cv_hash`.
-- Rendu en page 1, **juste après l'accroche et avant le parcours**, une ligne par élément, dans l'ordre saisi, **recopiée telle quelle** : le LLM ne la réécrit jamais et toutes les lignes sont toujours conservées.
+- **Modèle** : le LLM rédige de 1 à `cv.experience_max` lignes (4 par défaut) adaptées à l'offre, chacune avec ses sources ; il peut reprendre une ligne telle quelle. Sans LLM, toutes les lignes du modèle sont rendues telles quelles.
+- Rendu en page 1, **juste après l'accroche et avant le parcours**, une ligne par élément.
 - Langue : `text_en` en anglais s'il existe, sinon le texte français.
-- La mesure de la page 1 inclut ces lignes ; `vigie cv check` refuse un CV dont la page 1 ne tient plus.
+- La mesure de la page 1 inclut ces lignes ; `vigie cv check` refuse un CV dont la page 1 ne tient pas avec le modèle complet.
+
+### Épingles (`pin`)
+- Champ booléen facultatif (`pin: true`, sans guillemets ; défaut `false`) sur les éléments de `achievements`, `education` et `certifications`.
+- Un élément épinglé figure **dans tout CV produit**, avec ou sans LLM. Le vérificateur rejette un brouillon qui l'omet (contrôle « Épingles », section 7).
+- Accomplissement épinglé : il peut être condensé, jamais retiré ; l'échec fermé retire d'abord les accomplissements non épinglés.
+- `vigie cv check` refuse un `cv.yaml` dont les accomplissements épinglés, en texte source, ne tiennent pas seuls en page 2 (avec les activités), et dont la page 1 ne tient pas avec la formation et les certifications complètes. L'échec fermé peut ainsi toujours aboutir.
+- Le contexte transmet `pinned: true` ; la sélection sans LLM place les épinglés avant de remplir par pertinence.
+
+### Activités (`activities`)
+- Section **facultative** : liste d'éléments `{ id, text, text_en }`, contenu inclus dans `cv_hash`.
+- Rendue **en fin de CV**, en bas de la page 2, sous le titre « Activités » (« Interests » en anglais) : tous les éléments, dans l'ordre saisi, recopiés tels quels, sur une ligne séparée par « · ». Chaque élément est insécable ; un retour à la ligne se fait entre deux éléments.
+- La place des activités est **déduite du budget de la page 2** avant toute sélection.
+- Non transmises au LLM : elles n'ont pas de rôle dans l'adaptation à l'offre.
 
 ### Dates non renseignées
 Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'année `1970` (formation, certifications) signifie **« non renseignée »**. Cette valeur n'est **jamais affichée** telle quelle.
@@ -166,9 +192,10 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 - l'évaluation de `match` si elle existe : compétences trouvées, manquantes, points de vigilance, score ;
 - la **langue cible** : `fr` ou `en`, selon `cv.language` ; en mode `auto`, détection simple sur le titre et la description (proportion de mots outils), `fr` en cas de doute ;
 - le **parcours** (`career`) en lecture seule, avec les termes qu'il est permis de mettre en gras ;
-- les **lignes d'expérience** (`experience`), en lecture seule, comme texte source non modifiable (elles peuvent nourrir l'accroche, jamais être réécrites) ;
+- les **modèles** (`headline`, `summary`, `experience`, `skills_groups`) avec leurs `id`, pour la rédaction de la page 1 ;
+- la **formation** et les **certifications**, avec leur `id` et leur épingle ;
 - les dates non renseignées remplacées par « début non renseigné » ou « année non renseignée » (section 3) ;
-- **tous les accomplissements**, chacun avec : `id`, emploi, client, dates, titre, texte (dans la langue cible si disponible), compétences, **nombre de lignes mesuré**, **rang de pertinence** et score (section 5) ;
+- **tous les accomplissements**, chacun avec : `id`, emploi, client, dates, titre, texte (dans la langue cible si disponible), compétences, **épingle**, **nombre de lignes mesuré**, **rang de pertinence** et score (section 5) ;
 - le **budget** : lignes disponibles en page 2, coût d'un titre de section, et la sélection de base proposée par l'algorithme sans LLM (section 5), à titre indicatif ;
 - les sources de l'accroche et des compétences ;
 - les contraintes de la lettre.
@@ -184,10 +211,11 @@ Chaque accomplissement reçoit un score de pertinence pour l'offre :
 - poids configurables, mêmes valeurs par défaut que `match` (`semantic: 0.7, lexical: 0.3`).
 
 ### Sélection de base (C1, sans LLM)
-1. Remplissage glouton : accomplissements pris par pertinence décroissante tant que la place occupée (calcul en points, section 3) tient dans le budget de la page 2 ; un accomplissement trop long est sauté et le suivant est essayé.
+1. Accomplissements épinglés placés d'abord, puis remplissage glouton : accomplissements pris par pertinence décroissante tant que la place occupée (calcul en points, section 3) tient dans le budget de la page 2 ; un accomplissement trop long est sauté et le suivant est essayé.
 2. Affichage dans l'ordre chronologique (`cv.order`, du plus récent au plus ancien par défaut, comme le parcours ; date de début, puis date de fin).
 3. **Section « Expériences clés pour ce poste »** : si l'un des `key_max` accomplissements les plus pertinents (3 par défaut) commence au-delà de la première moitié de la page 2 dans l'ordre chronologique, ces accomplissements passent dans la section clé, en tête de page, et les autres suivent sous « Autres réalisations ». Le coût du titre de section supplémentaire est déduit du budget, et le remplissage est refait.
 4. Les mises en gras de la page 1 : l'emploi de rattachement des accomplissements clés, et les termes de `sectors` présents dans l'offre.
+5. Page 1 : modèles rendus tels quels, toute la formation et toutes les certifications.
 
 `vigie cv make UID --no-llm` produit le CV à partir de cette seule sélection, textes sources à l'identique : c'est la **référence de base** de l'évaluation (section 12) et la solution de repli si le LLM est indisponible.
 
@@ -196,8 +224,11 @@ Le LLM reçoit le contexte et rend un **brouillon** (section 6). C'est **lui qui
 - **présentation** : `chronological` (tout dans l'ordre chronologique) ou `key_first` (section clé de 1 à `key_max` accomplissements, puis les autres). Règle donnée au LLM : choisir `key_first` quand les accomplissements les plus utiles pour l'offre se trouveraient loin dans la page ; sinon `chronological` ;
 - **choix** des accomplissements, en tenant compte de leur nombre de lignes et du budget ; un accomplissement apparaît au plus une fois (pas à la fois dans la section clé et dans la suite) ;
 - **ordre** : dans la section clé, ordre libre (le plus pertinent d'abord) ; dans la suite, l'ordre chronologique est **imposé par le rendu**, quel que soit l'ordre du brouillon ;
-- **reformulation** d'un accomplissement : facultative, pour le raccourcir ou reprendre le vocabulaire de l'offre pour une compétence déjà présente, ou pour traduire (avec `text_en` en priorité). Chaque reformulation cite **un seul** accomplissement source : pas de fusion, pour que dates et client restent exacts. Le titre, les dates et le client ne sont jamais réécrits ;
-- **page 1** : titre (`headline`, uniquement avec des mots d'un intitulé de `career` ou de `headline`), accroche (phrases sources de `summary`, reformulables), ordre et sélection des compétences dans `skills_groups`, et **mises en gras** : `id` d'emplois et termes pris dans `sectors` ou dans le `client` d'un accomplissement.
+- **condensation** d'un accomplissement : facultative, pour le raccourcir (un accomplissement pertinent mais long peut ainsi tenir avec d'autres), reprendre le vocabulaire de l'offre pour une compétence déjà présente, ou traduire (avec `text_en` en priorité). Le LLM peut garder seulement les faits les plus utiles à l'offre. Chaque condensation cite **un seul** accomplissement source : pas de fusion, pour que dates et client restent exacts. Le titre, les dates et le client ne sont jamais réécrits ;
+- **épingles** : les accomplissements, formations et certifications épinglés sont toujours présents ;
+- **page 1** : titre (`headline`, uniquement avec des mots d'un intitulé de `career` ou du modèle), accroche et lignes d'expérience rédigées à partir des modèles et des accomplissements (sources citées), groupes et compétences choisis et ordonnés dans `skills_groups` (noms de groupes recopiés), formation et certifications choisies par `id`, et **mises en gras** : `id` d'emplois et termes pris dans `sectors` ou dans le `client` d'un accomplissement.
+
+Le LLM dispose d'un **outil de vérification** (section 9) qu'il appelle sur son brouillon avant de le rendre : il voit les rejets, les lignes en trop et la place libre, et ajuste choix et condensations.
 
 Il ne peut pas : réécrire le parcours, ajouter un chiffre, une compétence, un outil, un employeur, un client, une date, un diplôme ; changer l'ordre de grandeur d'un chiffre ; transformer une compétence en cours d'acquisition en expérience.
 
@@ -221,6 +252,9 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
   "language": "fr",
   "headline": "Ingénieur IA",
   "summary": [{"text": "…", "sources": ["sum.1"]}],
+  "experience": [{"text": "…", "sources": ["xp.web", "ach.alpha-rag"]}],
+  "education": ["edu.1"],
+  "certifications": ["cert.1"],
   "highlights": {"jobs": ["job.freelance"], "terms": ["santé"]},
   "skills": [{"group": "IA", "items": ["rag", "embeddings"]}],
   "layout": "key_first",
@@ -231,9 +265,10 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
   "rationale": "Deux phrases au plus : pourquoi cette présentation et ce choix."
 }
 ```
-- `text: null` = texte source recopié tel quel (cas recommandé quand la reformulation n'apporte rien).
+- `text: null` = texte source recopié tel quel (cas recommandé quand la condensation n'apporte rien).
+- `experience`, `education`, `certifications` : en l'absence de LLM, le rendu prend le modèle complet et toute la formation et les certifications.
 - `key_achievements` est vide si `layout` vaut `chronological`.
-- Le brouillon ne contient ni identité, ni parcours, ni titres, dates ou clients d'accomplissements : le rendu les recopie depuis `cv.yaml` à partir des `id`.
+- Le brouillon ne contient ni identité, ni parcours, ni titres, dates ou clients d'accomplissements, ni formation ou certification autrement que par `id`, ni activités : le rendu les recopie depuis `cv.yaml` à partir des `id`.
 - `rationale` est affiché à l'utilisateur dans le rapport, jamais dans le CV.
 - Un brouillon dont le `cv_hash` ne correspond pas au CV de référence courant est refusé.
 
@@ -250,9 +285,11 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
 | Dates | aucune année ni durée (« 10 ans ») absente de la source |
 | Mises en gras | `highlights.jobs` existe dans `career` ; chaque terme de `highlights.terms` figure mot pour mot dans `sectors`, dans une `description` de `career` ou dans un `client` |
 | Présentation | `key_achievements` non vide si et seulement si `layout` vaut `key_first`, et de `key_max` éléments au plus |
+| Épingles | chaque accomplissement, formation et certification épinglé figure dans le brouillon |
+| Modèles | `experience` de `experience_max` lignes au plus ; chaque ligne d'accroche ou d'expérience cite au moins une source ; chaque groupe de `skills` existe dans `skills_groups` |
 | `gaps` | aucune compétence de `gaps` n'apparaît dans le CV |
 | Mise en page | après rendu : page 1 sans débordement, tous les accomplissements choisis sur la page 2, **aucune page 3** |
-| Longueur | lettre de 250 mots au plus, reformulation de 40 mots au plus |
+| Longueur | lettre de 250 mots au plus ; condensation pas plus longue que sa source ; ligne d'expérience de 25 mots au plus |
 
 Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le chiffre, la compétence ou le nombre de lignes en trop, pas la phrase).
 
@@ -260,7 +297,7 @@ Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le
 
 Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouillon invalide (schéma, `cv_hash` différent, `id` inconnu empêchant le rendu), `7` échec de composition Typst.
 
-**Échec fermé** : au rendu, une reformulation rejetée est remplacée par le **texte source** ; une phrase de lettre rejetée est supprimée. Si la page 2 déborde après la boucle de correction (section 9), les accomplissements de la suite chronologique sont retirés **par pertinence croissante** jusqu'à tenir, puis ceux de la section clé si nécessaire. Un CV rendu ne contient donc jamais de phrase non vérifiée et ne dépasse jamais deux pages.
+**Échec fermé** : au rendu, une reformulation rejetée est remplacée par le **texte source** ; une phrase de lettre rejetée est supprimée. Si la page 2 déborde après la boucle d'outil (section 9), les accomplissements **non épinglés** de la suite chronologique sont retirés **par pertinence croissante** jusqu'à tenir, puis ceux de la section clé si nécessaire ; les épinglés ne sont jamais retirés (leur place est garantie par `check`, section 3). Si la page 1 déborde, une ligne d'expérience ou d'accroche générée est remplacée par le modèle, puis les formations et certifications non épinglées les moins pertinentes sont retirées. Un CV rendu ne contient donc jamais de phrase non vérifiée et ne dépasse jamais deux pages.
 
 **Contrôle LLM optionnel** (`cv.verify.llm_check`, C2) : un appel OpenRouter par reformulation demande si elle est entièrement soutenue par sa source (oui ou non, sortie structurée). Il ne peut qu'ajouter des rejets. Désactivé par défaut tant que l'évaluation n'a pas montré un gain.
 
@@ -274,6 +311,7 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
 - **En-tête** : nom, titre, puis une ligne d'éléments (e-mail, téléphone, lieu, liens). Tous les liens de `identity.links` sont affichés, **dans l'ordre saisi**, sous **forme courte** : sans `https://`, `http://` ni `www.`, sans barre oblique finale (ex. `linkedin.com/in/camille-exemple`). La cible du lien cliquable du PDF reste l'**URL complète**. **Aucune coupure à l'intérieur d'un élément** : chaque élément est insécable ; si l'en-tête dépasse une ligne, le retour à la ligne se fait **entre deux éléments**, jamais au milieu d'un lien ou d'une adresse. La mesure de la page 1 tient compte de ces retours.
 - **Lignes d'expérience** : section « Expérience » (« Experience » en anglais) entre l'accroche et le parcours, une ligne par élément (section 3).
 - **Dates** : affichage selon la section 3 (« Jusqu'en MM/AAAA », année absente pour la formation).
+- **Activités** : dernière section du CV, en bas de la page 2 (section 3).
 - Mise en page lisible par les ATS : une colonne, texte sélectionnable, pas de tableau de mise en page, pas d'image, titres de section standards.
 - **Markdown** du même contenu, pour relecture et copier-coller dans un formulaire ; il comprend la section « Expérience » et les liens en forme courte, avec l'URL complète comme cible. Le JSON de sortie (`rapport.json`, sortie de `vigie cv full`) comprend aussi les lignes d'expérience.
 - Les données passent au gabarit en JSON (`sys.inputs` de Typst), jamais par concaténation de texte dans le code Typst : un caractère spécial dans une offre ou un nom de client ne peut pas casser ou modifier le gabarit.
@@ -285,10 +323,15 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
 
 ## 9. Fournisseur LLM
 
-- **OpenRouter**, avec le même client que l'étage LLM de `match` (section 5 de `match`) : même secret `OPENROUTER_API_KEY`, `response_format` en `json_schema` strict, `provider.require_parameters: true`, `provider.data_collection: "deny"`, `max_tokens` configuré, usage enregistré.
+- **OpenRouter**, avec le même client que l'étage LLM de `match` (section 5 de `match`) : même secret `OPENROUTER_API_KEY`, `provider.require_parameters: true`, `provider.data_collection: "deny"`, `max_tokens` configuré, usage enregistré. La lettre et le contrôle LLM optionnel utilisent `response_format` en `json_schema` strict ; la rédaction du CV passe par des outils (boucle ci-dessous).
 - Le client existe déjà dans `match` (LLM et embeddings) : le déplacer dans `src/vigie/llm/openrouter.py` dans une PR séparée, sans changement de comportement, puis l'utiliser dans les deux modules.
 - Modèle libre dans `cv.llm.model`, jamais écrit dans le code ; peut différer de celui de `match`.
-- **Boucle de correction** : si le vérificateur rejette des phrases ou si la page 2 déborde, un second appel renvoie au LLM la liste des rejets (contrôle et élément, sans texte de l'offre supplémentaire), et en cas de débordement le nombre de lignes en trop et les lignes mesurées de ses reformulations ; il lui demande de corriger. Au plus `cv.llm.max_repairs` tentatives (défaut 2), puis échec fermé (section 7).
+- **Boucle d'outil** (remplace la boucle de correction de la 1.3) : le LLM reçoit le contexte et deux outils, déclarés dans `tools` avec des schémas stricts (générés depuis pydantic, `$ref` résolus) :
+  - `verifier_brouillon(brouillon)` : exécute `verify` (mise en page comprise) et renvoie `{ok, rejets: [{chemin, contrôle, élément}], lignes_en_trop: {page1, page2}, free_lines, lignes: {id: lignes mesurées}}`. Jamais de texte de l'offre ni de `cv.yaml` dans la réponse ;
+  - `soumettre_brouillon(brouillon)` : rend la version finale et termine la boucle.
+- `tool_choice: "required"` : chaque tour est un appel d'outil ; `provider.require_parameters: true` limite les fournisseurs à ceux qui gèrent les outils. Un modèle sans appel d'outils est refusé par `vigie cv check` dès que `cv.llm.enabled` est vrai (vérification à l'exécution : erreur claire nommant le paramètre).
+- Limites : `cv.llm.max_tool_calls` appels de vérification (défaut 4) et `cv.llm.max_total_tokens` jetons cumulés (défaut 40 000). Au-delà, ou si le modèle ne soumet rien, le brouillon vérifié qui a le moins de rejets est retenu ; s'il n'y en a aucun, repli sur la sélection sans LLM. Puis échec fermé (section 7) dans tous les cas.
+- L'usage de chaque appel est enregistré ; le rapport donne le nombre de vérifications, les jetons et le coût estimé.
 - Prompts versionnés dans `src/vigie/cv/prompts/` (`cv_v1.md`, `letter_v1.md`), sans donnée personnelle. La version du prompt est enregistrée dans le rapport.
 
 ## 10. Agent Skill `vigie-cv` (C3)
@@ -307,7 +350,7 @@ skills/vigie-cv/
 - **Étapes décrites dans `SKILL.md`** :
   1. `vigie cv context UID --output ctx.json`, puis lire `ctx.json` ;
   2. rédiger `brouillon.json` selon `draft.schema.json` et `rules.md` ;
-  3. `vigie cv verify brouillon.json` (contrôle de mise en page compris) ; en cas de rejets ou de débordement, corriger et recommencer, deux fois au plus ;
+  3. `vigie cv verify brouillon.json` (contrôle de mise en page compris) : c'est le même outil que `verifier_brouillon` en CLI ; en cas de rejets ou de débordement, condenser ou changer de choix et recommencer, quatre fois au plus ;
   4. `vigie cv render brouillon.json` ;
   5. présenter à l'utilisateur les fichiers, la présentation choisie et sa justification, les rejets restants et la liste `gaps`.
 - La Skill **ne lit jamais `cv.yaml` directement** et n'écrit aucun fichier hors du dossier de sortie : elle passe par la CLI, qui reste la seule à appliquer le garde-fou.
@@ -326,6 +369,7 @@ cv:
   language: auto               # auto, fr ou en
   order: recent_first          # ordre chronologique de la page 2 : recent_first ou oldest_first
   key_max: 3                   # accomplissements au plus dans « Expériences clés pour ce poste »
+  experience_max: 4            # lignes d'expérience au plus en page 1
   weights: { semantic: 0.7, lexical: 0.3 }
   letter: { enabled: true, max_words: 250 }
   llm:                         # C2
@@ -334,7 +378,8 @@ cv:
     model: "<fournisseur>/<modèle>"
     temperature: 0.2
     max_tokens: 3000
-    max_repairs: 2
+    max_tool_calls: 4          # appels de verifier_brouillon au plus (remplace max_repairs)
+    max_total_tokens: 40000    # jetons cumulés au plus sur toute la boucle
   verify:
     llm_check: false
 ```
@@ -437,6 +482,10 @@ tests/cv/
 - **Dates non renseignées** : rendu des trois cas (emploi, accomplissement, formation) en fr et en en ; refus de `end: null` avec `start: 1970-01` ; aucune année pour la formation ; ordre chronologique avec des dates `1970-01` ; avertissement de `check` sous forme de compteur ; `1970` absent du contexte ; mesure sur le texte affiché.
 - **Lignes d'expérience** : schéma (id uniques, `text_en` facultatif), rendu fr et en, présence dans le Markdown et le JSON, page 1 qui déborde refusée par `check`, effet sur `cv_hash`, mise en page en points.
 - **En-tête** : forme courte des liens, URL complète comme cible cliquable (lue dans le PDF), ordre saisi, retour à la ligne entre deux éléments et jamais dans un lien, en fr et en en ; liens absents du contexte et des requêtes LLM.
+- **Épingles** : schéma (booléen, refus de `"true"` en chaîne), présence dans la sélection sans LLM, rejet d'un brouillon qui omet un épinglé, échec fermé qui ne retire jamais un épinglé, refus par `check` d'épinglés qui ne tiennent pas.
+- **Activités** : schéma, rendu fr et en en fin de page 2, retour à la ligne entre deux éléments, budget de la page 2 réduit d'autant, absence du contexte LLM.
+- **Modèles** : brouillon avec accroche, lignes d'expérience, formation et certifications choisies ; rejets (ligne sans source, trop de lignes, groupe inconnu) ; repli sur le modèle sans LLM et quand la page 1 déborde.
+- **Boucle d'outil** : faux serveur OpenRouter (`respx`) qui enchaîne vérifications et soumission ; réponses de l'outil sans texte d'offre ; limites d'appels et de jetons ; modèle qui ne soumet jamais (meilleur brouillon retenu) ; modèle sans outils (erreur claire) ; schémas d'outils sans `$ref`.
 - Couverture du paquet `cv` à 100 % (niveau actuel, à maintenir), `mypy --strict` et `ruff` sans erreur, comme le reste du dépôt.
 
 ## 18. Critères d'acceptation
@@ -469,11 +518,14 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 5. Contexte, pertinence et sélection sans LLM (section clé comprise), `vigie cv make --no-llm`, table `cv_runs`. Fin de C1.
 6. Client OpenRouter commun (section 9), rédaction du CV, boucle de correction.
 7. Lettre, workflow `cv-make.yml`, `uid` dans le digest. Fin de C2.
+7 bis. Spec 1.4, en trois PR : (a) `pin` sur accomplissements, formation et certifications, et section `activities` (schéma, sélection sans LLM, rendu, `check`, échec fermé) ; (b) modèles de la page 1 rédigés par le LLM, formation et certifications choisies (brouillon, vérificateur, rendu, prompt `cv_v2.md`) ; (c) boucle d'outil (section 9) à la place de la boucle de correction.
 8. Agent Skill `vigie-cv`, archive de release.
 9. Fixtures adverses, `vigie cv eval`, premier rapport. Fin de C3.
 10. (Optionnel) Import PDF.
 
 ## Journal des modifications
+
+- **1.4** (9 décembre 2026) : épingles `pin` sur accomplissements, formation et certifications ; section `activities` en fin de CV ; `headline`, `summary`, `experience` et `skills_groups` deviennent des modèles rédigés par le LLM (sources citées), formation et certifications choisies par le LLM ; condensation libre d'un accomplissement (une seule source) ; boucle d'outil `verifier_brouillon` / `soumettre_brouillon` à la place de la boucle de correction, avec limites d'appels et de jetons.
 
 - **1.3** (7 décembre 2026) : dates non renseignées (convention `1970-01` et `1970`, affichage « Jusqu'en », année masquée, tri, avertissement, jamais transmises au LLM) ; section facultative `experience` en page 1, recopiée telle quelle ; en-tête : tous les liens en forme courte avec URL complète cliquable, retour à la ligne entre deux éléments seulement ; couverture de `vigie.cv` maintenue à 100 %.
 

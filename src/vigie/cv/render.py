@@ -19,6 +19,7 @@ from vigie.cv.source import (
     UNKNOWN_MONTH,
     UNKNOWN_YEAR,
     Achievement,
+    Activity,
     CvSource,
     ExperienceLine,
     Identity,
@@ -39,6 +40,7 @@ LABELS: dict[str, dict[str, str]] = {
         "achievements": "Réalisations",
         "key": "Expériences clés pour ce poste",
         "others": "Autres réalisations",
+        "activities": "Activités",
         "present": "présent",
         "until": "Jusqu'en",
     },
@@ -52,6 +54,7 @@ LABELS: dict[str, dict[str, str]] = {
         "achievements": "Achievements",
         "key": "Key experience for this role",
         "others": "Other achievements",
+        "activities": "Interests",
         "present": "present",
         "until": "Until",
     },
@@ -127,9 +130,26 @@ def shown_year(year: int) -> int | None:
     return None if year == UNKNOWN_YEAR else year
 
 
+UNKNOWN_YEAR_LABEL = "année non renseignée"  # ce que voient le contexte, le LLM et la Skill
+
+
+def year_for_llm(year: int) -> int | str:
+    """Année transmise au LLM : jamais la valeur conventionnelle 1970 (section 3)."""
+    return UNKNOWN_YEAR_LABEL if year == UNKNOWN_YEAR else year
+
+
 def experience_text(item: ExperienceLine, language: Language) -> str:
     """Ligne d'expérience dans la langue demandée : ``text_en`` en anglais s'il existe."""
     return item.text_en if language == "en" and item.text_en else item.text
+
+
+def activity_text(item: Activity, language: Language) -> str:
+    """Activité dans la langue demandée : ``text_en`` en anglais s'il existe."""
+    return item.text_en if language == "en" and item.text_en else item.text
+
+
+def activities_texts(cv: CvSource, language: Language) -> list[str]:
+    return [activity_text(item, language) for item in cv.activities]
 
 
 def achievement_text(item: Achievement, language: Language) -> str:
@@ -260,6 +280,7 @@ def build_inputs(
         ],
         "certifications": [{"name": c.name, "year": shown_year(c.year)} for c in cv.certifications],
         "languages": [{"name": lang.name, "level": lang.level} for lang in cv.languages],
+        "activities": activities_texts(cv, language),
         "achievements": [view.as_data() for view in achievements],
         "sections": [
             {"title": part.title, "items": [view.as_data() for view in part.items]}

@@ -124,6 +124,16 @@ def check(config: ConfigOption = None) -> None:
         f"{len(source.languages)} langue(s)"
     )
     typer.echo(f"empreinte du CV : {source.cv_hash[:12]}")
+    pins = (
+        len(source.pinned_achievements()),
+        sum(item.pin for item in source.education),
+        sum(item.pin for item in source.certifications),
+    )
+    if any(pins) or source.activities:
+        typer.echo(
+            f"épinglés : {pins[0]} accomplissement(s), {pins[1]} formation(s), "
+            f"{pins[2]} certification(s) ; activités : {len(source.activities)}"
+        )
     unknown = source.unknown_dates()
     if unknown:
         noun = "date non renseignée" if unknown == 1 else "dates non renseignées"
@@ -138,6 +148,7 @@ def check(config: ConfigOption = None) -> None:
                     "les descriptions d'emploi ou les compétences de cv.yaml"
                 )
             typer.echo(f"page 1 ({language}) : tient sur une page")
+            _check_pinned_fit(source, language)
     except RenderError as exc:
         raise _fail(str(exc)) from None
     if cv_cfg.llm.enabled:
@@ -147,6 +158,23 @@ def check(config: ConfigOption = None) -> None:
         typer.echo("rédaction LLM : activée (OpenRouter), secrets : présents")
     else:
         typer.echo("rédaction LLM : désactivée")
+
+
+def _check_pinned_fit(source: CvSource, language: Language) -> None:
+    """Les épinglés, en texte source, doivent tenir seuls en page 2 (avec les activités).
+
+    L'échec fermé ne retire jamais un épinglé : il doit donc toujours pouvoir aboutir.
+    """
+    pinned = source.pinned_achievements()
+    if not pinned:
+        return
+    result = _measure(source, language)
+    if not result.budget.fits([result.heights[i] for i in pinned], 1):
+        raise _fail(
+            f"page 2 ({language}) : les accomplissements épinglés ne tiennent pas seuls "
+            "(avec les activités) ; en épingler moins ou raccourcir leur texte"
+        )
+    typer.echo(f"page 2 ({language}) : épinglés et activités tiennent")
 
 
 def _languages(cv_language: str, requested: Lang | None) -> list[Language]:
@@ -710,7 +738,8 @@ def lines(config: ConfigOption = None, lang: LangOption = None) -> None:
     result = _measure(source, language)
     budget = result.budget
     typer.echo(
-        f"page 2 : {budget.lines} lignes disponibles ({budget.body_pt:.1f} pt), titre de section : "
+        f"page 2 : {budget.lines} lignes disponibles ({budget.available_pt:.1f} pt, "
+        f"activités déduites : {budget.reserved_pt:.1f} pt), titre de section : "
         f"{budget.section_cost} ligne(s), espacement entre blocs : {budget.gap_pt:.1f} pt, "
         f"hauteur d'une ligne : {budget.line_pt:.2f} pt"
     )

@@ -43,6 +43,7 @@ LAYOUT = "Présentation"
 GAPS = "gaps"
 HEADLINE = "Titre"
 LENGTH = "Longueur"
+PINS = "Épingles"
 
 OFFER_SOURCE = "offer"
 MAX_REFORMULATION_WORDS = 40
@@ -186,6 +187,7 @@ class _Verifier:
         self.check_skills()
         self.check_layout()
         self.check_achievements()
+        self.check_pins()
         self.check_letter()
         self.check_gaps()
         return self.rejections
@@ -265,6 +267,13 @@ class _Verifier:
         if words > MAX_REFORMULATION_WORDS:
             self.reject(f"{path}.text", LENGTH, f"{words} mots > {MAX_REFORMULATION_WORDS}")
         self.check_text(f"{path}.text", choice.text, self.achievement_facts(item))
+
+    def check_pins(self) -> None:
+        """Un accomplissement épinglé figure dans tout CV produit (section 3, « Épingles »)."""
+        chosen = {c.source for c in (*self.draft.key_achievements, *self.draft.achievements)}
+        for item_id in self.cv.pinned_achievements():
+            if item_id not in chosen:
+                self.reject("achievements", PINS, item_id)
 
     def check_letter(self) -> None:
         total = 0
