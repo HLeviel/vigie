@@ -1,0 +1,333 @@
+{
+  "$defs": {
+    "AchievementChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "`id` de l'accomplissement choisi.",
+          "title": "Source",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Condensation du seul texte source (résumé ou puce) ; null : source recopiée.",
+          "title": "Summary"
+        },
+        "bullets": {
+          "description": "Puces gardées (de zéro à toutes, dans l'ordre saisi) ; les autres sont omises.",
+          "items": {
+            "$ref": "#/$defs/BulletChoice"
+          },
+          "title": "Bullets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "summary",
+        "bullets"
+      ],
+      "title": "AchievementChoice",
+      "type": "object"
+    },
+    "BulletChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "`id` d'une puce de l'accomplissement choisi.",
+          "title": "Source",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Condensation du seul texte source (résumé ou puce) ; null : source recopiée.",
+          "title": "Text"
+        }
+      },
+      "required": [
+        "source",
+        "text"
+      ],
+      "title": "BulletChoice",
+      "type": "object"
+    },
+    "ExperienceChoice": {
+      "additionalProperties": false,
+      "description": "Ligne d'expérience de la page 1 : rédigée à partir du modèle, sources citées.",
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "sources": {
+          "description": "`id` des sources citées (au moins une).",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "sources"
+      ],
+      "title": "ExperienceChoice",
+      "type": "object"
+    },
+    "Highlights": {
+      "additionalProperties": false,
+      "description": "Mises en gras de la page 1 : appliquées par le gabarit, jamais par du balisage.",
+      "properties": {
+        "jobs": {
+          "description": "`id` d'emplois de `career` à mettre en gras.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Jobs",
+          "type": "array"
+        },
+        "terms": {
+          "description": "Termes pris dans `sectors`, une description de `career` ou un `client`.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Terms",
+          "type": "array"
+        }
+      },
+      "required": [
+        "jobs",
+        "terms"
+      ],
+      "title": "Highlights",
+      "type": "object"
+    },
+    "LetterParagraph": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "sources": {
+          "description": "`id` des sources citées (au moins une).",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "sources"
+      ],
+      "title": "LetterParagraph",
+      "type": "object"
+    },
+    "SkillsLine": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "description": "Nom d'un groupe de `skills_groups`.",
+          "minLength": 1,
+          "title": "Group",
+          "type": "string"
+        },
+        "items": {
+          "description": "Compétences de ce groupe, dans l'ordre souhaité.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "group",
+        "items"
+      ],
+      "title": "SkillsLine",
+      "type": "object"
+    },
+    "SummaryLine": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "sources": {
+          "description": "`id` des sources citées (au moins une).",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "sources"
+      ],
+      "title": "SummaryLine",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "offer_uid": {
+      "minLength": 1,
+      "title": "Offer Uid",
+      "type": "string"
+    },
+    "cv_hash": {
+      "description": "`cv_hash` du CV de référence.",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Cv Hash",
+      "type": "string"
+    },
+    "language": {
+      "enum": [
+        "fr",
+        "en"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
+    "headline": {
+      "description": "Titre de la page 1.",
+      "minLength": 1,
+      "title": "Headline",
+      "type": "string"
+    },
+    "summary": {
+      "items": {
+        "$ref": "#/$defs/SummaryLine"
+      },
+      "title": "Summary",
+      "type": "array"
+    },
+    "experience": {
+      "description": "Lignes d'expérience de la page 1 : de 1 à `experience_max`, sources citées.",
+      "items": {
+        "$ref": "#/$defs/ExperienceChoice"
+      },
+      "title": "Experience",
+      "type": "array"
+    },
+    "education": {
+      "description": "`id` des formations choisies (épinglées incluses).",
+      "items": {
+        "type": "string"
+      },
+      "title": "Education",
+      "type": "array"
+    },
+    "certifications": {
+      "description": "`id` des certifications choisies (épinglées incluses).",
+      "items": {
+        "type": "string"
+      },
+      "title": "Certifications",
+      "type": "array"
+    },
+    "highlights": {
+      "$ref": "#/$defs/Highlights"
+    },
+    "skills": {
+      "items": {
+        "$ref": "#/$defs/SkillsLine"
+      },
+      "title": "Skills",
+      "type": "array"
+    },
+    "layout": {
+      "enum": [
+        "chronological",
+        "key_first"
+      ],
+      "title": "Layout",
+      "type": "string"
+    },
+    "key_achievements": {
+      "description": "Section « Expériences clés » ; vide si `layout` vaut `chronological`.",
+      "items": {
+        "$ref": "#/$defs/AchievementChoice"
+      },
+      "title": "Key Achievements",
+      "type": "array"
+    },
+    "achievements": {
+      "items": {
+        "$ref": "#/$defs/AchievementChoice"
+      },
+      "title": "Achievements",
+      "type": "array"
+    },
+    "letter": {
+      "description": "Vide si aucune lettre n'est demandée.",
+      "items": {
+        "$ref": "#/$defs/LetterParagraph"
+      },
+      "title": "Letter",
+      "type": "array"
+    },
+    "gaps": {
+      "description": "Compétences manquantes signalées par `match`.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "rationale": {
+      "description": "Pourquoi cette présentation et ce choix ; affiché dans le rapport seulement.",
+      "title": "Rationale",
+      "type": "string"
+    }
+  },
+  "required": [
+    "offer_uid",
+    "cv_hash",
+    "language",
+    "headline",
+    "summary",
+    "experience",
+    "education",
+    "certifications",
+    "highlights",
+    "skills",
+    "layout",
+    "key_achievements",
+    "achievements",
+    "letter",
+    "gaps",
+    "rationale"
+  ],
+  "title": "Draft",
+  "type": "object"
+}

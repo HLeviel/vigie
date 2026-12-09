@@ -115,13 +115,16 @@ def test_release_checks_the_tag_before_publishing_and_never_interpolates_it() ->
     steps = all_steps(load(PUBLIC / "release.yml"))
     commands = [s["run"] for s in steps if "run" in s]
     assert commands[0].startswith("python3 scripts/check_release_tag.py")
-    assert "gh release create" in commands[1]
-    assert "--generate-notes" in commands[1]
-    assert "--verify-tag" in commands[1]
-    assert commands[1].index("gh release view") < commands[1].index("gh release create")
+    assert commands[1] == "python3 scripts/build_skill_zip.py vigie-cv-skill.zip"
+    assert "gh release create" in commands[2]
+    assert "--generate-notes" in commands[2]
+    assert "--verify-tag" in commands[2]
+    assert commands[2].index("gh release view") < commands[2].index("gh release create")
     # injection : le nom du tag passe par l'environnement, pas par le texte du script
     assert all("github.ref_name" not in command for command in commands)
-    assert all(s["env"]["TAG"] == "${{ github.ref_name }}" for s in steps if "run" in s)
+    assert all(
+        s["env"]["TAG"] == "${{ github.ref_name }}" for s in steps if "$TAG" in s.get("run", "")
+    )
 
 
 def run_release_step(tmp_path: Path, view_ok: bool, create_ok: bool = True) -> tuple[int, str, str]:
@@ -159,7 +162,10 @@ def run_release_step(tmp_path: Path, view_ok: bool, create_ok: bool = True) -> t
 def test_release_step_does_nothing_if_the_release_already_exists(tmp_path: Path) -> None:
     code, calls, out = run_release_step(tmp_path, view_ok=True)
     assert code == 0
-    assert calls.splitlines() == ["release view v9.9.9"]  # aucune création
+    assert calls.splitlines() == [  # aucune création : l'archive est jointe à la release existante
+        "release view v9.9.9",
+        "release upload v9.9.9 vigie-cv-skill.zip --clobber",
+    ]
     assert "existe déjà" in out
 
 
@@ -168,7 +174,7 @@ def test_release_step_creates_the_release_when_missing(tmp_path: Path) -> None:
     assert code == 0
     assert calls.splitlines() == [
         "release view v9.9.9",
-        "release create v9.9.9 --title v9.9.9 --generate-notes --verify-tag",
+        "release create v9.9.9 vigie-cv-skill.zip --title v9.9.9 --generate-notes --verify-tag",
     ]
 
 
