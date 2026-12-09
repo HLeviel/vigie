@@ -12,6 +12,7 @@ La mesure est mise en cache par (``id``, empreinte de ce qui est affiché, langu
 gabarit) : changer le texte, la langue ou le gabarit invalide l'entrée.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -24,6 +25,7 @@ from vigie.cv.render import (
     AchievementView,
     Language,
     RenderError,
+    activities_texts,
     all_views,
     build_inputs,
     query_marks,
@@ -32,7 +34,7 @@ from vigie.cv.render import (
 from vigie.cv.source import CvSource
 
 DEFAULT_CACHE_PATH = Path("out/cv/lines-cache.json")
-CACHE_FORMAT = 2
+CACHE_FORMAT = 3
 _EPSILON = 1e-4  # tolérance des arrondis de flottants (hauteurs en points)
 
 
@@ -44,6 +46,12 @@ class Page2Budget:
     gap_pt: float  # espacement entre deux accomplissements
     title_pt: float  # hauteur d'un titre de section, espacements compris
     line_pt: float  # hauteur d'une ligne de corps
+    reserved_pt: float = 0.0  # place des activités, en bas de la page 2 : déduite avant tout choix
+
+    @property
+    def available_pt(self) -> float:
+        """Hauteur disponible pour les accomplissements : la page 2 moins les activités."""
+        return self.body_pt - self.reserved_pt
 
     def lines_for(self, height_pt: float) -> int:
         """Lignes d'un bloc (affichage) : hauteur divisée par une ligne, arrondie au supérieur."""
@@ -52,7 +60,7 @@ class Page2Budget:
     @property
     def lines(self) -> int:
         """Budget en lignes entières, pour le LLM (la place se calcule en points)."""
-        return math.floor(self.body_pt / self.line_pt + _EPSILON)
+        return math.floor(self.available_pt / self.line_pt + _EPSILON)
 
     @property
     def section_cost(self) -> int:
@@ -63,11 +71,11 @@ class Page2Budget:
         return sum(heights) + self.gap_pt * max(len(heights) - 1, 0) + sections * self.title_pt
 
     def fits(self, heights: Sequence[float], sections: int) -> bool:
-        return self.occupied_pt(heights, sections) <= self.body_pt + _EPSILON
+        return self.occupied_pt(heights, sections) <= self.available_pt + _EPSILON
 
     def excess_lines(self, heights: Sequence[float], sections: int) -> int:
         """Lignes en trop (arrondi au supérieur), 0 si la sélection tient."""
-        over = self.occupied_pt(heights, sections) - self.body_pt
+        over = self.occupied_pt(heights, sections) - self.available_pt
         return max(0, math.ceil(over / self.line_pt - _EPSILON))
 
 
@@ -116,6 +124,7 @@ class LinesCache:
                     float(value["gap_pt"]),
                     float(value["title_pt"]),
                     float(value["line_pt"]),
+                    float(value["reserved_pt"]),
                 )
             except (KeyError, TypeError, ValueError):
                 return None
@@ -138,8 +147,11 @@ def _line_key(view: AchievementView, language: Language, version: str) -> str:
     return f"lines|{view.id}|{view.fingerprint()}|{language}|{version}"
 
 
-def _budget_key(language: Language, version: str) -> str:
-    return f"budget|{language}|{version}"
+def _budget_key(cv: CvSource, language: Language, version: str) -> str:
+    """Le budget dépend des activités (texte affiché) : leur empreinte fait partie de la clé."""
+    texts = json.dumps(activities_texts(cv, language), ensure_ascii=False)
+    fingerprint = hashlib.sha256(texts.encode("utf-8")).hexdigest()[:16]
+    return f"budget|{language}|{fingerprint}|{version}"
 
 
 def measure(cv: CvSource, language: Language, cache: LinesCache | None = None) -> Measures:
@@ -157,7 +169,7 @@ def measure_views(
     cache = cache or LinesCache(None)
     version = template_version()
     known = {view.id: cache.height(_line_key(view, language, version)) for view in views}
-    budget = cache.budget(_budget_key(language, version))
+    budget = cache.budget(_budget_key(cv, language, version))
     missing = [view for view in views if known[view.id] is None]
     measured = 0
     if missing or budget is None:
@@ -172,12 +184,14 @@ def measure_views(
             float(mark["gap-pt"]),
             float(mark["title-pt"]),
             float(mark["line-pt"]),
+            float(mark["activities-pt"]),
         )
-        cache.entries[_budget_key(language, version)] = {
+        cache.entries[_budget_key(cv, language, version)] = {
             "body_pt": budget.body_pt,
             "gap_pt": budget.gap_pt,
             "title_pt": budget.title_pt,
             "line_pt": budget.line_pt,
+            "reserved_pt": budget.reserved_pt,
         }
         for view in missing:
             known[view.id] = by_id[view.id]

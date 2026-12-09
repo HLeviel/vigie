@@ -19,6 +19,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     ValidationError,
     model_validator,
 )
@@ -105,6 +106,14 @@ class ExperienceLine(_Strict):
     text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
 
 
+class Activity(_Strict):
+    """Activité de fin de CV : recopiée telle quelle, jamais transmise au LLM (section 3)."""
+
+    id: Id
+    text: Text
+    text_en: Text | None = None
+
+
 class Job(_Strict):
     """Emploi du parcours professionnel (page 1) : recopié tel quel au rendu, jamais réécrit."""
 
@@ -137,6 +146,7 @@ class Achievement(_Strict):
     text: Text
     skills: Skills = Field(default_factory=list)
     text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+    pin: StrictBool = False  # toujours présent dans tout CV produit (section 3, « Épingles »)
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -181,12 +191,14 @@ class Education(_Strict):
     degree: Text
     school: Text
     year: int = Field(gt=1900, lt=2200)
+    pin: StrictBool = False
 
 
 class Certification(_Strict):
     id: Id
     name: Text
     year: int = Field(gt=1900, lt=2200)
+    pin: StrictBool = False
 
 
 class Language(_Strict):
@@ -204,6 +216,7 @@ class CvSource(_Strict):
     education: list[Education] = Field(default_factory=list)
     certifications: list[Certification] = Field(default_factory=list)
     languages: list[Language] = Field(default_factory=list)
+    activities: list[Activity] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_ids(self) -> Self:
@@ -249,6 +262,9 @@ class CvSource(_Strict):
             + sum(item.year == UNKNOWN_YEAR for item in self.certifications)
         )
 
+    def pinned_achievements(self) -> list[str]:
+        return [item.id for item in self.achievements if item.pin]
+
     def all_ids(self) -> Iterator[str]:
         yield from (item.id for item in self.summary)
         yield from (item.id for item in self.experience)
@@ -256,6 +272,7 @@ class CvSource(_Strict):
         yield from (item.id for item in self.achievements)
         yield from (item.id for item in self.education)
         yield from (item.id for item in self.certifications)
+        yield from (item.id for item in self.activities)
 
     def normalized_content(self) -> dict[str, Any]:
         """Contenu normalisé hors ``identity``, indépendant de la mise en forme du YAML et de
@@ -263,6 +280,14 @@ class CvSource(_Strict):
         conservé).
         """
         data = self.model_dump(mode="json", exclude={"identity"})
+        # Une épingle absente et une épingle `false` sont le même contenu, comme une liste
+        # d'activités vide et absente : l'empreinte d'un CV sans épingle ni activité ne change pas.
+        for section in ("achievements", "education", "certifications"):
+            for item in data[section]:
+                if not item["pin"]:
+                    del item["pin"]
+        if not data["activities"]:
+            del data["activities"]
         for achievement in data["achievements"]:
             achievement["skills"] = sorted(achievement["skills"])
         for group in data["skills_groups"]:

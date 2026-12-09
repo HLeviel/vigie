@@ -213,9 +213,12 @@ skills_groups:                    # ligne de compétences de la page 1, par grou
   - { name: "Cloud et production", items: [aws, ci/cd, mlops] }
   - { name: "Langages", items: [python, sql] }
 education:                        # recopié tel quel, jamais généré
-  - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2010 }
+  - { id: edu.1, degree: "Diplôme d'ingénieur", school: "École Exemple", year: 2010, pin: true }   # pin : toujours affichée
   - { id: edu.2, degree: "Baccalauréat scientifique", school: "Lycée Exemple", year: 1970 }   # année non renseignée : aucune année affichée
 certifications:
-  - { id: cert.1, name: "AWS Certified Exemple", year: 2024 }
+  - { id: cert.1, name: "AWS Certified Exemple", year: 2024, pin: true }
 languages:
   - { name: "Anglais", level: "C1" }
+activities:                       # facultatif : fin de CV, recopiées telles quelles, jamais transmises au LLM
+  - { id: act.voile, text: "Voile hauturière", text_en: "Offshore sailing" }
+  - { id: act.photo, text: "Photographie" }

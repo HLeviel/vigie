@@ -133,7 +133,7 @@ def _starts_after_half(
     late: dict[str, bool] = {}
     position = budget.title_pt
     for item_id in order:
-        late[item_id] = position > budget.body_pt / 2
+        late[item_id] = position > budget.available_pt / 2
         position += heights[item_id] + budget.gap_pt
     return late
 
@@ -149,20 +149,30 @@ def select_base(
     by_id = {item.id: item for item in cv.achievements}
     heights, budget = measures.heights, measures.budget
     by_relevance = sorted(by_id, key=lambda i: relevance[i].rank)
-    chosen = _greedy(by_relevance, heights, budget, sections=1)
+    # Épinglés d'abord (toujours présents), puis remplissage par pertinence (section 5).
+    pinned = [i for i in by_relevance if by_id[i].pin]
+    unpinned = [i for i in by_relevance if i not in pinned]
+    chosen = _greedy(unpinned, heights, budget, sections=1, chosen=pinned)
     chrono = chronological(chosen, by_id, order)
     top = [i for i in by_relevance if i in chosen][:key_max]
     late = _starts_after_half(chrono, heights, budget)
     if not any(late[i] for i in top):
         return Selection("chronological", (), tuple(chrono))
-    # Section clé : le coût du second titre est déduit, puis le remplissage est refait.
+    # Section clé : le coût du second titre est déduit, puis le remplissage est refait. Les épinglés
+    # restent dans la sélection, dans la section clé ou dans la suite.
     key = list(top)
-    while key and not budget.fits([heights[i] for i in key], 2):
+    while key and not budget.fits([heights[i] for i in dict.fromkeys([*key, *pinned])], 2):
         key.pop()  # les moins pertinents d'abord : `top` est trié par pertinence décroissante
-    others = _greedy([i for i in by_relevance if i not in key], heights, budget, 2, key)
+    if not key:  # les épinglés remplissent la page : le second titre ne tient pas
+        return Selection("chronological", (), tuple(chrono))
+    others = _greedy(
+        [i for i in unpinned if i not in key],
+        heights,
+        budget,
+        2,
+        [*key, *(i for i in pinned if i not in key)],
+    )
     rest = [i for i in others if i not in key]
-    if not key:  # pragma: no cover - un bloc seul qui ne tient pas avec deux titres exclut le reste
-        return Selection("chronological", (), tuple(chronological(rest, by_id, order)))
     return Selection("key_first", tuple(key), tuple(chronological(rest, by_id, order)))
 
 

@@ -35,6 +35,8 @@ def lines_in_pdf(cv: CvSource, language: str = "fr") -> dict[str, int]:
     pages = pdf_pages(full_cv_pdf(cv, language))  # type: ignore[arg-type]
     flat = [line.strip() for page in pages[1:] for line in page if line.strip()]
     flat = flat[1:]  # titre de section « Réalisations »
+    if cv.activities:  # section « Activités » : dernière section du CV, hors des accomplissements
+        flat = flat[: flat.index("ACTIVITÉS" if language == "fr" else "INTERESTS")]
     titles = [item.title for item in cv.achievements]
     starts = [flat.index(title) for title in titles]
     ends = [*starts[1:], len(flat)]
@@ -71,15 +73,20 @@ def test_budget_is_exposed_in_points_and_lines() -> None:
     budget = result.budget
     assert 700 < budget.body_pt < 800 and budget.gap_pt == 8.0 and 11 < budget.line_pt < 14
     assert 50 < budget.lines < 80 and 1 <= budget.section_cost <= 4
-    assert budget.lines == int(budget.body_pt // budget.line_pt)
+    # la place des activités est déduite du budget avant toute sélection (section 3)
+    assert budget.reserved_pt > budget.line_pt and budget.available_pt == (
+        budget.body_pt - budget.reserved_pt
+    )
+    assert budget.lines == int(budget.available_pt // budget.line_pt)
     assert all(h > 0 for h in result.heights.values())
     assert result.lines == {i: budget.lines_for(h) for i, h in result.heights.items()}
     heights = [30.0, 40.0]
     assert budget.occupied_pt(heights, 2) == 70.0 + budget.gap_pt + 2 * budget.title_pt
     assert budget.occupied_pt([], 1) == budget.title_pt
-    assert budget.fits(heights, 1) and not budget.fits([budget.body_pt], 1)
+    assert budget.fits(heights, 1) and not budget.fits([budget.available_pt], 1)
     assert budget.excess_lines(heights, 1) == 0
-    assert budget.excess_lines([budget.body_pt], 1) == budget.lines_for(budget.title_pt)
+    assert budget.excess_lines([budget.available_pt], 1) == budget.lines_for(budget.title_pt)
+    assert budget.fits([budget.available_pt - budget.title_pt], 1)
 
 
 def test_selection_within_the_budget_fits_on_one_page() -> None:

@@ -53,6 +53,16 @@
   }
 }
 
+// Activités : une ligne séparée par « · », chaque élément insécable ; le retour à la ligne se fait
+// entre deux éléments. Dernière section du CV, juste après le dernier accomplissement.
+#let activities-block() = {
+  section(data.labels.activities)
+  for (index, item) in data.activities.enumerate() {
+    box[#item#if index < data.activities.len() - 1 [~·]]
+    if index < data.activities.len() - 1 [ ]
+  }
+}
+
 // --- page 1 : parcours figé -------------------------------------------------------------------
 
 #let page1() = {
@@ -110,6 +120,7 @@
 #let page2() = {
   section(data.labels.achievements)
   for item in data.achievements { achievement(item) }
+  if data.activities.len() > 0 { activities-block() }
 }
 
 // Mode `draft` : une ou deux sections (titre, accomplissements) ; la marque `end` donne le nombre
@@ -119,6 +130,7 @@
     section(part.title)
     for item in part.items { achievement(item, mark: true) }
   }
+  if data.activities.len() > 0 { activities-block() }
   context [#metadata((
     kind: "end",
     pages: counter(page).final().first(),
@@ -141,8 +153,13 @@
     [#metadata((kind: "lines", id: item.id, height-pt: height / 1pt)) <m>]
   }
   let title-height = measure(section("X"), width: size.width).height + section-above + section-below
+  // Place des activités (titre compris), déduite du budget de la page 2 avant toute sélection.
+  let activities-height = if data.activities.len() > 0 {
+    measure(activities-block(), width: size.width).height + section-above
+  } else { 0pt }
   [#metadata((
     kind: "budget",
+    activities-pt: activities-height / 1pt,
     body-pt: (page.height - 2 * margin-y) / 1pt,
     gap-pt: block-gap / 1pt,
     title-pt: title-height / 1pt,

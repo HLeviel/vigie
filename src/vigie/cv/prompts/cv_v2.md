@@ -21,11 +21,12 @@ Tu **sélectionnes**, **reformules**, **réordonnes**, **traduis**. Tu n'ajoutes
 
 ## Page 2 : choix et présentation
 
-Chaque accomplissement du contexte a un nombre de `lines` (lignes occupées) et un rang de pertinence pour l'offre. La page 2 a `budget.lines` lignes ; un titre de section en coûte `budget.section_cost_lines` ; entre deux accomplissements il y a un petit espace. Le total ne doit pas dépasser la page 2 : choisis donc moins d'accomplissements que `budget.lines` ne l'autorise brut. `budget.base_selection` est une proposition de départ, à titre indicatif.
+Chaque accomplissement du contexte a un nombre de `lines` (lignes occupées) et un rang de pertinence pour l'offre. La page 2 a `budget.lines` lignes (la place des activités de fin de CV est déjà déduite) ; un titre de section en coûte `budget.section_cost_lines` ; entre deux accomplissements il y a un petit espace. Le total ne doit pas dépasser la page 2 : choisis donc moins d'accomplissements que `budget.lines` ne l'autorise brut. `budget.base_selection` est une proposition de départ, à titre indicatif.
 
 - `layout` vaut `chronological` ou `key_first`. Choisis `key_first` quand les accomplissements les plus utiles pour l'offre se trouveraient loin dans la page en ordre chronologique ; sinon `chronological`.
 - Avec `chronological` : `key_achievements` est vide, tous les choix sont dans `achievements`.
 - Avec `key_first` : `key_achievements` contient de 1 à `constraints.key_max` accomplissements (le plus pertinent d'abord), les autres sont dans `achievements`.
+- Les accomplissements **épinglés** (`pinned: true` dans le contexte) sont **toujours** dans le brouillon, dans la section clé ou dans la suite : tu peux les condenser (`text`), jamais les omettre. Compte leur place d'abord, puis complète avec les plus pertinents.
 - Un accomplissement apparaît **au plus une fois** dans le brouillon (pas à la fois dans la section clé et dans la suite).
 - L'ordre de `achievements` est sans importance : le rendu impose l'ordre chronologique (`constraints.order`).
 - `source` est l'`id` d'un accomplissement du contexte. `text` vaut `null` pour recopier le texte source tel quel (cas recommandé quand la reformulation n'apporte rien).
