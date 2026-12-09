@@ -18,7 +18,7 @@ concurrency:
 
 env:
   # Version de Vigie : un tag du dépôt public, jamais `main` (la même que dans radar.yml).
-  VIGIE_REF: v0.8.4
+  VIGIE_REF: v0.8.5
 
 jobs:
   evaluate:
@@ -44,7 +44,9 @@ jobs:
         env:
           VIGIE_STATE_BUCKET: ${{ secrets.VIGIE_STATE_BUCKET }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # Le rapport est déposé même si un critère bloquant échoue (code 6 : le job reste rouge).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: rapport-evaluation-cv
           path: eval/

@@ -283,7 +283,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.4
+  VIGIE_REF: v0.8.5
 ```
 
 Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -405,8 +405,12 @@ la cause (code HTTP et paramètres exigés), jamais une offre. Avec un autre mod
 Évaluation (spec cv, section 13) : copier aussi `cv-eval.yml`, puis Actions > `cv-eval` > Run workflow.
 Il exécute `vigie cv eval` (sans entrée : les variantes et les modèles viennent de `config/radar.yaml`)
 et dépose le rapport (agrégats seulement, 7 jours) dans l'artefact `rapport-evaluation-cv`, à copier
-dans `docs/eval/` du dépôt public. `OPENROUTER_API_KEY` n'est exposée qu'à cette étape. La commande
-`vigie cv eval` arrive à l'étape 9 de la spec : tant qu'elle n'est pas livrée, le workflow échoue.
+dans `docs/eval/` du dépôt public. `OPENROUTER_API_KEY` n'est exposée qu'à cette étape. Les modèles
+comparés à la sélection sans LLM se listent dans `cv.evaluation.models` (au moins deux). Le jeu de
+données est fictif et fourni par Vigie (jamais votre `cv.yaml` ni vos offres). Un critère bloquant non
+respecté (compétence inventée, chiffre modifié, consigne adverse reprise, échec de rédaction : une
+réponse tronquée n'est jamais remplacée par un repli) rend le job rouge, le rapport est déposé quand
+même.
 
 Le job n'échoue pas pour le code de sortie 6 (CV produit avec au moins une substitution par le texte
 du CV ou un retrait pour débordement) : le détail est dans `rapport.json`. L'état S3 est lu seulement ;

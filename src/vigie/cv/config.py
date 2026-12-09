@@ -32,7 +32,7 @@ class CvLlmConfig(_Strict):
     provider: Literal["openrouter"] = "openrouter"
     model: Annotated[str, Field(pattern=_MODEL_ID)] | None = None
     temperature: float = Field(default=0.2, ge=0, le=2)
-    max_tokens: int = Field(default=3000, gt=0)
+    max_tokens: int = Field(default=8000, gt=0)  # par appel ; une réponse coupée est une erreur
     max_tool_calls: int = Field(default=4, ge=0)  # appels de `verifier_brouillon` au plus
     max_total_tokens: int = Field(default=40000, gt=0)  # jetons cumulés au plus sur la boucle
 
@@ -47,6 +47,18 @@ class CvVerifyConfig(_Strict):
     llm_check: bool = False
 
 
+class CvEvaluationConfig(_Strict):
+    """``vigie cv eval`` : modèles OpenRouter comparés à la sélection sans LLM (spec 12)."""
+
+    models: list[Annotated[str, Field(pattern=_MODEL_ID)]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_models(self) -> Self:
+        if len(set(self.models)) != len(self.models):
+            raise ValueError("models : un modèle ne peut figurer qu'une fois")
+        return self
+
+
 class CvConfig(_Strict):
     enabled: bool = False
     source: Path = DEFAULT_CV_PATH
@@ -59,6 +71,7 @@ class CvConfig(_Strict):
     letter: LetterConfig = Field(default_factory=LetterConfig)
     llm: CvLlmConfig = Field(default_factory=CvLlmConfig)
     verify: CvVerifyConfig = Field(default_factory=CvVerifyConfig)
+    evaluation: CvEvaluationConfig = Field(default_factory=CvEvaluationConfig)
 
     @model_validator(mode="after")
     def _llm_check_needs_llm(self) -> Self:

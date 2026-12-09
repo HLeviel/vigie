@@ -458,6 +458,7 @@ def test_cv_eval_workflow_is_manual_and_uploads_only_the_report() -> None:
     assert "--config config/radar.yaml" in evaluate and "${{" not in evaluate
     [upload] = [s for s in all_steps(workflow) if "upload-artifact" in s.get("uses", "")]
     assert upload["with"]["path"] == "eval/" and upload["with"]["retention-days"] <= 7
+    assert upload["if"] == "${{ !cancelled() }}"  # le rapport est déposé même si le code est 6
     text = (MODEL_WORKFLOWS / "cv-eval.yml").read_text()
     assert "cv.llm.model" not in text.split("\njobs:")[1]  # le modèle vient de la configuration
 

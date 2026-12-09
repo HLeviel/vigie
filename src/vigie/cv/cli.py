@@ -26,6 +26,7 @@ from vigie.cv.draft_render import (
     render_draft,
     report_json,
 )
+from vigie.cv.evaluation.command import evaluate
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.pipeline import Prepared, prepare
@@ -868,3 +869,74 @@ def _write_letter(
         )
     except WriterError as exc:
         raise _fail(f"{exc} ; utiliser --no-llm ou --no-letter") from None
+
+
+@app.command("eval")
+def evaluation(
+    config: ConfigOption = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Rapport Markdown (défaut : docs/eval/cv-AAAA-MM-JJ.md)."),
+    ] = None,
+) -> None:
+    """Évalue la rédaction : sélection sans LLM et modèles de `cv.evaluation.models`.
+
+    Jeu de données fictif du paquet (jamais le CV ni les offres réels). Le rapport ne contient que
+    des agrégats. Code 6 si un critère bloquant n'est pas respecté (compétence inventée, chiffre
+    modifié, consigne adverse reprise, échec de rédaction ou de rendu) ; le rapport est écrit
+    quand même.
+    """
+    try:
+        resolved = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    if resolved.cv is None:
+        raise _fail("section cv absente de la configuration")
+    if resolved.match is None:
+        raise _fail("section match absente : les embeddings servent à la pertinence")
+    cv_cfg, match_cfg = resolved.cv, resolved.match
+    models = cv_cfg.evaluation.models
+    api: OpenRouterClient | None = None
+    if models:
+        key = Settings().openrouter_api_key
+        if key is None:
+            raise _fail("évaluation LLM : variables manquantes : OPENROUTER_API_KEY")
+        api = OpenRouterClient(key)
+        if len(models) < 2:
+            typer.echo("avertissement : la spec demande au moins deux modèles")
+    extra: list[str] = []
+    try:
+        extra = _profile_skills(load_profile_file(match_cfg.profile))
+    except ProfileError:
+        typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
+    today = date.today()
+    try:
+        embedder = build_embedder(
+            match_cfg.embeddings.provider,
+            match_cfg.embeddings.model,
+            **match_cfg.embeddings.options(),
+        )
+        text, results = evaluate(
+            cv_cfg,
+            match_cfg,
+            embedder=embedder,
+            api=api,
+            extra_skills=extra,
+            cache=LinesCache(DEFAULT_CACHE_PATH),
+            day=today,
+        )
+    except (EmbedderError, RenderError) as exc:
+        raise _fail(str(exc), EXIT_TYPST if isinstance(exc, RenderError) else EXIT_CONFIG) from None
+    target = output or Path("docs/eval") / f"cv-{today.isoformat()}.md"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    blocking = [r for r in results if r.blocking]
+    typer.echo(
+        f"évaluation : {len(results)} variante(s), {len(results[0].cases)} offre(s), "
+        f"{len(blocking)} variante(s) avec un critère bloquant, rapport écrit"
+    )
+    if blocking:
+        raise typer.Exit(EXIT_REJECTIONS)
