@@ -10,6 +10,7 @@ Aucune clé, aucun texte envoyé ni aucune réponse du serveur dans les messages
 n'est jamais journalisée.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +24,14 @@ EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings"
 # permet pas.
 REQUIRED_CHAT_PARAMETERS = (
     "response_format (json_schema strict)",
+    "provider.require_parameters",
+    "provider.data_collection=deny",
+)
+# Requête à outils (rédaction du CV, section 9 de ``cv``) : paramètres nommés dans le message si le
+# modèle ne les permet pas.
+REQUIRED_TOOL_PARAMETERS = (
+    "tools",
+    "tool_choice=required",
     "provider.require_parameters",
     "provider.data_collection=deny",
 )
@@ -51,6 +60,7 @@ class Usage:
     calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cost: float | None = None  # coût en crédits si le serveur le donne (sinon ``None``)
 
     @property
     def total_tokens(self) -> int:
@@ -115,6 +125,94 @@ def chat_body(
     }
 
 
+def tool_body(
+    model: str,
+    messages: list[dict[str, Any]],
+    *,
+    tools: Sequence[dict[str, Any]],
+    temperature: float,
+    max_tokens: int,
+) -> dict[str, Any]:
+    """Requête de conversation à outils : chaque tour est un appel d'outil (``tool_choice``
+    ``required``), schémas stricts, mêmes règles de confidentialité que ``chat_body``.
+
+    Chaque outil est ``{"name", "description", "parameters"}`` (schéma JSON à plat)."""
+    return {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool["name"],
+                    "description": tool["description"],
+                    "parameters": tool["parameters"],
+                    "strict": True,
+                },
+            }
+            for tool in tools
+        ],
+        "tool_choice": "required",
+        "provider": {"require_parameters": True, "data_collection": "deny"},
+    }
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # JSON non interprété
+
+
+@dataclass(frozen=True)
+class ToolReply:
+    """Appels d'outils du premier choix ; ``message`` est le tour de l'assistant à rejouer."""
+
+    calls: tuple[ToolCall, ...]
+    finish_reason: object
+
+    @property
+    def truncated(self) -> bool:
+        return self.finish_reason == "length"
+
+    @property
+    def message(self) -> dict[str, Any]:
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+                for call in self.calls
+            ],
+        }
+
+
+def tool_reply(payload: dict[str, Any]) -> ToolReply:
+    """Appels d'outils bien formés du premier choix (les autres sont ignorés) ; une liste vide si
+    le modèle n'a pas appelé d'outil. ``UnexpectedResponse`` si ``choices`` manque."""
+    try:
+        choice = payload["choices"][0]
+        message = choice["message"]
+    except (KeyError, IndexError, TypeError):
+        raise UnexpectedResponse("réponse OpenRouter inattendue (choices absent)") from None
+    raw = message.get("tool_calls") if isinstance(message, dict) else None
+    calls: list[ToolCall] = []
+    for item in raw if isinstance(raw, list) else []:
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict):
+            continue
+        call_id, name, arguments = item.get("id"), function.get("name"), function.get("arguments")
+        if isinstance(call_id, str) and isinstance(name, str) and isinstance(arguments, str):
+            calls.append(ToolCall(call_id, name, arguments))
+    return ToolReply(tuple(calls), choice.get("finish_reason"))
+
+
 def chat_reply(payload: dict[str, Any]) -> ChatReply:
     """Contenu et motif d'arrêt du premier choix ; ``UnexpectedResponse`` si ``choices`` manque."""
     try:
@@ -134,10 +232,12 @@ def chat_usage(payload: dict[str, Any]) -> Usage:
     """Jetons d'un appel de conversation (``calls`` vaut 1)."""
     usage = payload.get("usage")
     usage = usage if isinstance(usage, dict) else {}
+    cost = usage.get("cost")
     return Usage(
         calls=1,
         prompt_tokens=count_tokens(usage.get("prompt_tokens")),
         completion_tokens=count_tokens(usage.get("completion_tokens")),
+        cost=float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else None,
     )
 
 

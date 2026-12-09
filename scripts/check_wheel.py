@@ -13,7 +13,7 @@ REQUIRED = (
     "vigie/match/judge/prompt_v1.md",  # prompt de l'étage LLM (lu à l'exécution)
     "vigie/cv/templates/cv.typ",  # gabarit du CV (lu à l'exécution par Typst)
     "vigie/cv/templates/letter.typ",  # gabarit de la lettre (lu à l'exécution par Typst)
-    "vigie/cv/prompts/cv_v2.md",  # prompt de la rédaction du CV (lu à l'exécution)
+    "vigie/cv/prompts/cv_v3.md",  # prompt de la rédaction du CV (lu à l'exécution)
     "vigie/cv/prompts/letter_v1.md",  # prompt de la lettre
     "vigie/cv/prompts/letter_v1.phrases.txt",  # formules interdites, versionnées avec le prompt
     "vigie/py.typed",

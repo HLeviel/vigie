@@ -195,6 +195,7 @@ def build_context(
             "key_max": cv_cfg.key_max,
             "experience_max": cv_cfg.experience_max,
             "experience_max_words": MAX_EXPERIENCE_WORDS,
+            "max_tool_calls": cv_cfg.llm.max_tool_calls,
             "order": cv_cfg.order,
             "letter": {"enabled": cv_cfg.letter.enabled, "max_words": cv_cfg.letter.max_words},
         },

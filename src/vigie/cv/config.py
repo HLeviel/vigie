@@ -33,7 +33,8 @@ class CvLlmConfig(_Strict):
     model: Annotated[str, Field(pattern=_MODEL_ID)] | None = None
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_tokens: int = Field(default=3000, gt=0)
-    max_repairs: int = Field(default=2, ge=0)
+    max_tool_calls: int = Field(default=4, ge=0)  # appels de `verifier_brouillon` au plus
+    max_total_tokens: int = Field(default=40000, gt=0)  # jetons cumulés au plus sur la boucle
 
     @model_validator(mode="after")
     def _model_required_when_enabled(self) -> Self:

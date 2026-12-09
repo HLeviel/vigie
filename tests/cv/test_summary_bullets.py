@@ -7,7 +7,7 @@ import pytest
 import respx
 
 from tests.cv.test_points_layout import HEAD
-from tests.cv.test_writer import LLM, env, make_ok, reply, sent, written  # noqa: F401
+from tests.cv.test_writer import LLM, env, make_ok, sent, submit, written  # noqa: F401
 from tests.cv.verify_helpers import CV, check, draft, found
 from vigie.cv.draft_render import render_draft
 from vigie.cv.measure import LinesCache
@@ -170,7 +170,7 @@ def test_an_omitted_achievement_with_bullets_is_shown_in_full_when_pinned() -> N
 
 @respx.mock
 def test_the_llm_request_contains_all_achievements_and_all_bullets(env: dict[str, Any]) -> None:  # noqa: F811
-    route = respx.post(CHAT_URL).mock(return_value=reply(written()))
+    route = respx.post(CHAT_URL).mock(return_value=submit(written()))
     assert make_ok(env).exit_code in (0, 6)
     user = sent(route)[0]["messages"][1]["content"]
     for item in CV.achievements:
