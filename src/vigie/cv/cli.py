@@ -27,6 +27,7 @@ from vigie.cv.draft_render import (
     report_json,
 )
 from vigie.cv.evaluation.command import evaluate
+from vigie.cv.importer import ImportFailed, draft_yaml, import_cv, pdf_text
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.pipeline import Prepared, prepare
@@ -940,3 +941,67 @@ def evaluation(
     )
     if blocking:
         raise typer.Exit(EXIT_REJECTIONS)
+
+
+@app.command("import")
+def import_pdf(
+    fichier: Annotated[Path, typer.Argument(help="CV au format PDF.")],
+    output: Annotated[
+        Path, typer.Option("--output", help="Brouillon de cv.yaml à écrire (jamais écrasé).")
+    ],
+    config: ConfigOption = None,
+) -> None:
+    """Brouillon de cv.yaml à partir d'un CV PDF (LLM de `cv.llm`, relecture humaine exigée).
+
+    Le texte du PDF est envoyé à OpenRouter (comme les offres pour `make`). Le fichier écrit
+    commence par `# À relire` ; un fichier existant n'est jamais écrasé. Seuls des compteurs sont
+    affichés. `cv.source` n'est pas lu : il peut ne pas exister encore.
+    """
+    try:
+        resolved = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    if resolved.cv is None:
+        raise _fail("section cv absente de la configuration")
+    llm = resolved.cv.llm
+    key = Settings().openrouter_api_key
+    if llm.model is None:
+        raise _fail("import : cv.llm.model est obligatoire")
+    if key is None:
+        raise _fail("import : variables manquantes : OPENROUTER_API_KEY")
+    if output.exists():
+        raise _fail("fichier de sortie existant : il n'est jamais écrasé")
+    try:
+        document = pdf_text(fichier)
+        result = import_cv(
+            document,
+            api=OpenRouterClient(key),
+            model=llm.model,
+            temperature=llm.temperature,
+            max_tokens=llm.max_tokens,
+            max_repairs=llm.max_tool_calls,
+        )
+    except (ImportFailed, WriterError) as exc:
+        raise _fail(str(exc)) from None
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    try:
+        descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise _fail("fichier de sortie existant : il n'est jamais écrasé") from None
+    except OSError as exc:  # pragma: no cover - dossier créé à l'instant, droits identiques
+        raise _fail(f"Écriture impossible : {exc.strerror}") from None
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(draft_yaml(result.data))
+    source = result.source
+    typer.echo(
+        f"brouillon écrit (à relire) : {len(source.career)} emploi(s), "
+        f"{len(source.achievements)} accomplissement(s), {len(source.skills_groups)} groupe(s) "
+        f"de compétences, {len(source.education)} formation(s) ; {result.usage.calls} appel(s), "
+        f"{result.usage.prompt_tokens} jeton(s) en entrée, {result.usage.completion_tokens} en "
+        f"sortie{_cost_text(result.usage)}"
+    )
+    if result.unmatched:
+        typer.echo(f"avertissement : {result.unmatched} nombre(s) absent(s) du PDF, à vérifier")
