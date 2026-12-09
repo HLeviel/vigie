@@ -12,17 +12,20 @@ import respx
 from pypdf import PdfReader
 
 from tests.cv.make_helpers import invoke, prepare_environment
-from tests.cv.test_writer import KEY, MODEL, client, reply, sent, written
+from tests.cv.test_writer import KEY, MODEL, client, reply, sent, submit, written
 from tests.cv.verify_helpers import CV
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem, long_date
 from vigie.cv.schema import LetterParagraph, llm_letter_response_schema
 from vigie.cv.store import CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection
 from vigie.cv.writer import (
+    INVALID_MESSAGE,
     LETTER_PROMPT_VERSION,
     PHRASES_CONTROL,
     STRUCTURE_CONTROL,
     WriterNoDraft,
+    WriterTruncated,
+    WriterUnavailable,
     forbidden_phrases,
     letter_structure_rejections,
     letter_system_prompt,
@@ -33,7 +36,7 @@ from vigie.radar.store import Store
 
 TODAY = date(2026, 12, 8)
 OFFER = OfferInfo(title="Ingénieur IA", company="Acme Robotics", location="Lyon")
-LLM = f"  llm: {{ enabled: true, model: '{MODEL}', max_repairs: 2 }}\n"
+LLM = f"  llm: {{ enabled: true, model: '{MODEL}', max_tool_calls: 2 }}\n"
 INVENTED = "J'ai réduit les coûts de 73 % chez Alpha Industrie."
 
 
@@ -185,6 +188,61 @@ def test_write_letter_without_valid_answer_raises() -> None:
         )
 
 
+def run_letter(*, repairs: int = 2, check: Any = lambda letter: []) -> Any:
+    return write_letter(
+        {},
+        api=client(),
+        model=MODEL,
+        temperature=0.2,
+        max_tokens=100,
+        max_repairs=repairs,
+        check=check,
+    )
+
+
+@respx.mock
+def test_write_letter_corrects_invalid_answers_then_accepts() -> None:
+    route = respx.post(CHAT_URL).mock(
+        side_effect=[reply("pas du JSON"), reply({"letter": 3}), reply(letter_payload(*THREE))]
+    )
+    result = run_letter()
+    assert result.invalid_responses == 2 and result.repairs == 2
+    assert sent(route)[1]["messages"][-1]["content"] == INVALID_MESSAGE
+
+
+@respx.mock
+def test_write_letter_counts_unreadable_payloads_and_non_text_content_as_invalid() -> None:
+    body = {"choices": [{"message": {"content": None}, "finish_reason": "stop"}]}
+    respx.post(CHAT_URL).mock(
+        side_effect=[
+            httpx.Response(200, text="<html>"),
+            httpx.Response(200, json={"x": 1}),
+            httpx.Response(200, json=body),
+        ]
+    )
+    with pytest.raises(WriterNoDraft, match="3 appel"):
+        run_letter()
+
+
+@respx.mock
+def test_write_letter_keeps_the_last_answer_when_rejections_remain() -> None:
+    respx.post(CHAT_URL).mock(return_value=reply(letter_payload(*THREE)))
+    rejected = [Rejection("letter[0]", "Chiffres", "7")]
+    result = run_letter(repairs=1, check=lambda letter: rejected)
+    assert result.rejections[: len(rejected)] == rejected and result.repairs == 1
+
+
+@respx.mock
+def test_write_letter_truncated_and_http_failures() -> None:
+    route = respx.post(CHAT_URL).mock(return_value=reply(letter_payload(*THREE), finish="length"))
+    with pytest.raises(WriterTruncated, match="max_tokens"):
+        run_letter()
+    assert route.call_count == 1
+    respx.post(CHAT_URL).mock(return_value=httpx.Response(400, text="corps"))
+    with pytest.raises(WriterUnavailable, match="response_format"):
+        run_letter()
+
+
 # --- make et draft -------------------------------------------------------------------------------
 
 
@@ -203,7 +261,7 @@ GOOD = ("Votre offre d'ingénieur IA m'intéresse.", "Mon parcours y répond.", 
 
 @respx.mock
 def test_make_writes_the_letter_files_and_counts_both_calls(env: dict[str, Any]) -> None:
-    route = respx.post(CHAT_URL).mock(side_effect=[reply(written()), reply(letter_payload(*GOOD))])
+    route = respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
     result = invoke(env, "make", uid_of(env))
     assert result.exit_code == 0, result.output
     out = env["dir"] / "out" / "cv"
@@ -216,13 +274,13 @@ def test_make_writes_the_letter_files_and_counts_both_calls(env: dict[str, Any])
     )
     report = json.loads((out / "rapport.json").read_text(encoding="utf-8"))
     assert report["tokens"] == {"calls": 2, "in": 2000, "out": 400}
-    assert report["llm"]["prompt_version"] == "cv_v2+letter_v1"
+    assert report["llm"]["prompt_version"] == "cv_v3+letter_v1"
     assert report["letter"] == {"kept": 3, "dropped": 0}
     draft = json.loads((out / "brouillon.json").read_text(encoding="utf-8"))
     assert len(draft["letter"]) == 3
     with Store.open(env["db"]) as store:
         (run,) = CvRunStore(store).list_for(uid_of(env))
-    assert (run.tokens_in, run.tokens_out, run.prompt_version) == (2000, 400, "cv_v2+letter_v1")
+    assert (run.tokens_in, run.tokens_out, run.prompt_version) == (2000, 400, "cv_v3+letter_v1")
     letter_request = sent(route)[1]
     assert letter_request["response_format"]["json_schema"]["name"] == "lettre"
     context = letter_request["messages"][1]["content"]
@@ -238,7 +296,7 @@ SOURCE_ID = "ach.alpha-rag"
 @respx.mock
 def test_make_drops_a_rejected_paragraph_and_exits_six(env: dict[str, Any]) -> None:
     bad = letter_payload(GOOD[0], INVENTED, GOOD[2])
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), *[reply(bad)] * 3])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), *[reply(bad)] * 3])
     result = invoke(env, "make", uid_of(env))
     assert result.exit_code == 6, result.output
     out = env["dir"] / "out" / "cv"
@@ -251,7 +309,7 @@ def test_make_drops_a_rejected_paragraph_and_exits_six(env: dict[str, Any]) -> N
 @respx.mock
 def test_make_produces_no_letter_when_nothing_is_verified(env: dict[str, Any]) -> None:
     bad = {"letter": [{"text": INVENTED, "sources": ["offer"]}]}
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), *[reply(bad)] * 3])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), *[reply(bad)] * 3])
     result = invoke(env, "make", uid_of(env))
     assert result.exit_code == 6, result.output
     assert not list((env["dir"] / "out" / "cv").glob("lettre-*"))
@@ -260,7 +318,7 @@ def test_make_produces_no_letter_when_nothing_is_verified(env: dict[str, Any]) -
 
 @respx.mock
 def test_no_letter_flag_and_config_switch_off_the_second_call(env: dict[str, Any]) -> None:
-    route = respx.post(CHAT_URL).mock(return_value=reply(written()))
+    route = respx.post(CHAT_URL).mock(return_value=submit(written()))
     assert invoke(env, "make", uid_of(env), "--no-letter").exit_code == 0
     assert route.call_count == 1
     assert not list((env["dir"] / "out" / "cv").glob("lettre-*"))
@@ -271,9 +329,9 @@ def test_config_can_disable_the_letter(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
     extra = LLM + "  letter: { enabled: false }\n"
     plain = prepare_environment(tmp_path, monkeypatch, cv_extra=extra)
-    route = respx.post(CHAT_URL).mock(return_value=reply(written()))
+    route = respx.post(CHAT_URL).mock(return_value=submit(written()))
     assert invoke(plain, "make", uid_of(plain)).exit_code == 0 and route.call_count == 1
-    route.mock(side_effect=[reply(written()), reply(letter_payload(*GOOD))])
+    route.mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
     forced = invoke(plain, "make", uid_of(plain), "--letter")
     assert forced.exit_code == 0 and list((plain["dir"] / "out" / "cv").glob("lettre-*.pdf"))
 
@@ -287,7 +345,7 @@ def test_letter_needs_the_llm(env: dict[str, Any]) -> None:
 
 @respx.mock
 def test_letter_step_failure_exits_one_and_suggests_no_letter(env: dict[str, Any]) -> None:
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), httpx.Response(402, text="non")])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), httpx.Response(402, text="non")])
     result = invoke(env, "make", uid_of(env))
     assert result.exit_code == 1 and "crédits" in result.output and "--no-letter" in result.output
     assert not list((env["dir"] / "out" / "cv").glob("cv-*.pdf"))
@@ -295,18 +353,21 @@ def test_letter_step_failure_exits_one_and_suggests_no_letter(env: dict[str, Any
 
 @respx.mock
 def test_draft_command_includes_the_letter(env: dict[str, Any]) -> None:
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), reply(letter_payload(*GOOD))])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
     target = env["dir"] / "b.json"
     result = invoke(env, "draft", uid_of(env), "--output", str(target))
     assert result.exit_code == 0, result.output
     assert len(json.loads(target.read_text(encoding="utf-8"))["letter"]) == 3
-    assert "avec lettre : 2 appel(s), 0 correction(s), 0 rejet(s)" in result.output
+    assert (
+        "avec lettre : 2 appel(s), 0 vérification(s) (brouillon soumis), 0 rejet(s)"
+        in result.output
+    )
 
 
 @respx.mock
 def test_draft_command_counts_letter_rejections(env: dict[str, Any]) -> None:
     bad = letter_payload(GOOD[0], INVENTED, GOOD[2])
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), *[reply(bad)] * 3])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), *[reply(bad)] * 3])
     result = invoke(env, "draft", uid_of(env))
     assert result.exit_code == 6 and "0 rejet(s) restant(s)" not in result.output
     assert "rejet(s) restant(s) (premier jet : 0)" not in result.output
@@ -314,7 +375,7 @@ def test_draft_command_counts_letter_rejections(env: dict[str, Any]) -> None:
 
 @respx.mock
 def test_draft_command_without_letter(env: dict[str, Any]) -> None:
-    respx.post(CHAT_URL).mock(return_value=reply(written()))
+    respx.post(CHAT_URL).mock(return_value=submit(written()))
     result = invoke(env, "draft", uid_of(env), "--no-letter")
     assert result.exit_code == 0 and "avec lettre" not in result.output
 
@@ -340,7 +401,7 @@ def test_letter_typst_failure_exits_seven(
     from vigie.cv import cli
     from vigie.cv.render import RenderError
 
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), reply(letter_payload(*GOOD))])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
 
     def boom(*args: Any, **kwargs: Any) -> bytes:
         raise RenderError("lettre en échec")
@@ -354,7 +415,7 @@ def test_letter_typst_failure_exits_seven(
 def test_letter_write_error_exits_one(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     from vigie.cv import cli
 
-    respx.post(CHAT_URL).mock(side_effect=[reply(written()), reply(letter_payload(*GOOD))])
+    respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
     real = cli._write_private
 
     def failing(path: Path, data: bytes) -> None:

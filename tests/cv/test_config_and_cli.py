@@ -38,7 +38,12 @@ def test_defaults_follow_the_spec() -> None:
     assert cfg.weights.semantic == 0.7 and cfg.weights.lexical == 0.3
     assert cfg.letter.max_words == 250
     assert cfg.order == "recent_first" and cfg.key_max == 3
-    assert cfg.llm.max_repairs == 2 and cfg.llm.max_tokens == 3000 and cfg.llm.temperature == 0.2
+    assert (
+        cfg.llm.max_tool_calls == 4
+        and cfg.llm.max_total_tokens == 40000
+        and cfg.llm.max_tokens == 3000
+        and cfg.llm.temperature == 0.2
+    )
 
 
 @pytest.mark.parametrize(

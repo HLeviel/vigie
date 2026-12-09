@@ -21,8 +21,8 @@ from vigie.cv.draft_render import (
     LAYOUT_CONTROL,
     RenderedDraft,
     check_layout,
+    layout_feedback,
     output_stem,
-    reformulation_lines,
     render_draft,
     report_json,
 )
@@ -58,6 +58,7 @@ from vigie.cv.writer import (
     LETTER_PROMPT_VERSION,
     PROMPT_VERSION,
     LetterResult,
+    Verification,
     WriterError,
     WriterResult,
     write_draft,
@@ -462,8 +463,9 @@ def draft(
 ) -> None:
     """Brouillon rédigé par le LLM et corrigé, sans rendu (privé : texte du brouillon).
 
-    Le brouillon est vérifié et corrigé au plus `cv.llm.max_repairs` fois ; les rejets restants
-    sont comptés (code 6) mais le fichier est écrit : `render` les remplacera ou retirera.
+    Le LLM vérifie son brouillon au plus `cv.llm.max_tool_calls` fois (boucle d'outil) ; les
+    rejets restants sont comptés (code 6) mais le fichier est écrit : `render` les remplacera ou
+    retirera.
     """
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
     if not cv_cfg.llm.enabled:
@@ -496,9 +498,9 @@ def draft(
     usage = _total_usage(written, written_letter)
     typer.echo(
         f"brouillon rédigé{' avec lettre' if written_letter else ''} : {usage.calls} appel(s), "
-        f"{usage.calls - (2 if written_letter else 1)} correction(s), {remaining} rejet(s) "
-        f"restant(s) (premier jet : {first}), {usage.prompt_tokens} jeton(s) en entrée, "
-        f"{usage.completion_tokens} en sortie",
+        f"{written.verifications} vérification(s) ({OUTCOMES[written.outcome]}), {remaining} "
+        f"rejet(s) restant(s) (premier jet : {first}), {usage.prompt_tokens} jeton(s) en entrée, "
+        f"{usage.completion_tokens} en sortie{_cost_text(usage)}",
         err=output is None,
     )
     if remaining:
@@ -604,13 +606,20 @@ def make(
     if written is not None:
         usage = _total_usage(written, written_letter)
         typer.echo(
-            f"LLM : {usage.calls} appel(s), {usage.calls - (2 if written_letter else 1)} "
-            f"correction(s), {usage.prompt_tokens} jeton(s) en entrée, "
-            f"{usage.completion_tokens} en sortie ; lettre : "
+            f"LLM : {usage.calls} appel(s), {written.verifications} vérification(s) "
+            f"({OUTCOMES[written.outcome]}), {usage.prompt_tokens} jeton(s) en entrée, "
+            f"{usage.completion_tokens} en sortie{_cost_text(usage)} ; lettre : "
             f"{report['letter']['kept']} paragraphe(s) conservé(s) sur {len(draft.letter)}"
         )
     if rendered.rejections:
         raise typer.Exit(EXIT_REJECTIONS)
+
+
+OUTCOMES = {
+    "submitted": "brouillon soumis",
+    "best": "meilleur brouillon vérifié retenu",
+    "base": "repli sur la sélection sans LLM",
+}
 
 
 def _total_usage(written: WriterResult, written_letter: LetterResult | None) -> Usage:
@@ -619,7 +628,14 @@ def _total_usage(written: WriterResult, written_letter: LetterResult | None) -> 
         usage.calls += part.calls
         usage.prompt_tokens += part.prompt_tokens
         usage.completion_tokens += part.completion_tokens
+        if part.cost is not None:
+            usage.cost = (usage.cost or 0.0) + part.cost
     return usage
+
+
+def _cost_text(usage: Usage) -> str:
+    """Coût estimé : seulement s'il est donné par le serveur (sinon non renseigné)."""
+    return f", coût estimé {usage.cost:.4f} crédit(s)" if usage.cost is not None else ""
 
 
 def _prompt_versions(written_letter: LetterResult | None) -> str:
@@ -638,6 +654,9 @@ def _llm_report(
         "calls": usage.calls,
         "tokens_in": usage.prompt_tokens,
         "tokens_out": usage.completion_tokens,
+        "verifications": written.verifications,
+        "outcome": written.outcome,
+        "cost": round(usage.cost, 6) if usage.cost is not None else None,
     }
 
 
@@ -681,17 +700,17 @@ def _write(
         raise _fail("rédaction LLM : clé ou modèle manquant")  # et la config l'excluent déjà
     cache = LinesCache(DEFAULT_CACHE_PATH)
 
-    def check(candidate: Draft) -> list[Rejection]:
+    def verify(candidate: Draft) -> Verification:
         found = _verify(resolved, cv_cfg, source, candidate, info)
-        found += check_layout(
+        layout = layout_feedback(
             candidate, source, order=cv_cfg.order, key_max=cv_cfg.key_max, cache=cache
         )
-        return found
-
-    def lines_of(candidate: Draft) -> dict[str, int]:
-        return reformulation_lines(
-            candidate, source, order=cv_cfg.order, key_max=cv_cfg.key_max, cache=cache
-        )
+        if layout.page1_excess:
+            found.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
+        elif layout.free_lines is None:
+            element = f"{max(1, layout.page2_excess_lines)} ligne(s) en trop"
+            found.append(Rejection("achievements", LAYOUT_CONTROL, element))
+        return Verification(found, layout)
 
     try:
         return write_draft(
@@ -701,9 +720,9 @@ def _write(
             model=llm.model,
             temperature=llm.temperature,
             max_tokens=llm.max_tokens,
-            max_repairs=llm.max_repairs,
-            check=check,
-            measure_reformulations=lines_of,
+            max_tool_calls=llm.max_tool_calls,
+            max_total_tokens=llm.max_total_tokens,
+            verify=verify,
         )
     except WriterError as exc:
         raise _fail(f"{exc} ; utiliser --no-llm ou changer de modèle") from None
@@ -844,7 +863,7 @@ def _write_letter(
             model=llm.model,
             temperature=llm.temperature,
             max_tokens=llm.max_tokens,
-            max_repairs=llm.max_repairs,
+            max_repairs=llm.max_tool_calls,
             check=check,
         )
     except WriterError as exc:

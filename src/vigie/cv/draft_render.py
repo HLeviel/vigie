@@ -590,6 +590,37 @@ def _selection(
     return key, others, views, measure_views(cv, language, list(views.values()), cache)
 
 
+@dataclass(frozen=True)
+class LayoutFeedback:
+    """Ce que la composition d'un brouillon apprend au LLM (outil de vérification, section 9)."""
+
+    page1_excess: bool  # la page 1 déborde
+    page2_excess_lines: int  # lignes en trop en page 2 (0 si elle tient)
+    free_lines: int | None  # lignes entières libres en page 2 (``None`` si elle déborde)
+    lines: dict[str, int]  # lignes mesurées de chaque accomplissement choisi, par ``id``
+
+
+def layout_feedback(
+    draft: Draft,
+    cv: CvSource,
+    *,
+    order: Order = "recent_first",
+    key_max: int = 3,
+    cache: LinesCache | None = None,
+) -> LayoutFeedback:
+    """Compose le brouillon tel qu'il est écrit, en mémoire, sans rien retirer."""
+    plan = plan_draft(draft, cv, [], key_max=key_max, letter_max_words=0)
+    key, others, views, measures = _selection(plan, cv, draft.language, order, cache)
+    composition = _compose(cv, draft.language, plan.page1, key, others, views)
+    lines = {p.id: measures.lines[p.id] for p in [*key, *others]}
+    if not composition.page1_ok:
+        return LayoutFeedback(True, 0, None, lines)
+    if composition.late or composition.pages != 2 or composition.free_pt is None:
+        return LayoutFeedback(False, _excess(measures, key, others), None, lines)
+    free = math.floor(composition.free_pt / measures.budget.line_pt)
+    return LayoutFeedback(False, 0, free, lines)
+
+
 def check_layout(
     draft: Draft,
     cv: CvSource,
@@ -600,29 +631,13 @@ def check_layout(
 ) -> list[Rejection]:
     """Contrôle « Mise en page » de ``verify`` : compose le brouillon tel qu'il est écrit, en
     mémoire, sans rien retirer. Un accomplissement inconnu est ignoré (rejeté par « Sources »)."""
-    plan = plan_draft(draft, cv, [], key_max=key_max, letter_max_words=0)
-    key, others, views, measures = _selection(plan, cv, draft.language, order, cache)
-    composition = _compose(cv, draft.language, plan.page1, key, others, views)
-    if not composition.page1_ok:
+    feedback = layout_feedback(draft, cv, order=order, key_max=key_max, cache=cache)
+    if feedback.page1_excess:
         return [Rejection("page1", LAYOUT_CONTROL, "déborde")]
-    if composition.late or composition.pages != 2:
-        element = f"{_excess(measures, key, others)} ligne(s) en trop"
+    if feedback.page2_excess_lines or feedback.free_lines is None:
+        element = f"{max(1, feedback.page2_excess_lines)} ligne(s) en trop"
         return [Rejection("achievements", LAYOUT_CONTROL, element)]
     return []
-
-
-def reformulation_lines(
-    draft: Draft,
-    cv: CvSource,
-    *,
-    order: Order = "recent_first",
-    key_max: int = 3,
-    cache: LinesCache | None = None,
-) -> dict[str, int]:
-    """Lignes mesurées des reformulations du brouillon, par ``id`` source (retour au LLM)."""
-    plan = plan_draft(draft, cv, [], key_max=key_max, letter_max_words=0)
-    key, others, _, measures = _selection(plan, cv, draft.language, order, cache)
-    return {p.id: measures.lines[p.id] for p in [*key, *others] if p.condensed}
 
 
 def render_draft(
@@ -639,8 +654,9 @@ def render_draft(
 ) -> RenderedDraft:
     """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV.
 
-    ``llm`` (``model``, ``prompt_version``, ``calls``, ``tokens_in``, ``tokens_out``) alimente les
-    clés ``llm`` et ``tokens`` du rapport ; ``None`` sans LLM.
+    ``llm`` (``model``, ``prompt_version``, ``calls``, ``tokens_in``, ``tokens_out``,
+    ``verifications``, ``outcome``, ``cost``) alimente les clés ``llm`` et ``tokens`` du rapport ;
+    ``None`` sans LLM.
     """
     language: Language = draft.language
     plan = plan_draft(draft, cv, rejections, key_max=key_max, letter_max_words=letter_max_words)
@@ -716,7 +732,13 @@ def render_draft(
             for r in [*rejections, *layout_rejections]
         ],
         "llm": (
-            {"model": llm["model"], "prompt_version": llm["prompt_version"]}
+            {
+                "model": llm["model"],
+                "prompt_version": llm["prompt_version"],
+                "verifications": llm["verifications"],
+                "outcome": llm["outcome"],
+                "cost": llm["cost"],
+            }
             if llm is not None
             else None
         ),
