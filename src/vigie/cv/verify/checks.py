@@ -25,6 +25,7 @@ from vigie.cv.source import (
     Achievement,
     CvSource,
     ExperienceLine,
+    Job,
     SummarySource,
 )
 from vigie.cv.verify.entities import tokens, unknown_entities
@@ -46,9 +47,11 @@ LENGTH = "Longueur"
 PINS = "Épingles"
 
 OFFER_SOURCE = "offer"
-MAX_REFORMULATION_WORDS = 40
+MAX_EXPERIENCE_WORDS = 25
 DEFAULT_LETTER_MAX_WORDS = 250
 DEFAULT_KEY_MAX = 3
+DEFAULT_EXPERIENCE_MAX = 4
+MODELS = "Modèles"
 _HEADLINE_FUNCTION_WORDS = frozenset(
     "de du des la le les et en d l a au aux the of and for in to with".split()
 )
@@ -82,6 +85,11 @@ class Facts:
     entity_text: str = ""  # noms propres supplémentaires (employeur, offre), jamais des chiffres
 
 
+def max_source_words(item: Achievement) -> int:
+    """Mots de la source d'une condensation : le plus long de `text` et `text_en`."""
+    return max(len(item.text.split()), len((item.text_en or "").split()))
+
+
 def _merge(facts: Iterable[Facts]) -> Facts:
     items = list(facts)
     return Facts(
@@ -100,21 +108,24 @@ class _Verifier:
         key_max: int,
         letter_max_words: int,
         extra_skills: Iterable[str],
+        experience_max: int,
     ) -> None:
         self.draft, self.cv, self.offer = draft, cv, offer
         self.key_max, self.letter_max_words = key_max, letter_max_words
+        self.experience_max = experience_max
         self.vocabulary = SkillVocabulary(cv, [*extra_skills, *draft.gaps])
         self.rejections: list[Rejection] = []
         self._seen: set[Rejection] = set()
         self.jobs = {job.id: job for job in cv.career}
         self.achievements = {item.id: item for item in cv.achievements}
         self.summary = {item.id: item for item in cv.summary}
-        # Les lignes d'expérience peuvent nourrir l'accroche (section 4) : elles s'y citent comme
-        # les phrases sources, mais pas dans la lettre.
-        self.headline_sources: dict[str, SummarySource | ExperienceLine] = {
+        # Modèles de la page 1 (accroche et lignes d'expérience) : ils se citent entre eux, avec les
+        # accomplissements et les emplois (section 3), mais pas dans la lettre.
+        self.templates: dict[str, SummarySource | ExperienceLine] = {
             **{item.id: item for item in cv.summary},
             **{item.id: item for item in cv.experience},
         }
+        self.page1_sources = frozenset([*self.templates, *self.achievements, *self.jobs])
         self.languages = frozenset(
             skill
             for language in cv.languages
@@ -147,14 +158,33 @@ class _Verifier:
         return Facts(text, skills, self.jobs[item.job].employer)
 
     def summary_facts(self, source_id: str) -> Facts:
-        text = self.headline_sources[source_id].text
+        text = self.templates[source_id].text
         return Facts(text, self.vocabulary.skills_in(text))
 
+    def job_facts(self, job: Job) -> Facts:
+        years = "" if job.start == UNKNOWN_MONTH else job.start[:4]
+        end = job.end[:4] if job.end else ""
+        text = " ".join(
+            part for part in (job.title, job.description, " ".join(job.sectors), years, end) if part
+        )
+        return Facts(text, self.vocabulary.skills_in(text), job.employer)
+
     def cv_facts(self, source_id: str) -> Facts:
-        """Faits d'une source déjà reconnue comme existante (accroche ou accomplissement)."""
-        if source_id in self.headline_sources:
+        """Faits d'une source déjà reconnue comme existante (modèle, accomplissement ou emploi)."""
+        if source_id in self.templates:
             return self.summary_facts(source_id)
+        if source_id in self.jobs:
+            return self.job_facts(self.jobs[source_id])
         return self.achievement_facts(self.achievements[source_id])
+
+    def template_texts(self, source_ids: Iterable[str]) -> list[str]:
+        """Textes recopiables tels quels : ceux des modèles cités (français et anglais)."""
+        texts: list[str] = []
+        for source_id in source_ids:
+            if source_id in self.templates:
+                item = self.templates[source_id]
+                texts += [item.text, getattr(item, "text_en", None) or ""]
+        return texts
 
     # --- contrôles d'une phrase ------------------------------------------------------------
 
@@ -183,6 +213,13 @@ class _Verifier:
     def run(self) -> list[Rejection]:
         self.check_headline()
         self.check_summary()
+        self.check_experience()
+        self.check_selection("education", self.draft.education, {e.id for e in self.cv.education})
+        self.check_selection(
+            "certifications",
+            self.draft.certifications,
+            {c.id for c in self.cv.certifications},
+        )
         self.check_highlights()
         self.check_skills()
         self.check_layout()
@@ -205,12 +242,37 @@ class _Verifier:
     def check_summary(self) -> None:
         for index, line in enumerate(self.draft.summary):
             path = f"summary[{index}]"
-            valid = self.cited(path, line.sources, allowed=self.headline_sources)
-            if valid and not self.is_verbatim(
-                line.text, [self.headline_sources[s].text for s in valid]
-            ):
-                facts = _merge(self.summary_facts(source_id) for source_id in valid)
+            valid = self.cited(path, line.sources, allowed=self.page1_sources)
+            if valid and not self.is_verbatim(line.text, self.template_texts(valid)):
+                facts = _merge(self.cv_facts(source_id) for source_id in valid)
                 self.check_text(f"{path}.text", line.text, facts)
+
+    def check_experience(self) -> None:
+        """Lignes d'expérience (section 3) : de 1 à `experience_max`, sources citées, 25 mots."""
+        lines = self.draft.experience
+        limit = self.experience_max if self.cv.experience else 0
+        if len(lines) > limit:
+            self.reject("experience", MODELS, f"{len(lines)} > {limit}")
+        elif self.cv.experience and not lines:
+            self.reject("experience", MODELS, "aucune ligne")
+        for index, line in enumerate(lines):
+            path = f"experience[{index}]"
+            valid = self.cited(path, line.sources, allowed=self.page1_sources)
+            if not valid or self.is_verbatim(line.text, self.template_texts(valid)):
+                continue
+            words = len(line.text.split())
+            if words > MAX_EXPERIENCE_WORDS:
+                self.reject(f"{path}.text", LENGTH, f"{words} mots > {MAX_EXPERIENCE_WORDS}")
+            facts = _merge(self.cv_facts(source_id) for source_id in valid)
+            self.check_text(f"{path}.text", line.text, facts)
+
+    def check_selection(self, name: str, chosen: list[str], known: set[str]) -> None:
+        """Formation ou certifications choisies par `id` : connues, sans doublon."""
+        seen: set[str] = set()
+        for index, item_id in enumerate(chosen):
+            if item_id not in known or item_id in seen:
+                self.reject(f"{name}[{index}]", SOURCES, item_id)
+            seen.add(item_id)
 
     def check_highlights(self) -> None:
         for index, job_id in enumerate(self.draft.highlights.jobs):
@@ -263,17 +325,24 @@ class _Verifier:
         item = self.achievements[choice.source]
         if choice.text is None or self.is_verbatim(choice.text, [item.text, item.text_en or ""]):
             return
-        words = len(choice.text.split())
-        if words > MAX_REFORMULATION_WORDS:
-            self.reject(f"{path}.text", LENGTH, f"{words} mots > {MAX_REFORMULATION_WORDS}")
+        words, longest = len(choice.text.split()), max_source_words(item)
+        if words > longest:  # condensation libre, mais jamais plus longue que sa source
+            self.reject(f"{path}.text", LENGTH, f"{words} mots > {longest}")
         self.check_text(f"{path}.text", choice.text, self.achievement_facts(item))
 
     def check_pins(self) -> None:
-        """Un accomplissement épinglé figure dans tout CV produit (section 3, « Épingles »)."""
+        """Un élément épinglé figure dans tout CV produit (section 3, « Épingles »)."""
         chosen = {c.source for c in (*self.draft.key_achievements, *self.draft.achievements)}
         for item_id in self.cv.pinned_achievements():
             if item_id not in chosen:
                 self.reject("achievements", PINS, item_id)
+        for name, items, picked in (
+            ("education", self.cv.education, self.draft.education),
+            ("certifications", self.cv.certifications, self.draft.certifications),
+        ):
+            for item in items:
+                if item.pin and item.id not in picked:
+                    self.reject(name, PINS, item.id)
 
     def check_letter(self) -> None:
         total = 0
@@ -299,6 +368,7 @@ class _Verifier:
 
     def check_gaps(self) -> None:
         generated = [self.draft.headline, *(line.text for line in self.draft.summary)]
+        generated += [line.text for line in self.draft.experience]
         generated += [
             c.text for c in (*self.draft.key_achievements, *self.draft.achievements) if c.text
         ]
@@ -339,6 +409,7 @@ def verify_draft(
     key_max: int = DEFAULT_KEY_MAX,
     letter_max_words: int = DEFAULT_LETTER_MAX_WORDS,
     extra_skills: Iterable[str] = (),
+    experience_max: int = DEFAULT_EXPERIENCE_MAX,
 ) -> list[Rejection]:
     """Rejets du brouillon (liste vide : aucun).
 
@@ -347,4 +418,6 @@ def verify_draft(
     ``extra_skills`` complète le vocabulaire de compétences (par exemple celles du profil) : une
     compétence reconnue mais absente de la source est rejetée.
     """
-    return _Verifier(draft, cv, offer, key_max, letter_max_words, extra_skills).run()
+    return _Verifier(
+        draft, cv, offer, key_max, letter_max_words, extra_skills, experience_max
+    ).run()

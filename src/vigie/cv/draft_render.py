@@ -22,7 +22,7 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
@@ -42,6 +42,9 @@ from vigie.cv.render import (
     compile_pdf,
     experience_text,
     header_items,
+    page1_certifications,
+    page1_education,
+    page1_experience,
     period,
     query_marks,
     reference_page1,
@@ -49,7 +52,7 @@ from vigie.cv.render import (
     template_version,
 )
 from vigie.cv.schema import Draft, LetterParagraph
-from vigie.cv.source import Achievement, CvSource
+from vigie.cv.source import Achievement, Certification, CvSource, Education
 from vigie.cv.verify import Rejection
 from vigie.match.profile import canonical_skill
 
@@ -79,6 +82,7 @@ class _Parsed:
 
     headline: bool = False
     summary: bool = False
+    experience: bool = False
     letter_total: bool = False
     fields: dict[tuple[str, int], set[str]] = field(default_factory=dict)
     highlight_jobs: set[int] = field(default_factory=set)
@@ -96,6 +100,8 @@ def _parse(rejections: list[Rejection]) -> _Parsed:
             parsed.headline = True
         elif path == "letter":
             parsed.letter_total = True
+        elif path == "experience":  # trop de lignes, ou aucune : retour au modèle
+            parsed.experience = True
         elif highlight := _HIGHLIGHT.match(path):
             target = (
                 parsed.highlight_jobs if highlight["kind"] == "jobs" else parsed.highlight_terms
@@ -104,6 +110,8 @@ def _parse(rejections: list[Rejection]) -> _Parsed:
         elif found := _INDEXED.match(path):
             if found["name"] == "summary":
                 parsed.summary = True
+            elif found["name"] == "experience":
+                parsed.experience = True
             key = (found["name"], int(found["index"]))
             parsed.fields.setdefault(key, set()).add(found["field"] or "")
     return parsed
@@ -118,6 +126,10 @@ class Plan:
     others: tuple[Placed, ...]
     letter: tuple[LetterParagraph, ...]
     gaps: tuple[str, ...]
+    experience_sources: tuple[tuple[str, ...], ...]  # sources de chaque ligne d'expérience gardée
+    droppable: tuple[
+        tuple[str, str], ...
+    ]  # (rubrique, `id`) non épinglés, moins pertinents d'abord
     fallbacks: dict[str, bool]
     kept_texts: int  # reformulations conservées
     replaced_texts: int  # reformulations remplacées par le texte source
@@ -149,6 +161,23 @@ def _skills(draft: Draft, cv: CvSource, parsed: _Parsed) -> tuple[tuple[str, tup
         if items:
             lines.append((line.group, tuple(items)))
     return tuple(lines)
+
+
+def _picked(
+    name: str, wanted: list[str], items: Sequence[Education | Certification], parsed: _Parsed
+) -> tuple[tuple[str, ...], list[tuple[str, str]]]:
+    """Formation ou certifications retenues, dans l'ordre du CV : les choisies valides et toutes
+    les épinglées. Renvoie aussi les non épinglées, la dernière citée (la moins pertinente) d'abord.
+    """
+    known = {item.id for item in items}
+    chosen: list[str] = []
+    for index, item_id in enumerate(wanted):
+        if item_id in known and item_id not in chosen and not parsed.at(name, index):
+            chosen.append(item_id)
+    pinned = {item.id for item in items if item.pin}
+    kept = tuple(item.id for item in items if item.id in pinned or item.id in chosen)
+    droppable = [(name, item_id) for item_id in reversed(chosen) if item_id not in pinned]
+    return kept, droppable
 
 
 def _choices(
@@ -213,7 +242,23 @@ def plan_draft(
         for index, term in enumerate(draft.highlights.terms)
         if term and index not in parsed.highlight_terms
     )
-    page1 = Page1(headline, summary, skills or reference.skills, bold_jobs, bold_terms)
+    # Lignes d'expérience : une ligne rejetée, trop de lignes ou aucune ligne : retour au modèle
+    # complet du CV de référence (None).
+    generated = bool(draft.experience) and bool(cv.experience) and not parsed.experience
+    education, dropped_education = _picked("education", draft.education, cv.education, parsed)
+    certifications, dropped_certs = _picked(
+        "certifications", draft.certifications, cv.certifications, parsed
+    )
+    page1 = Page1(
+        headline,
+        summary,
+        skills or reference.skills,
+        bold_jobs,
+        bold_terms,
+        experience=tuple(line.text for line in draft.experience) if generated else None,
+        education=education,
+        certifications=certifications,
+    )
 
     letter = [
         paragraph for index, paragraph in enumerate(draft.letter) if not parsed.at("letter", index)
@@ -229,9 +274,12 @@ def plan_draft(
         tuple(others),
         tuple(letter),
         gaps,
+        tuple(tuple(line.sources) for line in draft.experience) if generated else (),
+        tuple([*dropped_certs, *dropped_education]),
         {
             "headline": parsed.headline,
             "summary": parsed.summary,
+            "experience": not generated and bool(cv.experience),
             "skills": not skills,
         },
         kept,
@@ -297,10 +345,35 @@ def _sections(
     return [part(labels["achievements"], others)]  # vide : la page 2 existe toujours
 
 
-def _page1_candidates(page1: Page1, cv: CvSource) -> list[tuple[str, Page1]]:
+def _page1_candidates(
+    page1: Page1, cv: CvSource, droppable: tuple[tuple[str, str], ...]
+) -> list[tuple[str, Page1]]:
+    """Page 1 de plus en plus prudentes : brouillon, sans gras, lignes d'expérience du modèle,
+    modèles complets, puis formation et certifications non épinglées retirées une à une (la moins
+    pertinente d'abord)."""
     plain = replace(page1, bold_jobs=frozenset(), bold_terms=())
-    reference = reference_page1(cv)
-    candidates = [("brouillon", page1), ("sans gras", plain), ("référence", reference)]
+    templates = replace(plain, experience=None)
+    reference = replace(
+        reference_page1(cv), education=page1.education, certifications=page1.certifications
+    )
+    candidates = [
+        ("brouillon", page1),
+        ("sans gras", plain),
+        ("modèles", templates),
+        ("référence", reference),
+    ]
+    current = reference
+    for name, item_id in droppable:
+        if name == "education":
+            current = replace(
+                current, education=tuple(i for i in current.education or () if i != item_id)
+            )
+        else:
+            current = replace(
+                current,
+                certifications=tuple(i for i in current.certifications or () if i != item_id),
+            )
+        candidates.append(("référence réduite", current))
     unique: list[tuple[str, Page1]] = []
     for name, candidate in candidates:
         if all(candidate != other for _, other in unique):
@@ -353,9 +426,10 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
         out += ["", " · ".join(contact)]
     if page1.summary:
         out += ["", _escape(" ".join(page1.summary))]
-    if cv.experience:
+    experience = page1_experience(cv, page1, language)
+    if experience:
         out += ["", f"## {labels['experience']}", ""]
-        out += [f"- {_escape(experience_text(item, language))}" for item in cv.experience]
+        out += [f"- {_escape(text)}" for text in experience]
     out += ["", f"## {labels['career']}", ""]
     for job in cv.career:
         employer = _escape(job.employer)
@@ -373,16 +447,17 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
             f"- **{_escape(name)}** : {_escape(', '.join(items))}" for name, items in page1.skills
         ]
         out.append("")
-    if cv.education:
+    education = page1_education(cv, page1)
+    if education:
         out += [f"## {labels['education']}", ""]
         out += [
-            f"- {_escape(e.degree)} — {_escape(e.school)}{_year_suffix(e.year)}"
-            for e in cv.education
+            f"- {_escape(e.degree)} — {_escape(e.school)}{_year_suffix(e.year)}" for e in education
         ]
         out.append("")
-    if cv.certifications:
+    certifications = page1_certifications(cv, page1)
+    if certifications:
         out += [f"## {labels['certifications']}", ""]
-        out += [f"- {_escape(c.name)}{_year_suffix(c.year)}" for c in cv.certifications]
+        out += [f"- {_escape(c.name)}{_year_suffix(c.year)}" for c in certifications]
         out.append("")
     if cv.languages:
         out += [f"## {labels['languages']}", ""]
@@ -528,7 +603,7 @@ def render_draft(
 
     pinned = frozenset(cv.pinned_achievements())
     layout_rejections: list[Rejection] = []
-    candidates = _page1_candidates(plan.page1, cv)
+    candidates = _page1_candidates(plan.page1, cv, plan.droppable)
     level = 0
     while True:
         composition = _compose(cv, language, candidates[level][1], key, others, views)
@@ -561,10 +636,10 @@ def render_draft(
         "language": language,
         "layout": "key_first" if key else "chronological",
         "rationale": draft.rationale,
-        # Lignes d'expérience : recopiées telles quelles, jamais réécrites (section 3).
-        "experience": [
-            {"id": item.id, "text": experience_text(item, language)} for item in cv.experience
-        ],
+        # Lignes d'expérience affichées, avec leurs sources (le modèle si aucune n'est retenue).
+        "experience": _experience_report(cv, language, page1, plan),
+        "education": [e.id for e in page1_education(cv, page1)],
+        "certifications": [c.id for c in page1_certifications(cv, page1)],
         # Activités : recopiées telles quelles, jamais transmises au LLM (section 3).
         "activities": activities_texts(cv, language),
         "pinned": sorted(pinned),
@@ -613,6 +688,20 @@ def render_draft(
         (*rejections, *layout_rejections),
         plan.letter,
     )
+
+
+def _experience_report(
+    cv: CvSource, language: Language, page1: Page1, plan: Plan
+) -> list[dict[str, Any]]:
+    if page1.experience is None:
+        return [
+            {"text": experience_text(item, language), "sources": [item.id]}
+            for item in cv.experience
+        ]
+    return [
+        {"text": text, "sources": list(sources)}
+        for text, sources in zip(page1.experience, plan.experience_sources, strict=True)
+    ]
 
 
 def report_json(report: Mapping[str, Any]) -> str:

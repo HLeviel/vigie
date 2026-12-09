@@ -20,7 +20,7 @@ from typing import Literal
 
 from vigie.cv.draft_render import Order
 from vigie.cv.measure import Measures, Page2Budget
-from vigie.cv.render import Language, achievement_text
+from vigie.cv.render import Language, achievement_text, experience_text
 from vigie.cv.schema import Draft
 from vigie.cv.source import Achievement, CvSource
 from vigie.match.config import WeightsConfig
@@ -218,6 +218,12 @@ def base_draft(
             "language": language,
             "headline": cv.identity.headline,
             "summary": [{"text": s.text, "sources": [s.id]} for s in cv.summary],
+            "experience": [
+                {"text": experience_text(item, language), "sources": [item.id]}
+                for item in cv.experience
+            ],
+            "education": [e.id for e in cv.education],
+            "certifications": [c.id for c in cv.certifications],
             "highlights": {"jobs": top_jobs, "terms": terms},
             "skills": skills,
             "layout": selection.layout,

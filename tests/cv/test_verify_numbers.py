@@ -122,7 +122,7 @@ SOURCE_TEXT = "Moteur sur 12 clients, 40 000 documents, 1,5 point, 30 % de gain,
 def test_a_number_absent_from_the_sources_is_always_rejected(n: int) -> None:
     from tests.cv.verify_helpers import draft
 
-    verifier = _Verifier(draft(), CV, None, 3, 250, [])
+    verifier = _Verifier(draft(), CV, None, 3, 250, [], 4)
     facts = Facts(SOURCE_TEXT)
     verifier.check_text("p", f"Amélioration de {n} unités", facts)
     present = n in {12, 40000, 30, 2021}  # 1,5 ne rend pas le nombre 1 « présent »
@@ -140,7 +140,7 @@ def test_any_formatting_of_a_source_number_is_accepted(n: int) -> None:
 
     grouped = f"{n:,}".replace(",", " ")
     variants = [str(n), grouped, grouped.replace(" ", " "), grouped.replace(" ", " ")]
-    verifier = _Verifier(draft(), CV, None, 3, 250, [])
+    verifier = _Verifier(draft(), CV, None, 3, 250, [], 4)
     for source in variants:
         for candidate in variants:
             verifier.check_text("p", f"Gain de {candidate}", Facts(f"Gain de {source}"))

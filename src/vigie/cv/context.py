@@ -25,6 +25,7 @@ from vigie.cv.render import (
 )
 from vigie.cv.select import Relevance, Selection
 from vigie.cv.source import CvSource
+from vigie.cv.verify.checks import MAX_EXPERIENCE_WORDS
 from vigie.match.scoring import ScoreDetails
 from vigie.match.text import clean_text, truncate
 from vigie.radar.models import Offer
@@ -181,8 +182,9 @@ def build_context(
         ],
         "constraints": {
             "key_max": cv_cfg.key_max,
+            "experience_max": cv_cfg.experience_max,
+            "experience_max_words": MAX_EXPERIENCE_WORDS,
             "order": cv_cfg.order,
             "letter": {"enabled": cv_cfg.letter.enabled, "max_words": cv_cfg.letter.max_words},
-            "reformulation_max_words": 40,
         },
     }

@@ -283,6 +283,7 @@ def _verify(
         key_max=cv_cfg.key_max,
         letter_max_words=cv_cfg.letter.max_words,
         extra_skills=extra,
+        experience_max=cv_cfg.experience_max,
     )
 
 

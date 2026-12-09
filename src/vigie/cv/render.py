@@ -20,7 +20,9 @@ from vigie.cv.source import (
     UNKNOWN_YEAR,
     Achievement,
     Activity,
+    Certification,
     CvSource,
+    Education,
     ExperienceLine,
     Identity,
     Job,
@@ -184,9 +186,12 @@ def achievement_view(cv: CvSource, item: Achievement, language: Language) -> Ach
 
 @dataclass(frozen=True)
 class Page1:
-    """Ce qu'un brouillon peut changer en page 1 : titre, accroche, compétences et gras.
+    """Ce qu'un brouillon peut changer en page 1 : titre, accroche, lignes d'expérience,
+    compétences, formation et certifications choisies, et gras.
 
-    Le parcours (emplois, formation, langues) n'y figure pas : il est toujours recopié du CV.
+    Le parcours (emplois) et les langues n'y figurent pas : ils sont toujours recopiés du CV.
+    ``None`` pour les lignes d'expérience, la formation ou les certifications : le modèle complet
+    du CV de référence (toutes les lignes, toute la formation).
     """
 
     headline: str
@@ -194,6 +199,25 @@ class Page1:
     skills: tuple[tuple[str, tuple[str, ...]], ...]
     bold_jobs: frozenset[str] = frozenset()
     bold_terms: tuple[str, ...] = ()
+    experience: tuple[str, ...] | None = None  # textes affichés
+    education: tuple[str, ...] | None = None  # `id` retenus
+    certifications: tuple[str, ...] | None = None  # `id` retenus
+
+
+def page1_experience(cv: CvSource, page1: Page1, language: Language) -> list[str]:
+    if page1.experience is not None:
+        return list(page1.experience)
+    return [experience_text(item, language) for item in cv.experience]
+
+
+def page1_education(cv: CvSource, page1: Page1) -> list[Education]:
+    keep = None if page1.education is None else set(page1.education)
+    return [e for e in cv.education if keep is None or e.id in keep]
+
+
+def page1_certifications(cv: CvSource, page1: Page1) -> list[Certification]:
+    keep = None if page1.certifications is None else set(page1.certifications)
+    return [c for c in cv.certifications if keep is None or c.id in keep]
 
 
 @dataclass(frozen=True)
@@ -271,14 +295,16 @@ def build_inputs(
         "identity": {"name": identity.name, "contact": header_items(identity)},
         "headline": page1.headline,
         "summary": list(page1.summary),
-        "experience": [experience_text(item, language) for item in cv.experience],
+        "experience": page1_experience(cv, page1, language),
         "career": [_job_data(job, language, page1) for job in cv.career],
         "skills": [{"name": name, "items": list(items)} for name, items in page1.skills],
         "education": [
             {"degree": e.degree, "school": e.school, "year": shown_year(e.year)}
-            for e in cv.education
+            for e in page1_education(cv, page1)
         ],
-        "certifications": [{"name": c.name, "year": shown_year(c.year)} for c in cv.certifications],
+        "certifications": [
+            {"name": c.name, "year": shown_year(c.year)} for c in page1_certifications(cv, page1)
+        ],
         "languages": [{"name": lang.name, "level": lang.level} for lang in cv.languages],
         "activities": activities_texts(cv, language),
         "achievements": [view.as_data() for view in achievements],

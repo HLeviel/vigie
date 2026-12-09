@@ -105,12 +105,15 @@ def test_without_experience_the_section_title_is_absent() -> None:
 
 
 def test_lines_are_never_rewritten_and_always_kept() -> None:
-    rewritten = draft(headline="Ingénieur", summary=[], skills=[])
+    rewritten = draft(headline="Ingénieur", summary=[], skills=[], experience=[])  # aucune ligne
     result = render_draft(rewritten, CV, check(rewritten), cache=LinesCache(None))
     page = flat_pages(result.pdf)[0]
     assert "12 ans en développement d'applications de données" in page
     assert "5 ans en conception d'outils d'IA" in page
-    english = draft(language="en")
+    english = draft(
+        language="en",
+        experience=[{"text": CV.experience[0].text_en, "sources": ["xp.prod"]}],
+    )
     page_en = flat_pages(render_draft(english, CV, check(english), cache=LinesCache(None)).pdf)[0]
     assert "12 years building tested and monitored data applications in production." in page_en
 
@@ -125,8 +128,11 @@ def test_markdown_has_the_section_before_the_career() -> None:
 
 def test_the_report_lists_the_lines() -> None:
     result = render_draft(draft(), CV, check(draft()), cache=LinesCache(None))
-    assert [item["id"] for item in result.report["experience"]] == ["xp.prod", "xp.ia"]
+    assert [item["sources"] for item in result.report["experience"]] == [["xp.prod"]]
     assert result.report["experience"][0]["text"].startswith("12 ans")
+    fallback = render_draft(draft(experience=[]), CV, [], cache=LinesCache(None))
+    assert [item["sources"] for item in fallback.report["experience"]] == [["xp.prod"], ["xp.ia"]]
+    assert fallback.report["fallbacks"]["experience"] is True
 
 
 # --- mesure et débordement ----------------------------------------------------------------------

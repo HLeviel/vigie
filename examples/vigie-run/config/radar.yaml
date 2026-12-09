@@ -73,6 +73,7 @@ digest:
 #   language: auto               # auto, fr ou en
 #   order: recent_first          # ordre chronologique de la page 2 : recent_first ou oldest_first
 #   key_max: 3                   # accomplissements au plus dans « Expériences clés pour ce poste »
+#   experience_max: 4            # lignes d'expérience au plus en page 1
 #   weights: { semantic: 0.7, lexical: 0.3 }
 #   letter: { enabled: true, max_words: 250 }
 #   llm:                         # rédaction par LLM (OpenRouter), désactivée par défaut ; modèle libre

@@ -53,6 +53,7 @@ class CvConfig(_Strict):
     # Ordre chronologique de la page 2 : du plus récent au plus ancien par défaut.
     order: Literal["recent_first", "oldest_first"] = "recent_first"
     key_max: int = Field(default=3, gt=0)  # accomplissements au plus dans la section clé
+    experience_max: int = Field(default=4, gt=0)  # lignes d'expérience au plus en page 1
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
     letter: LetterConfig = Field(default_factory=LetterConfig)
     llm: CvLlmConfig = Field(default_factory=CvLlmConfig)

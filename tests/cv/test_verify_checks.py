@@ -2,6 +2,7 @@ import pytest
 
 from tests.cv.verify_helpers import CV, OFFER, check, draft, found, letter, with_text
 from vigie.cv.verify import verify_draft
+from vigie.cv.verify.checks import max_source_words
 
 RAG = "ach.alpha-rag"
 TEAM = "ach.exemple-team"
@@ -23,13 +24,13 @@ def test_example_cv_drafts_with_verbatim_texts_always_pass() -> None:
 
 def test_unknown_and_misplaced_sources_are_rejected() -> None:
     d = draft(
-        summary=[{"text": "Ingénieur data et IA.", "sources": ["sum.9", "offer", RAG]}],
+        summary=[{"text": "Ingénieur data et IA.", "sources": ["sum.9", "offer", "job.inconnu"]}],
         achievements=[{"source": "ach.inconnu", "text": None}, {"source": "sum.1", "text": None}],
     )
     assert found(check(d)) == {
         ("Sources", "sum.9"),
         ("Sources", "offer"),
-        ("Sources", RAG),  # un accomplissement n'est pas une phrase d'accroche
+        ("Sources", "job.inconnu"),
         ("Sources", "ach.inconnu"),
         ("Sources", "sum.1"),
     }
@@ -221,7 +222,8 @@ def test_gaps_must_not_appear_in_the_cv() -> None:
 
 def test_length_limits() -> None:
     long_text = "Moteur RAG " + "rapide " * 40
-    assert ("Longueur", "42 mots > 40") in found(check(with_text(RAG, long_text)))
+    longest = max_source_words(next(i for i in CV.achievements if i.id == RAG))
+    assert ("Longueur", f"42 mots > {longest}") in found(check(with_text(RAG, long_text)))
     words = "Pourquoi ce poste. " + "Vos équipes recherchent des talents. " * 4
     two = letter((words, ["offer"]), (words, ["offer"]))
     assert check(two, letter_max_words=250) == []
@@ -231,9 +233,9 @@ def test_length_limits() -> None:
 
 def test_verbatim_text_is_not_a_reformulation() -> None:
     source = next(item for item in CV.achievements if item.id == "ach.alpha-agent")
-    assert len(source.text.split()) > 40
+    words = len(source.text.split())
     assert check(with_text(source.id, source.text)) == []
-    assert ("Longueur", f"{len(source.text.split()) + 1} mots > 40") in found(
+    assert ("Longueur", f"{words + 1} mots > {words}") in found(
         check(with_text(source.id, source.text + " Merci."))
     )
 
