@@ -57,6 +57,7 @@ def prepare(
     embedder: Embedder,
     cache: LinesCache | None = None,
     now: datetime | None = None,
+    with_scores: bool = True,
 ) -> Prepared:
     language = target_language(cv_cfg.language, offer)
     measures = measure(cv, language, cache)
@@ -64,7 +65,8 @@ def prepare(
         cv, offer, language, embedder, EmbeddingStore(store), cv_cfg.weights, now=now
     )
     selection = select_base(cv, measures, relevance, order=cv_cfg.order, key_max=cv_cfg.key_max)
-    evaluation, score = _evaluation(match_cfg, store, offer.uid)
+    # Sans score de ``match`` (évaluation sur données fictives) : ni profil lu, ni écart signalé.
+    evaluation, score = _evaluation(match_cfg, store, offer.uid) if with_scores else (None, None)
     missing = evaluation["missing_must_have"] if evaluation else []
     draft = base_draft(
         cv, offer, language, selection, relevance, missing_skills=missing, key_max=cv_cfg.key_max

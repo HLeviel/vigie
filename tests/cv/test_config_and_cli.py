@@ -41,7 +41,7 @@ def test_defaults_follow_the_spec() -> None:
     assert (
         cfg.llm.max_tool_calls == 4
         and cfg.llm.max_total_tokens == 40000
-        and cfg.llm.max_tokens == 3000
+        and cfg.llm.max_tokens == 8000
         and cfg.llm.temperature == 0.2
     )
 

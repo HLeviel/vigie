@@ -80,7 +80,9 @@ digest:
 #     enabled: false
 #     model: "<fournisseur>/<modèle>"   # identifiant OpenRouter, obligatoire si enabled
 #     temperature: 0.2
-#     max_tokens: 3000
+#     max_tokens: 8000              # par appel ; réponse coupée = erreur (jamais de repli)
 #     max_tool_calls: 4              # appels de verifier_brouillon au plus
 #     max_total_tokens: 40000        # jetons cumulés au plus sur toute la boucle
 #   verify: { llm_check: false }
+#   evaluation:                      # `vigie cv eval` : modèles comparés à la sélection sans LLM
+#     models: []                     # au moins deux, ex. [fournisseur/modele-a, fournisseur/modele-b]
