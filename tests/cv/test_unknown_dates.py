@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from tests.cv.make_helpers import invoke, prepare_environment
 from tests.cv.test_config_and_cli import write_config
 from tests.cv.test_source import MINIMAL
-from tests.cv.verify_helpers import CV, EXAMPLE_CV, check, draft, found, letter, with_text
+from tests.cv.verify_helpers import CV, EXAMPLE_CV, check, draft, found, letter, pick, with_text
 from vigie.cv.draft_render import render_draft, to_markdown
 from vigie.cv.measure import LinesCache
 from vigie.cv.render import (
@@ -103,7 +103,7 @@ def test_shown_values_never_expose_the_convention() -> None:
 
 @pytest.mark.parametrize(
     ("language", "job", "item"),
-    [("fr", "Jusqu'en 02/2015", "Jusqu'en 01/2012"), ("en", "Until 02/2015", "Until 01/2012")],
+    [("fr", "Jusqu'en 02/2015", "jusqu'en 01/2012"), ("en", "Until 02/2015", "until 01/2012")],
 )
 def test_full_cv_shows_until_and_no_year_for_the_degree(language: Any, job: str, item: str) -> None:
     text = text_of(full_cv_pdf(CV, language))
@@ -123,21 +123,21 @@ def test_certification_without_year_has_no_orphan_comma() -> None:
 
 def test_markdown_and_draft_pdf_show_until_without_the_convention() -> None:
     result = render_draft(
-        draft(achievements=[{"source": "ach.modele-nlp", "text": None}]),
+        draft(achievements=[pick("ach.modele-nlp")]),
         CV,
         check(draft()),
         cache=LinesCache(None),
     )
     assert "(Jusqu'en 02/2015)" in result.markdown
-    assert "Jusqu'en 01/2012" in result.markdown
+    assert "(jusqu'en 01/2012)" in result.markdown
     assert "- Baccalauréat scientifique — Lycée Exemple\n" in result.markdown
     assert "1970" not in result.markdown and "1970" not in text_of(result.pdf)
 
 
 def test_measure_is_computed_on_the_displayed_text() -> None:
     view = achievement_view(CV, NLP, "fr")
-    assert "Jusqu'en 01/2012" in view.meta and "1970" not in view.meta
-    assert view.fingerprint() != achievement_view(CV, NLP, "en").fingerprint()
+    assert "jusqu'en 01/2012" in view.dates and "1970" not in view.dates
+    assert view.title_part().key != achievement_view(CV, NLP, "en").title_part().key
 
 
 # --- tri ----------------------------------------------------------------------------------------

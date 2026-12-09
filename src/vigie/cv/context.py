@@ -18,7 +18,8 @@ from vigie.cv.config import CvConfig
 from vigie.cv.measure import Measures
 from vigie.cv.render import (
     Language,
-    achievement_text,
+    achievement_summary,
+    bullet_text,
     experience_text,
     shown_month,
     year_for_llm,
@@ -145,10 +146,20 @@ def build_context(
                 "start": shown_month(item.start),
                 "end": item.end,
                 "title": item.title,
-                "text": achievement_text(item, language),
+                "summary": achievement_summary(item, language),
+                "bullets": [
+                    {
+                        "id": bullet.id,
+                        "text": bullet_text(bullet, language),
+                        "lines": measures.parts[item.id].bullets[bullet.id],
+                    }
+                    for bullet in item.bullets
+                ],
                 "skills": item.skills,
                 "pinned": item.pin,  # toujours présent dans le brouillon (condensation permise)
-                "lines": measures.lines[item.id],
+                "lines": measures.lines[item.id],  # tout l'accomplissement, toutes les puces
+                "title_lines": measures.parts[item.id].title,
+                "summary_lines": measures.parts[item.id].summary,
                 "relevance": {"rank": relevance[item.id].rank, "score": relevance[item.id].score},
             }
             for item in cv.achievements

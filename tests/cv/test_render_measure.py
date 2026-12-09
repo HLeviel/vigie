@@ -38,7 +38,7 @@ def lines_in_pdf(cv: CvSource, language: str = "fr") -> dict[str, int]:
     if cv.activities:  # section « Activités » : dernière section du CV, hors des accomplissements
         flat = flat[: flat.index("ACTIVITÉS" if language == "fr" else "INTERESTS")]
     titles = [item.title for item in cv.achievements]
-    starts = [flat.index(title) for title in titles]
+    starts = [next(i for i, line in enumerate(flat) if line.startswith(title)) for title in titles]
     ends = [*starts[1:], len(flat)]
     return {
         item.id: end - start for item, start, end in zip(cv.achievements, starts, ends, strict=True)
@@ -53,7 +53,7 @@ def test_measured_lines_match_the_lines_in_the_pdf() -> None:
     in_pdf = lines_in_pdf(CV)
     # spec 1.2 : lignes = hauteur du bloc seule, sans espacement : exactement les lignes du PDF
     assert measures.lines == in_pdf
-    assert min(in_pdf.values()) == 3 and max(in_pdf.values()) >= 5  # de 3 à plusieurs lignes
+    assert min(in_pdf.values()) >= 3 and max(in_pdf.values()) >= 5  # de 3 à plusieurs lignes
 
 
 def test_measure_follows_the_width_of_the_page() -> None:
@@ -61,7 +61,7 @@ def test_measure_follows_the_width_of_the_page() -> None:
     text = (
         "identity: {name: A, headline: B}\n"
         "career: [{id: j, title: T, employer: E, start: 2020-01}]\n"
-        f"achievements: [{{id: a, job: j, start: 2020-02, title: Titre, text: '{long}'}}]\n"
+        f"achievements: [{{id: a, job: j, start: 2020-02, title: Titre, summary: '{long}'}}]\n"
     )
     cv = load_cv_text(text)
     lines = measure(cv, "fr").lines["a"]
@@ -111,10 +111,11 @@ def full_pages(cv: CvSource) -> list[list[str]]:
 def test_english_uses_text_en_when_it_exists() -> None:
     fr, en = measure(CV, "fr"), measure(CV, "en")
     views = {v.id: v for v in all_views(CV, "en")}
-    assert views["ach.alpha-rag"].text.startswith("Built a RAG engine")
-    assert views["ach.alpha-agent"].text == next(
-        a.text for a in CV.achievements if a.id == "ach.alpha-agent"
-    )  # pas de text_en : texte source
+    assert views["ach.alpha-rag"].summary.startswith("Built a RAG engine")
+    assert views["ach.alpha-rag"].bullets[0].text.startswith("Response time cut by 3x")
+    assert views["ach.alpha-agent"].summary == next(
+        a.summary for a in CV.achievements if a.id == "ach.alpha-agent"
+    )  # pas de summary_en : texte source
     assert fr.lines.keys() == en.lines.keys()
 
 
@@ -136,7 +137,7 @@ def test_cache_is_used_then_invalidated_by_text_language_and_template(
     assert (second.measured, second.cached) == (0, 17) and calls == []
     assert second.lines == first.lines and second.budget == first.budget
     # texte modifié : seule l'entrée concernée est refaite
-    changed = [a.model_copy(update={"text": a.text + " Suite."}) for a in CV.achievements[:1]]
+    changed = [a.model_copy(update={"summary": a.summary + " Suite."}) for a in CV.achievements[:1]]
     edited = CV.model_copy(update={"achievements": [*changed, *CV.achievements[1:]]})
     third = measure(edited, "fr", LinesCache(path))
     assert (third.measured, third.cached) == (1, 16) and len(calls) == 1
@@ -216,15 +217,16 @@ def test_special_characters_are_rendered_as_is_and_cannot_alter_the_template() -
         f"identity: {{name: 'Nom {nasty}', headline: 'Titre {nasty}'}}\n"
         f"career: [{{id: j, title: 'T {nasty}', employer: 'E {nasty}', start: 2020-01}}]\n"
         "achievements:\n"
-        f"  - {{id: a, job: j, start: 2020-02, title: 'Titre {nasty}', text: 'Texte {nasty}'}}\n"
+        f"  - {{id: a, job: j, start: 2020-02, title: 'Titre {nasty}', summary: 'Texte {nasty}',\n"
+        f"     bullets: [{{id: a.1, text: 'Puce {nasty}'}}]}}\n"
     )
     cv = load_cv_text(text)
     pages = pdf_pages(full_cv_pdf(cv, "fr"))
     assert len(pages) == 2  # la consigne Typst du texte n'a pas modifié la page
     flat = [" ".join(" ".join(page).split()) for page in pages]  # les longues lignes se replient
     assert f"Nom {nasty}" in flat[0]
-    assert f"Texte {nasty}" in flat[1]
-    assert measure(cv, "fr").lines["a"] >= 4
+    assert f"Texte {nasty}" in flat[1] and f"• Puce {nasty}" in flat[1]
+    assert measure(cv, "fr").lines["a"] >= 3
 
 
 def test_pdf_text_is_selectable_in_reading_order() -> None:

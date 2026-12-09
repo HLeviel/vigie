@@ -41,8 +41,16 @@ def valid_draft(cv_hash: str | None = None) -> dict[str, Any]:
         "highlights": {"jobs": ["job.freelance"], "terms": ["santé"]},
         "skills": [{"group": "IA", "items": ["rag", "embeddings"]}],
         "layout": "key_first",
-        "key_achievements": [{"source": "ach.alpha-rag", "text": None}],
-        "achievements": [{"source": "ach.exemple-team", "text": "Encadrement d'une équipe."}],
+        "key_achievements": [
+            {
+                "source": "ach.alpha-rag",
+                "summary": None,
+                "bullets": [{"source": "ach.alpha-rag.1", "text": None}],
+            }
+        ],
+        "achievements": [
+            {"source": "ach.exemple-team", "summary": "Encadrement d'une équipe.", "bullets": []}
+        ],
         "letter": [{"text": "Madame, Monsieur,", "sources": ["offer", "ach.alpha-rag"]}],
         "gaps": ["kubernetes"],
         "rationale": "Accomplissement ancien mais très pertinent : section clé.",
@@ -55,7 +63,7 @@ def dump(data: dict[str, Any]) -> str:
 
 def test_valid_draft_loads_and_matches_the_example_cv() -> None:
     draft = load_draft_text(dump(valid_draft()))
-    assert draft.layout == "key_first" and draft.key_achievements[0].text is None
+    assert draft.layout == "key_first" and draft.key_achievements[0].summary is None
     ensure_matches_cv(draft, load_cv_file(EXAMPLE_CV).cv_hash)
 
 
@@ -98,9 +106,15 @@ def removing(key: str) -> dict[str, Any]:
         (valid_draft() | {"summary": [{"text": "", "sources": ["sum.1"]}]}, "summary.0.text"),
         (valid_draft() | {"letter": [{"text": "x", "sources": []}]}, "letter.0.sources"),
         (valid_draft() | {"letter": [{"text": "x", "sources": ["Bad Id"]}]}, "letter.0.sources"),
-        (valid_draft() | {"achievements": [{"source": "x y", "text": None}]}, "achievements.0"),
-        (valid_draft() | {"achievements": [{"source": "ach.a", "text": ""}]}, "achievements.0"),
-        (valid_draft() | {"achievements": [{"source": "ach.a"}]}, "achievements.0.text"),
+        (
+            valid_draft() | {"achievements": [{"source": "x y", "summary": None, "bullets": []}]},
+            "achievements.0",
+        ),
+        (
+            valid_draft() | {"achievements": [{"source": "ach.a", "summary": "", "bullets": []}]},
+            "achievements.0",
+        ),
+        (valid_draft() | {"achievements": [{"source": "ach.a"}]}, "achievements.0.summary"),
         (valid_draft() | {"highlights": {"jobs": ["job.a"]}}, "highlights.terms"),
         (valid_draft() | {"skills": [{"group": "", "items": []}]}, "skills.0.group"),
         (removing("rationale"), "rationale"),

@@ -52,7 +52,7 @@ career:                           # parcours professionnel (page 1), du plus ré
     description: "Groupe d'assurance, équipe de modélisation."
     sectors: [assurance]
 
-achievements:                     # accomplissements (page 2), de une à quatre lignes environ
+achievements:                     # accomplissements (page 2) : résumé obligatoire, puces facultatives
   # --- Indépendant ---
   - id: ach.alpha-rag
     job: job.freelance
@@ -60,153 +60,220 @@ achievements:                     # accomplissements (page 2), de une à quatre 
     start: 2024-02
     end: 2024-09
     title: "Moteur de recherche documentaire RAG"
-    text: "Conception d'un moteur RAG sur 40 000 documents, temps de réponse divisé par 3."
+    summary: "Conception d'un moteur RAG sur 40 000 documents techniques."
+    summary_en: "Built a RAG engine over 40,000 technical documents."
     skills: [rag, python, aws]
-    text_en: "Built a RAG engine over 40,000 documents, cutting response time by 3x."
+    bullets:                      # facultatif : puces, sans compétences ; le LLM garde celles qui servent
+      - id: ach.alpha-rag.1
+        text: "Temps de réponse divisé par 3 grâce à un index hybride."
+        text_en: "Response time cut by 3x with a hybrid index."
+      - id: ach.alpha-rag.2
+        text: "Déploiement sur AWS Lambda et S3, coût mesuré par requête."
   - id: ach.alpha-agent
     job: job.freelance
     client: "Alpha Industrie"
     start: 2025-01
     end: 2025-06
     title: "Assistant de maintenance à base d'agents"
-    text: >
+    summary: >
       Conception d'un assistant à base d'agents LLM pour les techniciens de maintenance :
       recherche dans les manuels, aide au diagnostic et rédaction des comptes rendus
-      d'intervention. Déploiement sur AWS auprès de 25 techniciens, avec évaluation continue
-      des réponses sur un jeu de 200 questions annotées.
+      d'intervention.
     skills: [llm, rag, aws, python]
+    bullets:
+      - id: ach.alpha-agent.1
+        text: "Déploiement sur AWS auprès de 25 techniciens."
+      - id: ach.alpha-agent.2
+        text: "Évaluation continue des réponses sur un jeu de 200 questions annotées."
   - id: ach.alpha-eval
     job: job.freelance
     client: "Alpha Industrie"
     start: 2024-10
     end: 2024-12
     title: "Évaluation d'un assistant"
-    text: "Mise en place d'un jeu d'évaluation de 200 questions et d'un score de fidélité."
+    summary: "Mise en place d'un jeu d'évaluation de 200 questions et d'un score de fidélité."
     skills: [llm, python]
+    bullets:
+      - id: ach.alpha-eval.1
+        text: "Questions relues et annotées avec deux experts de la maintenance."
   - id: ach.beta-nlp
     job: job.freelance
     client: "Beta Santé"
     start: 2022-03
     end: 2022-11
     title: "Classification de comptes rendus"
-    text: >
+    summary: >
       Classification automatique de 120 000 comptes rendus médicaux par spécialité, avec un
       modèle de traitement du langage naturel entraîné sur données anonymisées.
     skills: [nlp, python, machine learning]
+    bullets:
+      - id: ach.beta-nlp.1
+        text: "Précision de 92 % sur les 15 spécialités les plus fréquentes."
+      - id: ach.beta-nlp.2
+        text: "Restitution des résultats au comité médical chaque trimestre."
   - id: ach.beta-anon
     job: job.freelance
     client: "Beta Santé"
     start: 2023-02
     end: 2023-04
     title: "Anonymisation"
-    text: "Chaîne d'anonymisation des documents avant tout traitement."
+    summary: "Chaîne d'anonymisation des documents avant tout traitement."
     skills: [nlp, python]
+    bullets:
+      - id: ach.beta-anon.1
+        text: "Revue de conformité menée avec le délégué à la protection des données."
   - id: ach.gamma-forecast
     job: job.freelance
     client: "Gamma Logistique"
     start: 2021-01
     end: 2021-12
     title: "Prévision des volumes"
-    text: >
-      Modèle de prévision des volumes de colis par plateforme, erreur moyenne réduite de 18 %
-      par rapport à la méthode en place.
+    summary: "Modèle de prévision des volumes de colis par plateforme."
     skills: [machine learning, python]
+    bullets:
+      - id: ach.gamma-forecast.1
+        text: "Erreur moyenne réduite de 18 % par rapport à la méthode en place."
   - id: ach.gamma-mlops
     job: job.freelance
     client: "Gamma Logistique"
     start: 2021-06
     end: 2021-12
     title: "Mise en production"
-    text: >
+    summary: >
       Industrialisation du modèle de prévision : pipeline d'entraînement planifié,
       suivi des dérives et reprise automatique en cas d'échec, sur AWS.
     skills: [mlops, aws, ci/cd]
+    bullets:
+      - id: ach.gamma-mlops.1
+        text: "Alertes envoyées à l'équipe d'exploitation dès qu'une dérive dépasse le seuil."
+      - id: ach.gamma-mlops.2
+        text: "Documentation d'exploitation remise à l'équipe de Gamma Logistique."
   - id: ach.delta-anomaly
     job: job.freelance
     client: "Delta Énergie"
     start: 2020-02
     end: 2020-10
     title: "Détection d'anomalies"
-    text: >
+    summary: >
       Détection d'anomalies sur les capteurs de 12 sites de production d'énergie, avec
       alertes envoyées à l'équipe d'exploitation.
     skills: [machine learning, python]
+    bullets:
+      - id: ach.delta-anomaly.1
+        text: "Seuils réglés avec les opérateurs pour limiter les fausses alertes."
+      - id: ach.delta-anomaly.2
+        text: "Trois mois de données historiques rejoués avant la mise en service."
   - id: ach.delta-dashboard
     job: job.freelance
     client: "Delta Énergie"
     start: 2019-03
     end: 2019-09
     title: "Tableau de bord"
-    text: "Tableau de bord de suivi de la production."
+    summary: "Tableau de bord de suivi de la production."
     skills: [sql]
+    bullets:
+      - id: ach.delta-dashboard.1
+        text: "Indicateurs mis à jour chaque nuit à partir de l'entrepôt de données."
   - id: ach.training
     job: job.freelance
     start: 2022-01
     end: 2022-06
     title: "Formation à l'IA générative"
-    text: "Conception et animation d'une formation de 2 jours sur les LLM pour des ingénieurs."
+    summary: "Conception et animation d'une formation de 2 jours sur les LLM pour des ingénieurs."
     skills: [llm, formation]
+    bullets:
+      - id: ach.training.1
+        text: "Supports et travaux pratiques réutilisés par trois équipes."
+      - id: ach.training.2
+        text: "Satisfaction moyenne de 4,6 sur 5 auprès de 30 participants."
   - id: ach.vigie
     job: job.freelance
     start: 2025-09
     end: null
     title: "Vigie, copilote de recherche d'emploi"
-    text: >
+    summary: >
       Copilote de recherche d'emploi : collecte quotidienne d'offres, scoring évalué sur un jeu
       annoté, génération de CV vérifiée par le code.
     skills: [python, github actions, embeddings, llm]
+    bullets:
+      - id: ach.vigie.1
+        text: "Sources officielles uniquement, sans collecte sur les sites d'emploi."
+      - id: ach.vigie.2
+        text: "Évaluation mesurée sur 200 offres annotées à la main."
+      - id: ach.vigie.3
+        text: "Aucune phrase générée sans source vérifiée par un contrôle déterministe."
   # --- Exemple SAS ---
   - id: ach.exemple-team
     job: job.exemple
     start: 2015-03
     end: 2018-12
     title: "Direction technique"
-    text: "Encadrement d'une équipe de 4 développeurs, mise en place de l'intégration continue."
+    summary: "Encadrement d'une équipe de 4 développeurs, mise en place de l'intégration continue."
     skills: [management, ci/cd]
+    bullets:
+      - id: ach.exemple-team.1
+        text: "Revues de code systématiques et rituels hebdomadaires."
+      - id: ach.exemple-team.2
+        text: "Déploiements quotidiens après la mise en place du pipeline."
   - id: ach.exemple-search
     job: job.exemple
     start: 2016-02
     end: 2017-03
     title: "Recherche sémantique"
-    text: >
+    summary: >
       Moteur de recherche sémantique des profils par plongements de mots, premier usage de
-      l'apprentissage automatique dans le produit. Précision à 10 résultats passée de 31 % à
-      58 % sur un jeu de requêtes annotées.
+      l'apprentissage automatique dans le produit.
     skills: [embeddings, machine learning, python]
+    bullets:
+      - id: ach.exemple-search.1
+        text: "Précision à 10 résultats passée de 31 % à 58 % sur un jeu de requêtes annotées."
   - id: ach.exemple-video
     job: job.exemple
     start: 2015-06
     end: 2016-01
     title: "Mise en relation par vidéo"
-    text: "Architecture de la plateforme de mise en relation par vidéo."
+    summary: "Architecture de la plateforme de mise en relation par vidéo."
     skills: [architecture]
+    bullets:
+      - id: ach.exemple-video.1
+        text: "Passage de 50 à 2 000 sessions simultanées sans refonte."
   # --- Modèle SA ---
   - id: ach.modele-nn
     job: job.modele
     start: 2012-03
     end: 2013-06
     title: "Réseaux de neurones pour la fraude"
-    text: >
+    summary: >
       Détection de fraude à la déclaration de sinistre par réseaux de neurones, en avance sur
-      les pratiques du secteur : 22 % de cas suspects supplémentaires repérés sur un an,
-      validés par les gestionnaires, avec une revue humaine systématique avant tout refus.
+      les pratiques du secteur.
     skills: [machine learning, python]
+    bullets:
+      - id: ach.modele-nn.1
+        text: "22 % de cas suspects supplémentaires repérés sur un an, validés par les gestionnaires."
+      - id: ach.modele-nn.2
+        text: "Revue humaine systématique avant tout refus."
   - id: ach.modele-forecast
     job: job.modele
     start: 2013-09
     end: 2014-12
     title: "Modèles de prévision"
-    text: "Mise en production de 6 modèles de prévision de la demande."
+    summary: "Mise en production de 6 modèles de prévision de la demande."
     skills: [machine learning, sql]
+    bullets:
+      - id: ach.modele-forecast.1
+        text: "Suivi mensuel de la précision présenté à la direction des risques."
   - id: ach.modele-nlp
     job: job.modele
-    start: 1970-01                # début non renseigné : affiché « Jusqu'en 01/2012 »
+    start: 1970-01                # début non renseigné : affiché « (jusqu'en 01/2012) »
     end: 2012-01
     title: "Classification de courriers"
-    text: >
+    summary: >
       Classification automatique des courriers entrants par traitement du langage naturel,
       pour un tri en moitié moins de temps.
     skills: [nlp, python]
+    bullets:
+      - id: ach.modele-nlp.1
+        text: "Corpus de 40 000 courriers étiquetés par les gestionnaires."
 
 skills_groups:                    # ligne de compétences de la page 1, par groupe
   - { name: "IA", items: [rag, embeddings, llm, nlp, machine learning] }

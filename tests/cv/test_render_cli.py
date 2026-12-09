@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.cv.verify_helpers import CV, EXAMPLE_CV
+from tests.cv.verify_helpers import CV, EXAMPLE_CV, pick
 from tests.radar.factories import NOW, make_offer
 from vigie.cv import cli as cv_cli
 from vigie.cv.render import RenderError
@@ -41,7 +41,7 @@ def draft_data(**changes: Any) -> dict[str, Any]:
         "skills": [{"group": "IA", "items": ["rag"]}],
         "layout": "chronological",
         "key_achievements": [],
-        "achievements": [{"source": "ach.alpha-rag", "text": None}],
+        "achievements": [pick("ach.alpha-rag")],
         "letter": [],
         "gaps": [],
         "rationale": "Mise en avant du RAG.",
@@ -103,29 +103,28 @@ def test_render_without_database_names_the_files_after_the_offer_uid(
 
 
 def test_render_is_fail_closed_and_exits_zero_with_rejections(setup: dict[str, Path]) -> None:
-    data = draft_data(
-        achievements=[{"source": "ach.alpha-rag", "text": "Moteur sur 99 documents."}]
-    )
+    data = draft_data(achievements=[pick("ach.alpha-rag", summary="Moteur sur 99 documents.")])
     result = run(setup, data, "--output", str(setup["dir"] / "sortie"))
     assert result.exit_code == 6, result.output  # CV produit, avec une substitution
     assert "1 rejet(s) ou retrait(s)" in result.output
     report = json.loads((setup["dir"] / "sortie" / "rapport.json").read_text(encoding="utf-8"))
     assert report["rejections"] == [
-        {"path": "achievements[0].text", "control": "Chiffres", "element": "99"}
+        {"path": "achievements[0].summary", "control": "Chiffres", "element": "99"}
     ]
     assert report["reformulations"]["replaced_by_source"] == 1
     assert "99" not in (next((setup["dir"] / "sortie").glob("*.md"))).read_text(encoding="utf-8")
 
 
 def test_render_reports_removed_achievements(setup: dict[str, Path]) -> None:
-    data = draft_data(achievements=[{"source": i, "text": None} for i in ALL_IDS])
+    data = draft_data(achievements=[pick(i) for i in ALL_IDS])
     result = run(setup, data)
     assert result.exit_code == 6, result.output  # retraits pour débordement
     report = json.loads((setup["dir"] / "out" / "cv" / "rapport.json").read_text(encoding="utf-8"))
     assert report["layout_rejections"] >= 1
     assert {r["control"] for r in report["rejections"]} == {"Mise en page"}
     ids = [a["id"] for a in report["achievements"]]
-    assert ids[0] == "ach.modele-nn"  # oldest_first (cv.order de la configuration)
+    starts = {item.id: item.start for item in CV.achievements}
+    assert [starts[i] for i in ids] == sorted(starts[i] for i in ids)  # oldest_first (cv.order)
 
 
 def test_render_refuses_a_draft_of_another_cv_version(setup: dict[str, Path]) -> None:
@@ -173,7 +172,7 @@ def verify(setup: dict[str, Path], data: dict[str, Any], *extra: str) -> Any:
 
 
 def overflowing() -> dict[str, Any]:
-    return draft_data(achievements=[{"source": i, "text": None} for i in ALL_IDS])
+    return draft_data(achievements=[pick(i) for i in ALL_IDS])
 
 
 def test_render_exit_codes(setup: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:

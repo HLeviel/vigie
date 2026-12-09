@@ -20,7 +20,7 @@ from vigie.cv.schema import Draft, LlmDraft, draft_json_schema, llm_draft_respon
 from vigie.cv.select import base_draft, select_base
 from vigie.cv.source import Certification, CvSource
 from vigie.cv.verify import verify_draft
-from vigie.cv.verify.checks import MODELS, PINS, SOURCES
+from vigie.cv.verify.checks import MODELS, PINS, SOURCES, summary_limit
 
 RAG = "ach.alpha-rag"
 AGENT = "ach.alpha-agent"
@@ -174,20 +174,21 @@ def test_the_pin_rejection_names_the_path_and_the_id() -> None:
 # --- vérificateur : condensation libre ------------------------------------------------------------
 
 
-def test_a_condensation_may_be_short_but_never_longer_than_its_source() -> None:
+def test_a_condensation_may_be_short_but_never_longer_than_its_sources() -> None:
     source = next(item for item in CV.achievements if item.id == AGENT)
     short = "Assistant LLM déployé sur AWS auprès de 25 techniciens."
     assert [r for r in check(with_text(AGENT, short)) if r.control == "Longueur"] == []
-    longer = source.text + " " + "rapide " * 3
-    words = len(source.text.split())
-    assert ("Longueur", f"{words + 3} mots > {words}") in found(check(with_text(AGENT, longer)))
+    limit = summary_limit(source)
+    longer = " ".join(["mot"] * (limit + 3))
+    assert ("Longueur", f"{limit + 3} mots > {limit}") in found(check(with_text(AGENT, longer)))
 
 
 def test_an_english_translation_is_measured_against_the_longest_source_text() -> None:
-    plain = next(item for item in CV.achievements if item.text_en is None)
-    translated = " ".join(["word"] * len(plain.text.split()))
+    plain = next(item for item in CV.achievements if item.summary_en is None)
+    limit = summary_limit(plain)
+    translated = " ".join(["word"] * limit)
     assert [r for r in check(with_text(plain.id, translated)) if r.control == "Longueur"] == []
-    assert ("Longueur", f"{len(plain.text.split()) + 1} mots > {len(plain.text.split())}") in found(
+    assert ("Longueur", f"{limit + 1} mots > {limit}") in found(
         check(with_text(plain.id, translated + " word"))
     )
 

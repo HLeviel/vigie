@@ -31,6 +31,7 @@ from vigie.cv.measure import LinesCache, Measures, measure_views
 from vigie.cv.render import (
     LABELS,
     AchievementView,
+    BulletView,
     Language,
     Page1,
     RenderError,
@@ -51,7 +52,7 @@ from vigie.cv.render import (
     shown_year,
     template_version,
 )
-from vigie.cv.schema import Draft, LetterParagraph
+from vigie.cv.schema import AchievementChoice, Draft, LetterParagraph
 from vigie.cv.source import Achievement, Certification, CvSource, Education
 from vigie.cv.verify import Rejection
 from vigie.match.profile import canonical_skill
@@ -73,7 +74,12 @@ class Placed:
     group: str
     index: int
     rank: int  # position dans le brouillon (clé d'abord) : plus petit = cité plus tôt
-    text: str | None  # reformulation conservée ; None : texte source
+    summary: str | None  # condensation conservée du résumé ; None : texte source
+    bullets: tuple[tuple[str, str | None], ...] = ()  # puces gardées (`id`, condensation ou None)
+
+    @property
+    def condensed(self) -> bool:
+        return self.summary is not None or any(text is not None for _, text in self.bullets)
 
 
 @dataclass
@@ -180,10 +186,35 @@ def _picked(
     return kept, droppable
 
 
+def _bullets(
+    choice: AchievementChoice, item: Achievement, rejected: set[str]
+) -> tuple[tuple[tuple[str, str | None], ...], int, int]:
+    """Puces gardées, dans l'ordre saisi : une puce rejetée (autre accomplissement, doublon) est
+    retirée, une condensation rejetée est remplacée par la puce source."""
+    order = {bullet.id: position for position, bullet in enumerate(item.bullets)}
+    chosen: dict[str, str | None] = {}
+    kept = replaced = 0
+    for index, bullet in enumerate(choice.bullets):
+        if f"bullets[{index}].source" in rejected or bullet.source not in order:
+            continue
+        if bullet.source in chosen:
+            continue
+        text = bullet.text
+        if text is not None:
+            if f"bullets[{index}].text" in rejected:
+                text = None
+                replaced += 1
+            else:
+                kept += 1
+        chosen[bullet.source] = text
+    return tuple(sorted(chosen.items(), key=lambda pair: order[pair[0]])), kept, replaced
+
+
 def _choices(
     draft: Draft, cv: CvSource, parsed: _Parsed, key_max: int
 ) -> tuple[list[Placed], list[Placed], int, int]:
-    known = {item.id for item in cv.achievements}
+    by_id = {item.id: item for item in cv.achievements}
+    known = set(by_id)
     seen: set[str] = set()
     placed: dict[str, list[Placed]] = {KEY: [], OTHERS: []}
     kept = replaced = 0
@@ -195,14 +226,16 @@ def _choices(
             if "source" in rejected or choice.source not in known or choice.source in seen:
                 continue
             seen.add(choice.source)
-            text = choice.text
-            if text is not None:
-                if rejected & {"text"}:
-                    text = None
+            summary = choice.summary
+            if summary is not None:
+                if "summary" in rejected:
+                    summary = None
                     replaced += 1
                 else:
                     kept += 1
-            placed[name].append(Placed(choice.source, name, index, rank, text))
+            bullets, bullet_kept, bullet_replaced = _bullets(choice, by_id[choice.source], rejected)
+            kept, replaced = kept + bullet_kept, replaced + bullet_replaced
+            placed[name].append(Placed(choice.source, name, index, rank, summary, bullets))
     # Section clé : seulement avec `key_first`, `key_max` éléments au plus ; le reste passe dans la
     # suite chronologique (la règle ne dépend pas des rejets, elle est imposée au rendu).
     key = placed[KEY] if draft.layout == "key_first" else []
@@ -213,7 +246,8 @@ def _choices(
     for item in cv.achievements:
         if item.pin and item.id not in seen:
             rank += 1
-            others.append(Placed(item.id, OTHERS, len(draft.achievements), rank, None))
+            every = tuple((bullet.id, None) for bullet in item.bullets)
+            others.append(Placed(item.id, OTHERS, len(draft.achievements), rank, None, every))
     return key, others, kept, replaced
 
 
@@ -466,13 +500,11 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
     for section in sections:
         out += [f"## {section.title}", ""]
         for view in section.items:
-            out += [
-                f"### {_escape(view.title)}",
-                f"_{_escape(view.meta)}_",
-                "",
-                _escape(view.text),
-                "",
-            ]
+            client = f" / {_escape(view.client)}" if view.client else ""
+            out += [f"### {_escape(view.title)}{client} ({view.dates})", "", _escape(view.summary)]
+            if view.bullets:
+                out += ["", *(f"- {_escape(bullet.text)}" for bullet in view.bullets)]
+            out.append("")
     if cv.activities:
         out += [f"## {labels['activities']}", ""]
         out.append(" · ".join(_escape(text) for text in activities_texts(cv, language)))
@@ -532,6 +564,20 @@ def _excess(measures: Measures, key: list[Placed], others: list[Placed]) -> int:
     return max(1, measures.budget.excess_lines(heights, sections))
 
 
+def _placed_view(
+    cv: CvSource, item: Achievement, placed: Placed, language: Language
+) -> AchievementView:
+    """Ce qui est affiché : résumé (condensé ou source) et puces gardées, dans l'ordre saisi."""
+    view = achievement_view(cv, item, language)
+    sources = {bullet.id: bullet for bullet in view.bullets}
+    bullets = tuple(
+        BulletView(bullet_id, text if text is not None else sources[bullet_id].text)
+        for bullet_id, text in placed.bullets
+    )
+    summary = placed.summary if placed.summary is not None else view.summary
+    return replace(view, summary=summary, bullets=bullets)
+
+
 def _selection(
     plan: Plan, cv: CvSource, language: Language, order: Order, cache: LinesCache | None
 ) -> tuple[list[Placed], list[Placed], dict[str, AchievementView], Measures]:
@@ -540,8 +586,7 @@ def _selection(
     others = _chronological(list(plan.others), by_id, order)
     views: dict[str, AchievementView] = {}
     for placed in [*key, *others]:
-        view = achievement_view(cv, by_id[placed.id], language)
-        views[placed.id] = replace(view, text=placed.text) if placed.text is not None else view
+        views[placed.id] = _placed_view(cv, by_id[placed.id], placed, language)
     return key, others, views, measure_views(cv, language, list(views.values()), cache)
 
 
@@ -577,7 +622,7 @@ def reformulation_lines(
     """Lignes mesurées des reformulations du brouillon, par ``id`` source (retour au LLM)."""
     plan = plan_draft(draft, cv, [], key_max=key_max, letter_max_words=0)
     key, others, _, measures = _selection(plan, cv, draft.language, order, cache)
-    return {p.id: measures.lines[p.id] for p in [*key, *others] if p.text is not None}
+    return {p.id: measures.lines[p.id] for p in [*key, *others] if p.condensed}
 
 
 def render_draft(
@@ -648,7 +693,8 @@ def render_draft(
                 "id": p.id,
                 "section": "key" if p in key else "others",
                 "lines": measures.lines[p.id],
-                "reformulated": p.text is not None,
+                "reformulated": p.condensed,
+                "bullets": [bullet_id for bullet_id, _ in p.bullets],
             }
             for p in shown
         ],

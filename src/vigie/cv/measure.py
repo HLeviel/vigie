@@ -1,15 +1,17 @@
 """Mesure des accomplissements et budget de la page 2 (section 3 de la spec).
 
-Le gabarit Typst mesure chaque bloc (titre, ligne d'emploi, de client et de dates, texte) dans la
-largeur réelle de la page 2 et l'expose par ``metadata`` ; Python le lit avec ``typst.query``.
-**Les points servent à tous les calculs de place** : hauteur d'un bloc (sans l'espacement qui le
-suit), espacement entre blocs, hauteur d'un titre de section, hauteur disponible de la page 2, lus
-dans le gabarit. Les **lignes** (hauteur divisée par la hauteur d'une ligne de corps, arrondie au
-supérieur) ne servent qu'à l'affichage et au LLM : additionner des lignes arrondies perdrait
-jusqu'à une ligne par bloc.
+Le gabarit Typst mesure chaque **partie** d'un accomplissement (ligne de titre, résumé, chaque puce)
+dans la largeur réelle de la page 2 et l'expose par ``metadata`` ; Python le lit avec
+``typst.query``. La hauteur d'un accomplissement est la somme de ses parties affichées (la hauteur
+d'une partie compte l'espace qui la précède), ce qui chiffre un accomplissement sans certaines
+puces. **Les points servent à tous les calculs de place** : hauteur d'un bloc (sans l'espacement
+qui le suit), espacement entre blocs, hauteur d'un titre de section, hauteur disponible de la
+page 2, lus dans le gabarit. Les **lignes** (hauteur divisée par la hauteur d'une ligne de corps,
+arrondie au supérieur) ne servent qu'à l'affichage et au LLM : additionner des lignes arrondies
+perdrait jusqu'à une ligne par bloc.
 
-La mesure est mise en cache par (``id``, empreinte de ce qui est affiché, langue, version du
-gabarit) : changer le texte, la langue ou le gabarit invalide l'entrée.
+La mesure est mise en cache par (empreinte de la partie affichée, langue, version du gabarit) :
+changer le texte, la langue ou le gabarit invalide l'entrée.
 """
 
 import hashlib
@@ -18,12 +20,13 @@ import math
 import os
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from vigie.cv.render import (
     AchievementView,
     Language,
+    Part,
     RenderError,
     activities_texts,
     all_views,
@@ -34,7 +37,7 @@ from vigie.cv.render import (
 from vigie.cv.source import CvSource
 
 DEFAULT_CACHE_PATH = Path("out/cv/lines-cache.json")
-CACHE_FORMAT = 3
+CACHE_FORMAT = 4
 _EPSILON = 1e-4  # tolérance des arrondis de flottants (hauteurs en points)
 
 
@@ -47,6 +50,7 @@ class Page2Budget:
     title_pt: float  # hauteur d'un titre de section, espacements compris
     line_pt: float  # hauteur d'une ligne de corps
     reserved_pt: float = 0.0  # place des activités, en bas de la page 2 : déduite avant tout choix
+    part_gap_pt: float = 0.0  # espace entre deux parties d'un accomplissement (dans leur hauteur)
 
     @property
     def available_pt(self) -> float:
@@ -80,12 +84,22 @@ class Page2Budget:
 
 
 @dataclass(frozen=True)
+class PartLines:
+    """Lignes de chaque partie d'un accomplissement (affichage et LLM)."""
+
+    title: int
+    summary: int
+    bullets: dict[str, int]  # `id` de puce → lignes
+
+
+@dataclass(frozen=True)
 class Measures:
-    heights: dict[str, float]  # `id` d'accomplissement → hauteur en points
+    heights: dict[str, float]  # `id` d'accomplissement → hauteur en points (somme des parties)
     lines: dict[str, int]  # `id` → lignes (affichage)
     budget: Page2Budget
-    cached: int  # entrées de cache utilisées
-    measured: int  # accomplissements mesurés par Typst pendant cet appel
+    cached: int  # accomplissements dont toutes les parties étaient en cache
+    measured: int  # accomplissements dont au moins une partie a été mesurée par Typst
+    parts: dict[str, PartLines] = field(default_factory=dict)
 
 
 class LinesCache:
@@ -125,6 +139,7 @@ class LinesCache:
                     float(value["title_pt"]),
                     float(value["line_pt"]),
                     float(value["reserved_pt"]),
+                    float(value["part_gap_pt"]),
                 )
             except (KeyError, TypeError, ValueError):
                 return None
@@ -143,8 +158,8 @@ class LinesCache:
             return  # un cache qui ne s'écrit pas n'est pas une erreur
 
 
-def _line_key(view: AchievementView, language: Language, version: str) -> str:
-    return f"lines|{view.id}|{view.fingerprint()}|{language}|{version}"
+def _part_key(part: Part, language: Language, version: str) -> str:
+    return f"part|{part.key}|{language}|{version}"
 
 
 def _budget_key(cv: CvSource, language: Language, version: str) -> str:
@@ -165,18 +180,19 @@ def measure_views(
     views: list[AchievementView],
     cache: LinesCache | None = None,
 ) -> Measures:
-    """Mesure des blocs donnés (texte source ou reformulé) : l'empreinte inclut le texte affiché."""
+    """Mesure des accomplissements donnés (texte source ou condensé, puces gardées) : chaque partie
+    distincte est mesurée une fois, la hauteur d'un accomplissement est la somme de ses parties."""
     cache = cache or LinesCache(None)
     version = template_version()
-    known = {view.id: cache.height(_line_key(view, language, version)) for view in views}
+    parts = {part.key: part for view in views for part in view.parts()}
+    known = {key: cache.height(_part_key(part, language, version)) for key, part in parts.items()}
     budget = cache.budget(_budget_key(cv, language, version))
-    missing = [view for view in views if known[view.id] is None]
-    measured = 0
+    missing = [parts[key] for key, value in known.items() if value is None]
     if missing or budget is None:
-        marks = query_marks(build_inputs(cv, language, "measure", views))
-        by_id = {m["id"]: float(m["height-pt"]) for m in marks if m.get("kind") == "lines"}
+        marks = query_marks(build_inputs(cv, language, "measure", [], parts=missing))
+        by_key = {m["key"]: float(m["height-pt"]) for m in marks if m.get("kind") == "part"}
         budget_marks = [m for m in marks if m.get("kind") == "budget"]
-        if not budget_marks or any(view.id not in by_id for view in views):
+        if not budget_marks or any(part.key not in by_key for part in missing):
             raise RenderError("mesure Typst incomplète")
         mark = budget_marks[0]
         budget = Page2Budget(
@@ -185,6 +201,7 @@ def measure_views(
             float(mark["title-pt"]),
             float(mark["line-pt"]),
             float(mark["activities-pt"]),
+            float(mark["part-gap-pt"]),
         )
         cache.entries[_budget_key(cv, language, version)] = {
             "body_pt": budget.body_pt,
@@ -192,12 +209,30 @@ def measure_views(
             "title_pt": budget.title_pt,
             "line_pt": budget.line_pt,
             "reserved_pt": budget.reserved_pt,
+            "part_gap_pt": budget.part_gap_pt,
         }
-        for view in missing:
-            known[view.id] = by_id[view.id]
-            cache.entries[_line_key(view, language, version)] = by_id[view.id]
-        measured = len(missing)
+        for part in missing:
+            known[part.key] = by_key[part.key]
+            cache.entries[_part_key(part, language, version)] = by_key[part.key]
         cache.save()
-    heights = {view_id: value for view_id, value in known.items() if value is not None}
-    lines = {view_id: budget.lines_for(value) for view_id, value in heights.items()}
-    return Measures(heights, lines, budget, cached=len(views) - measured, measured=measured)
+    heights: dict[str, float] = {}
+    lines: dict[str, int] = {}
+    details: dict[str, PartLines] = {}
+    measured = 0
+    missing_keys = {part.key for part in missing}
+    for view in views:
+        view_parts = view.parts()
+        measured += any(part.key in missing_keys for part in view_parts)
+        values = [float(known[part.key] or 0.0) for part in view_parts]
+        heights[view.id] = sum(values)
+        lines[view.id] = budget.lines_for(heights[view.id])
+        own = [
+            budget.lines_for(value - (0.0 if part.kind == "title" else budget.part_gap_pt))
+            for part, value in zip(view_parts, values, strict=True)
+        ]
+        details[view.id] = PartLines(
+            own[0],
+            own[1],
+            {bullet.id: count for bullet, count in zip(view.bullets, own[2:], strict=True)},
+        )
+    return Measures(heights, lines, budget, len(views) - measured, measured, details)
