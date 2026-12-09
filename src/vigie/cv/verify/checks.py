@@ -23,6 +23,7 @@ from vigie.cv.source import (
     UNKNOWN_MONTH,
     UNKNOWN_YEAR,
     Achievement,
+    Bullet,
     CvSource,
     ExperienceLine,
     Job,
@@ -45,6 +46,7 @@ GAPS = "gaps"
 HEADLINE = "Titre"
 LENGTH = "Longueur"
 PINS = "Épingles"
+BULLETS = "Puces"
 
 OFFER_SOURCE = "offer"
 MAX_EXPERIENCE_WORDS = 25
@@ -85,9 +87,22 @@ class Facts:
     entity_text: str = ""  # noms propres supplémentaires (employeur, offre), jamais des chiffres
 
 
-def max_source_words(item: Achievement) -> int:
-    """Mots de la source d'une condensation : le plus long de `text` et `text_en`."""
-    return max(len(item.text.split()), len((item.text_en or "").split()))
+def _words(*texts: str | None) -> int:
+    """Mots du plus long des textes (français et anglais d'une même source)."""
+    return max((len(text.split()) for text in texts if text), default=0)
+
+
+def summary_limit(item: Achievement) -> int:
+    """Longueur permise d'un résumé condensé : son résumé et ses puces peuvent le nourrir (spec
+    1.5, section 5), il ne dépasse donc pas leur total."""
+    return _words(item.summary, item.summary_en) + sum(
+        _words(bullet.text, bullet.text_en) for bullet in item.bullets
+    )
+
+
+def bullet_limit(bullet: Bullet) -> int:
+    """Longueur permise d'une puce condensée : celle de sa seule source."""
+    return _words(bullet.text, bullet.text_en)
 
 
 def _merge(facts: Iterable[Facts]) -> Facts:
@@ -116,6 +131,7 @@ class _Verifier:
         self.vocabulary = SkillVocabulary(cv, [*extra_skills, *draft.gaps])
         self.rejections: list[Rejection] = []
         self._seen: set[Rejection] = set()
+        self.seen_bullets: set[str] = set()
         self.jobs = {job.id: job for job in cv.career}
         self.achievements = {item.id: item for item in cv.achievements}
         self.summary = {item.id: item for item in cv.summary}
@@ -149,11 +165,28 @@ class _Verifier:
         # Une date non renseignée n'est pas une source : 1970 n'autorise jamais un texte généré.
         start = "" if item.start == UNKNOWN_MONTH else item.start[:4]
         years = f"{start} {item.end[:4] if item.end else ''}"
+        bullets = [part for bullet in item.bullets for part in (bullet.text, bullet.text_en or "")]
         text = " ".join(
             part
-            for part in (item.title, item.text, item.text_en or "", item.client or "", years)
+            for part in (
+                item.title,
+                item.summary,
+                item.summary_en or "",
+                *bullets,
+                item.client or "",
+                years,
+            )
             if part
         )
+        skills = frozenset(item.skills) | self.vocabulary.skills_in(text)
+        return Facts(text, skills, self.jobs[item.job].employer)
+
+    def bullet_facts(self, item: Achievement, bullet: Bullet) -> Facts:
+        """Faits d'une puce : son texte seul (chiffres, noms propres), avec les compétences de son
+        accomplissement et les années de ses dates ; jamais le texte des autres puces."""
+        start = "" if item.start == UNKNOWN_MONTH else item.start[:4]
+        years = f"{start} {item.end[:4] if item.end else ''}"
+        text = " ".join(part for part in (bullet.text, bullet.text_en or "", years) if part)
         skills = frozenset(item.skills) | self.vocabulary.skills_in(text)
         return Facts(text, skills, self.jobs[item.job].employer)
 
@@ -323,12 +356,33 @@ class _Verifier:
             self.reject(f"{path}.source", SOURCES, choice.source)
         seen.add(choice.source)
         item = self.achievements[choice.source]
-        if choice.text is None or self.is_verbatim(choice.text, [item.text, item.text_en or ""]):
-            return
-        words, longest = len(choice.text.split()), max_source_words(item)
-        if words > longest:  # condensation libre, mais jamais plus longue que sa source
-            self.reject(f"{path}.text", LENGTH, f"{words} mots > {longest}")
-        self.check_text(f"{path}.text", choice.text, self.achievement_facts(item))
+        summary = choice.summary
+        if summary is not None and not self.is_verbatim(
+            summary, [item.summary, item.summary_en or ""]
+        ):
+            words, longest = len(summary.split()), summary_limit(item)
+            if words > longest:  # condensation libre, mais jamais plus longue que sa source
+                self.reject(f"{path}.summary", LENGTH, f"{words} mots > {longest}")
+            self.check_text(f"{path}.summary", summary, self.achievement_facts(item))
+        self.check_bullets(path, choice, item)
+
+    def check_bullets(self, path: str, choice: AchievementChoice, item: Achievement) -> None:
+        """Puces gardées : elles appartiennent à l'accomplissement, une seule fois chacune."""
+        owned = {bullet.id: bullet for bullet in item.bullets}
+        for index, picked in enumerate(choice.bullets):
+            where = f"{path}.bullets[{index}]"
+            source = owned.get(picked.source)
+            if source is None or picked.source in self.seen_bullets:
+                self.reject(f"{where}.source", BULLETS, picked.source)
+                continue
+            self.seen_bullets.add(picked.source)
+            text = picked.text
+            if text is None or self.is_verbatim(text, [source.text, source.text_en or ""]):
+                continue
+            words, longest = len(text.split()), bullet_limit(source)
+            if words > longest:
+                self.reject(f"{where}.text", LENGTH, f"{words} mots > {longest}")
+            self.check_text(f"{where}.text", text, self.bullet_facts(item, source))
 
     def check_pins(self) -> None:
         """Un élément épinglé figure dans tout CV produit (section 3, « Épingles »)."""
@@ -369,9 +423,8 @@ class _Verifier:
     def check_gaps(self) -> None:
         generated = [self.draft.headline, *(line.text for line in self.draft.summary)]
         generated += [line.text for line in self.draft.experience]
-        generated += [
-            c.text for c in (*self.draft.key_achievements, *self.draft.achievements) if c.text
-        ]
+        for choice in (*self.draft.key_achievements, *self.draft.achievements):
+            generated += [choice.summary or "", *(b.text or "" for b in choice.bullets)]
         listed = {canonical_skill(i) for line in self.draft.skills for i in line.items}
         present: set[str] = set()
         for text in generated:

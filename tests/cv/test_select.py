@@ -31,7 +31,7 @@ HEAD = (
 def dated_cv(rows: list[tuple[str, str, str]]) -> CvSource:
     """Accomplissements (id, début, texte) d'un seul emploi, pour construire des cas à la main."""
     lines = "".join(
-        f"  - {{id: {i}, job: j, start: '{start}', title: 'Titre {i}', text: '{text}'}}\n"
+        f"  - {{id: {i}, job: j, start: '{start}', title: 'Titre {i}', summary: '{text}'}}\n"
         for i, start, text in rows
     )
     return load_cv_text(HEAD + "achievements:\n" + lines)
@@ -134,8 +134,10 @@ def test_everything_that_fits_is_selected_and_nothing_more() -> None:
     relevance = ranked([a.id for a in cv.achievements])
     selection = select_base(cv, measures, relevance, order="recent_first", key_max=3)
     shown = [*selection.key, *selection.others]
-    assert len(shown) == 19  # ce que le budget en points permet (19 blocs courts)
-    assert set(shown) == {f"a{n}" for n in range(19)}  # les plus pertinents
+    height = measures.heights["a0"]
+    capacity = max(n for n in range(1, 41) if measures.budget.fits([height] * n, 1))
+    assert len(shown) >= capacity  # ce que le budget en points permet (la section clé est comprise)
+    assert set(shown) == {f"a{n}" for n in range(len(shown))}  # les plus pertinents
     assert not measures.budget.fits([measures.heights[i] for i in [*shown, "a39"]], 1)
 
 
@@ -190,7 +192,7 @@ def text_of_lines(lines: int) -> str:
     measures = measure(cv, "fr")
     for item in cv.achievements:
         if measures.lines[item.id] == lines:
-            return item.text
+            return item.summary
     raise AssertionError("aucun texte de cette taille")
 
 
@@ -227,7 +229,7 @@ def test_base_draft_is_clean_for_the_verifier_and_fits_two_pages() -> None:
     assert check_layout(draft, CV) == []
     rendered = render_draft(draft, CV, [])
     assert rendered.rejections == ()
-    assert all(c.text is None for c in [*draft.key_achievements, *draft.achievements])
+    assert all(c.summary is None for c in [*draft.key_achievements, *draft.achievements])
     assert draft.gaps == ["kubernetes"]  # python figure déjà dans le CV : jamais une lacune
     assert draft.headline == CV.identity.headline and draft.letter == []
     assert set(draft.highlights.terms) == {"santé", "industrie"}  # secteurs cités par l'offre

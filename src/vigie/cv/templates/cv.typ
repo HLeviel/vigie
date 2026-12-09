@@ -14,7 +14,8 @@
 
 #let margin-x = 18mm
 #let margin-y = 14mm
-#let block-gap = 8pt // espace sous un accomplissement (compté dans ses lignes)
+#let block-gap = 8pt // espace entre deux accomplissements
+#let part-gap = 5.5pt // espace entre deux parties d'un accomplissement (titre, résumé, puces)
 #let section-above = 9pt
 #let section-below = 4pt
 
@@ -31,12 +32,35 @@
 
 #let section(title) = heading(level: 1)[#title]
 
+// Un accomplissement : ligne de titre (titre en gras, « / Client », dates), résumé, puces. Chaque
+// partie est un bloc ; la hauteur de l'accomplissement est la somme des hauteurs des parties
+// affichées, plus `part-gap` avant chaque partie qui suit la première (mesure par partie).
+#let title-part(item) = {
+  text(weight: "bold")[#item.title]
+  if item.client != none { [ \/ #item.client] }
+  [ (#item.dates)]
+}
+#let summary-part(body) = [#body]
+#let bullet-part(body) = {
+  set par(hanging-indent: 0.9em)
+  [•~#body]
+}
+#let part-body(part) = if part.kind == "title" { title-part(part) } else if part.kind == "summary" {
+  summary-part(part.body)
+} else { bullet-part(part.body) }
+#let part-block(body) = block(width: 100%, above: 0pt, below: 0pt, body)
+
 // `mark` : pose, en fin de bloc, la page où le bloc a été placé (mode `draft` seulement ; jamais
-// dans la mesure, qui ne doit pas dépendre d'un emplacement).
+// dans la mesure, qui ne doit pas dépendre d'un emplacement). Le bloc entier est insécable : la
+// ligne de titre n'est jamais séparée de la suite par un saut de page.
 #let achievement(item, mark: false) = block(width: 100%, breakable: false, below: block-gap)[
-  #text(weight: "bold")[#item.title] \
-  #text(style: "italic")[#item.meta] \
-  #item.text#if mark {
+  #stack(
+    dir: ttb,
+    spacing: part-gap,
+    part-block(title-part(item)),
+    part-block(summary-part(item.summary)),
+    ..item.bullets.map(b => part-block(bullet-part(b.text))),
+  )#if mark {
     context [#metadata((kind: "placed", id: item.id, page: here().page())) <m>]
   }
 ]
@@ -148,9 +172,12 @@
   // dans la largeur réelle de la page (interligne compris).
   let probe(body) = measure(block(width: size.width)[#body]).height
   let line = probe[A \ B] - probe[A]
-  for item in data.achievements {
-    let height = measure(achievement(item), width: size.width).height
-    [#metadata((kind: "lines", id: item.id, height-pt: height / 1pt)) <m>]
+  // Une partie (ligne de titre, résumé, puce) est mesurée seule : sa hauteur compte l'espace qui la
+  // précède dans l'accomplissement (sauf la ligne de titre, première partie).
+  for part in data.parts {
+    let height = measure(part-block(part-body(part)), width: size.width).height
+    let total = if part.kind == "title" { height } else { height + part-gap }
+    [#metadata((kind: "part", key: part.key, height-pt: total / 1pt)) <m>]
   }
   let title-height = measure(section("X"), width: size.width).height + section-above + section-below
   // Place des activités (titre compris), déduite du budget de la page 2 avant toute sélection.
@@ -162,6 +189,7 @@
     activities-pt: activities-height / 1pt,
     body-pt: (page.height - 2 * margin-y) / 1pt,
     gap-pt: block-gap / 1pt,
+    part-gap-pt: part-gap / 1pt,
     title-pt: title-height / 1pt,
     line-pt: line / 1pt,
   )) <m>]

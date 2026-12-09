@@ -104,7 +104,18 @@ def test_context_contains_what_the_spec_lists_and_never_the_identity(env: dict[s
     assert len(ctx["career"]) == 3 and ctx["career"][0]["sectors"]
     assert len(ctx["achievements"]) == 17
     first = ctx["achievements"][0]
-    assert {"id", "job", "client", "start", "end", "title", "text", "skills", "lines"} <= set(first)
+    assert {
+        "id",
+        "job",
+        "client",
+        "start",
+        "end",
+        "title",
+        "summary",
+        "bullets",
+        "skills",
+        "lines",
+    } <= set(first)
     assert {r["relevance"]["rank"] for r in ctx["achievements"]} == set(range(1, 18))
     budget = ctx["budget"]
     assert budget["lines"] == 59 and budget["section_cost_lines"] == 3  # activités déduites

@@ -29,7 +29,7 @@ Reformulation = Annotated[
     str | None,
     Field(
         min_length=1,
-        description="Reformulation d'un seul accomplissement ; null : texte source recopié.",
+        description="Condensation du seul texte source (résumé ou puce) ; null : source recopiée.",
     ),
 ]
 
@@ -68,9 +68,17 @@ class SkillsLine(_Strict):
     items: list[str] = Field(description="Compétences de ce groupe, dans l'ordre souhaité.")
 
 
+class BulletChoice(_Strict):
+    source: Source = Field(description="`id` d'une puce de l'accomplissement choisi.")
+    text: Reformulation
+
+
 class AchievementChoice(_Strict):
     source: Source = Field(description="`id` de l'accomplissement choisi.")
-    text: Reformulation
+    summary: Reformulation
+    bullets: list[BulletChoice] = Field(
+        description="Puces gardées (de zéro à toutes, dans l'ordre saisi) ; les autres sont omises."
+    )
 
 
 class LetterParagraph(_Strict):

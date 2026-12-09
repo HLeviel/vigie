@@ -10,7 +10,7 @@ import respx
 from pydantic import SecretStr
 
 from tests.cv.make_helpers import invoke, prepare_environment
-from tests.cv.verify_helpers import CV
+from tests.cv.verify_helpers import CV, pick
 from tests.cv.verify_helpers import draft as sample_draft
 from vigie.cv.schema import Draft, LlmDraft, draft_json_schema, llm_draft_response_schema
 from vigie.cv.store import CvRunStore
@@ -174,7 +174,7 @@ def test_valid_first_answer_costs_one_call() -> None:
 
 @respx.mock
 def test_rejections_are_sent_back_without_any_text() -> None:
-    bad = written(achievements=[{"source": SOURCE, "text": INVENTED}])
+    bad = written(achievements=[pick(SOURCE, summary=INVENTED)])
     route = respx.post(CHAT_URL).mock(side_effect=[reply(bad), reply(written())])
     rejected = [Rejection("achievements[0]", "Nombres", "73")]
     result, _ = run_writer([rejected, []])
@@ -300,7 +300,7 @@ def test_make_sends_the_offer_as_defanged_data(env: dict[str, Any]) -> None:
 
 @respx.mock
 def test_make_repairs_then_renders_without_the_rejected_text(env: dict[str, Any]) -> None:
-    bad = written(achievements=[{"source": SOURCE, "text": INVENTED}])
+    bad = written(achievements=[pick(SOURCE, summary=INVENTED)])
     route = respx.post(CHAT_URL).mock(side_effect=[reply(bad), reply(written())])
     result = make_ok(env)
     assert result.exit_code == 0, result.output
@@ -312,7 +312,7 @@ def test_make_repairs_then_renders_without_the_rejected_text(env: dict[str, Any]
 
 @respx.mock
 def test_make_fails_closed_when_rejections_remain(env: dict[str, Any]) -> None:
-    bad = written(achievements=[{"source": SOURCE, "text": INVENTED}])
+    bad = written(achievements=[pick(SOURCE, summary=INVENTED)])
     respx.post(CHAT_URL).mock(return_value=reply(bad))
     result = make_ok(env)
     assert result.exit_code == 6, result.output
@@ -385,7 +385,7 @@ def test_draft_command_writes_the_draft_only(env: dict[str, Any]) -> None:
 
 @respx.mock
 def test_draft_command_prints_to_stdout_and_signals_rejections(env: dict[str, Any]) -> None:
-    bad = written(achievements=[{"source": SOURCE, "text": INVENTED}])
+    bad = written(achievements=[pick(SOURCE, summary=INVENTED)])
     respx.post(CHAT_URL).mock(return_value=reply(bad))
     result = invoke(env, "draft", uid_of(env))
     assert result.exit_code == 6

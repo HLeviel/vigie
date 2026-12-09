@@ -13,7 +13,7 @@ from tests.cv.test_config_and_cli import write_config
 from tests.cv.test_points_layout import HEAD, TEXTS, draft_of
 from tests.cv.test_select import ranked
 from tests.cv.test_source import MINIMAL
-from tests.cv.verify_helpers import CV, EXAMPLE_CV, draft
+from tests.cv.verify_helpers import CV, EXAMPLE_CV, draft, pick
 from vigie.cv.context import build_context
 from vigie.cv.draft_render import check_layout, render_draft, to_markdown
 from vigie.cv.measure import measure
@@ -236,7 +236,7 @@ def test_pinned_achievements_survive_the_key_section() -> None:
 def block_cv(count: int, pinned: int, size: int = 6) -> CvSource:
     rows = "".join(
         f"  - {{id: a{n}, job: j, start: '{2010 + n}-01', title: 'Titre {n}', "
-        f"text: '{TEXTS[size]}', pin: {str(n < pinned).lower()}}}\n"
+        f"summary: '{TEXTS[size]}', pin: {str(n < pinned).lower()}}}\n"
         for n in range(count)
     )
     return load_cv_text(HEAD.replace("2020-01", "2005-01") + "achievements:\n" + rows)
@@ -273,11 +273,11 @@ def verified(cv: CvSource, **changes: Any) -> set[tuple[str, str, str]]:
 def test_a_draft_that_omits_a_pinned_achievement_is_rejected() -> None:
     cv = pinned_cv("ach.exemple-team")
     assert ("achievements", PINS, "ach.exemple-team") in verified(cv)
-    kept = [{"source": "ach.exemple-team", "text": None}]
+    kept = [pick("ach.exemple-team")]
     assert not {r for r in verified(cv, achievements=kept) if r[1] == PINS}
     key = draft(layout="key_first", key_achievements=kept, achievements=[])
     assert not [r for r in verify_draft(key, cv) if r.control == PINS]
-    condensed = [{"source": "ach.exemple-team", "text": "Encadrement de 4 développeurs."}]
+    condensed = [pick("ach.exemple-team", summary="Encadrement de 4 développeurs.")]
     assert not {r for r in verified(cv, achievements=condensed) if r[1] == PINS}
     assert not {r for r in verified(CV) if r[1] == PINS}  # sans épingle, aucun rejet
 
@@ -293,12 +293,12 @@ def test_the_verifier_rejection_names_the_id_never_a_sentence() -> None:
 
 
 def full_draft(cv: CvSource) -> Any:
-    return draft_of(cv, achievements=[{"source": i.id, "text": None} for i in cv.achievements])
+    return draft_of(cv, achievements=[pick(i.id) for i in cv.achievements])
 
 
 def test_a_pinned_achievement_omitted_by_the_draft_is_added_back_with_its_source_text() -> None:
     cv = pinned_cv("ach.exemple-team")
-    d = draft_of(cv, achievements=[{"source": "ach.alpha-rag", "text": None}])
+    d = draft_of(cv, achievements=[pick("ach.alpha-rag")])
     rendered = render_draft(d, cv, [])
     ids = {a["id"]: a["reformulated"] for a in rendered.report["achievements"]}
     assert ids == {"ach.alpha-rag": False, "ach.exemple-team": False}
@@ -320,7 +320,7 @@ def test_overflow_never_removes_a_pinned_achievement() -> None:
 def test_a_pinned_achievement_may_be_condensed() -> None:
     cv = pinned_cv("ach.exemple-team")
     choices = [
-        {"source": i.id, "text": "Encadrement de 4 développeurs." if i.pin else None}
+        pick(i.id, summary="Encadrement de 4 développeurs." if i.pin else None)
         for i in cv.achievements
     ]
     rendered = render_draft(draft_of(cv, achievements=choices), cv, [])

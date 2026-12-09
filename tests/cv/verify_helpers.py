@@ -31,7 +31,7 @@ def draft(**changes: Any) -> Draft:
         "skills": [{"group": "IA", "items": ["rag", "embeddings"]}],
         "layout": "chronological",
         "key_achievements": [],
-        "achievements": [{"source": "ach.alpha-rag", "text": None}],
+        "achievements": [pick("ach.alpha-rag")],
         "letter": [],
         "gaps": [],
         "rationale": "",
@@ -39,9 +39,16 @@ def draft(**changes: Any) -> Draft:
     return Draft.model_validate(base | changes)
 
 
+def pick(source: str, summary: str | None = None) -> dict[str, Any]:
+    """Choix d'un accomplissement : résumé (condensé ou source) et toutes ses puces, sources."""
+    item = next((a for a in CV.achievements if a.id == source), None)
+    bullets = [{"source": b.id, "text": None} for b in item.bullets] if item else []
+    return {"source": source, "summary": summary, "bullets": bullets}
+
+
 def with_text(source: str, text: str, key: bool = False) -> Draft:
     """Brouillon d'un accomplissement reformulé."""
-    choice = [{"source": source, "text": text}]
+    choice = [pick(source, summary=text)]
     if key:
         return draft(layout="key_first", key_achievements=choice, achievements=[])
     return draft(achievements=choice)

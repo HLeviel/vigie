@@ -134,6 +134,14 @@ class Job(_Strict):
         return self
 
 
+class Bullet(_Strict):
+    """Puce d'un accomplissement : sans compétences (le LLM juge), recopiée ou condensée."""
+
+    id: Id
+    text: Text
+    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+
+
 class Achievement(_Strict):
     """Accomplissement (page 2) rattaché à un emploi ; ses dates, titre et client sont recopiés."""
 
@@ -143,10 +151,19 @@ class Achievement(_Strict):
     start: Month
     end: OptionalMonth = None  # None : en cours
     title: Text
-    text: Text
+    summary: Text
+    summary_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
     skills: Skills = Field(default_factory=list)
-    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+    bullets: list[Bullet] = Field(default_factory=list)
     pin: StrictBool = False  # toujours présent dans tout CV produit (section 3, « Épingles »)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed_fields(cls, data: Any) -> Any:
+        # Spec 1.5 : `text` et `text_en` sont devenus `summary` et `summary_en`.
+        if isinstance(data, dict) and ("text" in data or "text_en" in data):
+            raise ValueError("« text » et « text_en » sont renommés « summary » et « summary_en »")
+        return data
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -270,6 +287,7 @@ class CvSource(_Strict):
         yield from (item.id for item in self.experience)
         yield from (job.id for job in self.career)
         yield from (item.id for item in self.achievements)
+        yield from (bullet.id for item in self.achievements for bullet in item.bullets)
         yield from (item.id for item in self.education)
         yield from (item.id for item in self.certifications)
         yield from (item.id for item in self.activities)

@@ -9,6 +9,7 @@ Les polices sont celles que Typst embarque : le rendu et la mesure ne dépendent
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -20,6 +21,7 @@ from vigie.cv.source import (
     UNKNOWN_YEAR,
     Achievement,
     Activity,
+    Bullet,
     Certification,
     CvSource,
     Education,
@@ -45,6 +47,9 @@ LABELS: dict[str, dict[str, str]] = {
         "activities": "Activités",
         "present": "présent",
         "until": "Jusqu'en",
+        "ach_until": "jusqu'en",
+        "ach_to": "à",
+        "ach_present": "aujourd'hui",
     },
     "en": {
         "experience": "Experience",
@@ -59,6 +64,9 @@ LABELS: dict[str, dict[str, str]] = {
         "activities": "Interests",
         "present": "present",
         "until": "Until",
+        "ach_until": "until",
+        "ach_to": "to",
+        "ach_present": "present",
     },
 }
 _MONTHS = {
@@ -154,34 +162,107 @@ def activities_texts(cv: CvSource, language: Language) -> list[str]:
     return [activity_text(item, language) for item in cv.activities]
 
 
-def achievement_text(item: Achievement, language: Language) -> str:
-    """Texte dans la langue demandée : ``text_en`` en priorité pour l'anglais, sinon ``text``."""
+def achievement_summary(item: Achievement, language: Language) -> str:
+    """Résumé dans la langue demandée : ``summary_en`` en priorité pour l'anglais."""
+    return item.summary_en if language == "en" and item.summary_en else item.summary
+
+
+def bullet_text(item: Bullet, language: Language) -> str:
+    """Puce dans la langue demandée : ``text_en`` en priorité pour l'anglais."""
     return item.text_en if language == "en" and item.text_en else item.text
+
+
+def _slash(month: str) -> str:
+    year, number = month.split("-")
+    return f"{number}/{year}"
+
+
+def achievement_dates(start: str, end: str | None, language: Language) -> str:
+    """Dates de la ligne de titre : « MM/AAAA à MM/AAAA », « … à aujourd'hui », « jusqu'en
+    MM/AAAA » (début non renseigné, jamais 1970) ; en anglais « to », « present », « until »."""
+    labels = LABELS[language]
+    if start == UNKNOWN_MONTH and end is not None:
+        return f"{labels['ach_until']} {_slash(end)}"
+    stop = _slash(end) if end else labels["ach_present"]
+    return f"{_slash(start)} {labels['ach_to']} {stop}"
+
+
+@dataclass(frozen=True)
+class BulletView:
+    id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Part:
+    """Une partie mesurable d'un accomplissement : ligne de titre, résumé ou une puce."""
+
+    kind: Literal["title", "summary", "bullet"]
+    key: str  # empreinte de ce qui est affiché (clé de la mesure et du cache)
+    data: dict[str, str | None]
+
+
+def _part(kind: Literal["title", "summary", "bullet"], **data: str | None) -> Part:
+    payload = json.dumps({"kind": kind, **data}, sort_keys=True, ensure_ascii=False)
+    key = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    return Part(
+        kind,
+        key,
+        {
+            "key": key,
+            "kind": kind,
+            "title": None,
+            "client": None,
+            "dates": None,
+            "body": None,
+            **data,
+        },
+    )
 
 
 @dataclass(frozen=True)
 class AchievementView:
-    """Ce que le gabarit affiche d'un accomplissement ; le texte, lui, change selon la langue."""
+    """Ce que le gabarit affiche d'un accomplissement : ligne de titre (titre, client, dates),
+    résumé, puces gardées. Le texte du résumé et des puces change selon la langue."""
 
     id: str
     title: str
-    meta: str
-    text: str
+    client: str | None
+    dates: str
+    summary: str
+    bullets: tuple[BulletView, ...] = ()
 
-    def as_data(self) -> dict[str, str]:
-        return {"id": self.id, "title": self.title, "meta": self.meta, "text": self.text}
+    def as_data(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "title": self.title,
+            "client": self.client,
+            "dates": self.dates,
+            "summary": self.summary,
+            "bullets": [{"id": b.id, "text": b.text} for b in self.bullets],
+        }
 
-    def fingerprint(self) -> str:
-        """Empreinte de tout ce qui influe sur les lignes mesurées."""
-        payload = json.dumps(self.as_data(), sort_keys=True, ensure_ascii=False)
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    def title_part(self) -> Part:
+        return _part("title", title=self.title, client=self.client, dates=self.dates)
+
+    def parts(self) -> list[Part]:
+        """Parties affichées, dans l'ordre : la hauteur de l'accomplissement est leur somme."""
+        return [
+            self.title_part(),
+            _part("summary", body=self.summary),
+            *(_part("bullet", body=b.text) for b in self.bullets),
+        ]
 
 
 def achievement_view(cv: CvSource, item: Achievement, language: Language) -> AchievementView:
-    job = next(job for job in cv.career if job.id == item.job)
-    parts = [job.title, job.employer, *([item.client] if item.client else [])]
-    meta = f"{' · '.join(parts)} · {period(item.start, item.end, language)}"
-    return AchievementView(item.id, item.title, meta, achievement_text(item, language))
+    return AchievementView(
+        item.id,
+        item.title,
+        item.client,
+        achievement_dates(item.start, item.end, language),
+        achievement_summary(item, language),
+        tuple(BulletView(b.id, bullet_text(b, language)) for b in item.bullets),
+    )
 
 
 @dataclass(frozen=True)
@@ -284,6 +365,7 @@ def build_inputs(
     *,
     page1: Page1 | None = None,
     sections: list[Section] | None = None,
+    parts: Sequence[Part] = (),
 ) -> dict[str, str]:
     """Entrées Typst : un seul objet JSON, passé tel quel au gabarit."""
     identity = cv.identity
@@ -308,6 +390,7 @@ def build_inputs(
         "languages": [{"name": lang.name, "level": lang.level} for lang in cv.languages],
         "activities": activities_texts(cv, language),
         "achievements": [view.as_data() for view in achievements],
+        "parts": [part.data for part in parts],  # mode `measure` : parties à mesurer
         "sections": [
             {"title": part.title, "items": [view.as_data() for view in part.items]}
             for part in sections or []

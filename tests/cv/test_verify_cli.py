@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.cv.verify_helpers import CV, EXAMPLE_CV
+from tests.cv.verify_helpers import CV, EXAMPLE_CV, pick
 from tests.radar.factories import NOW, make_offer
 from vigie.radar.cli import root
 from vigie.radar.store import Store
@@ -37,7 +37,7 @@ def base_draft(**changes: Any) -> dict[str, Any]:
         "skills": [],
         "layout": "chronological",
         "key_achievements": [],
-        "achievements": [{"source": "ach.alpha-rag", "text": None}],
+        "achievements": [pick("ach.alpha-rag")],
         "letter": [],
         "gaps": [],
         "rationale": "",
@@ -80,16 +80,16 @@ def test_clean_draft_exits_zero(setup: dict[str, Path]) -> None:
 
 
 def test_rejections_exit_six_and_list_path_control_element(setup: dict[str, Path]) -> None:
-    draft = base_draft(achievements=[{"source": "ach.alpha-rag", "text": "Moteur RAG, 7 clients."}])
+    draft = base_draft(achievements=[pick("ach.alpha-rag", summary="Moteur RAG, 7 clients.")])
     result = run(setup, draft)
     assert result.exit_code == 6
     assert "1 rejet(s)" in result.output
-    assert "achievements[0].text | Chiffres | 7" in result.output
+    assert "achievements[0].summary | Chiffres | 7" in result.output
     assert "clients" not in result.output  # jamais la phrase
 
 
 def test_config_key_max_and_letter_limit_are_applied(setup: dict[str, Path]) -> None:
-    keys = [{"source": s, "text": None} for s in ("ach.alpha-rag", "ach.exemple-team", "ach.vigie")]
+    keys = [pick(s) for s in ("ach.alpha-rag", "ach.exemple-team", "ach.vigie")]
     result = run(setup, base_draft(layout="key_first", key_achievements=keys, achievements=[]))
     assert result.exit_code == 6 and "3 > 2" in result.output
 
@@ -120,7 +120,7 @@ def test_profile_skills_complete_the_vocabulary(setup: dict[str, Path]) -> None:
     profile = load_profile_file(EXAMPLE_PROFILE)
     skill = next(s for s in profile.skills.must_have if s not in {"python"})
     text = f"Moteur RAG avec {skill}."
-    draft = base_draft(achievements=[{"source": "ach.alpha-rag", "text": text}])
+    draft = base_draft(achievements=[pick("ach.alpha-rag", summary=text)])
     result = run(setup, draft)
     assert result.exit_code == 6 and f"Compétences | {skill}" in result.output
 

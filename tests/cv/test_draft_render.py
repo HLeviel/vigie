@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
-from tests.cv.verify_helpers import CV, check, draft, with_text
+from tests.cv.verify_helpers import CV, check, draft, pick, with_text
 from vigie.cv.draft_render import (
     LAYOUT_CONTROL,
     output_stem,
@@ -45,7 +45,7 @@ def render(d: Draft, rejections: list[Rejection] | None = None, **options: Any) 
 
 
 def full_draft(**changes: Any) -> Draft:
-    return draft(achievements=[{"source": i, "text": None} for i in ALL_IDS], **changes)
+    return draft(achievements=[pick(i) for i in ALL_IDS], **changes)
 
 
 def titles_in_order(text: str, ids: list[str]) -> list[str]:
@@ -71,26 +71,26 @@ def test_clean_draft_renders_two_pages_with_chronological_section() -> None:
 def test_key_section_titles_and_split_in_french_and_english() -> None:
     d = draft(
         layout="key_first",
-        key_achievements=[{"source": "ach.alpha-rag", "text": None}],
-        achievements=[{"source": "ach.exemple-team", "text": None}],
+        key_achievements=[pick("ach.alpha-rag")],
+        achievements=[pick("ach.exemple-team")],
     )
     second = flat(pages(render(d).pdf)[1])
     assert second.index("EXPÉRIENCES CLÉS POUR CE POSTE") < second.index("AUTRES RÉALISATIONS")
     english = draft(
         language="en",
         layout="key_first",
-        key_achievements=[{"source": "ach.alpha-rag", "text": None}],
-        achievements=[{"source": "ach.exemple-team", "text": None}],
+        key_achievements=[pick("ach.alpha-rag")],
+        achievements=[pick("ach.exemple-team")],
     )
     text = flat(pages(render(english).pdf)[1])
     assert "KEY EXPERIENCE FOR THIS ROLE" in text and "OTHER ACHIEVEMENTS" in text
-    assert "Feb 2024" in text  # dates dans la langue du brouillon
+    assert "02/2024 to 09/2024" in text  # dates dans la langue du brouillon
 
 
 def test_key_first_without_other_achievements_has_a_single_section() -> None:
     d = draft(
         layout="key_first",
-        key_achievements=[{"source": "ach.alpha-rag", "text": None}],
+        key_achievements=[pick("ach.alpha-rag")],
         achievements=[],
     )
     second = flat(pages(render(d).pdf)[1])
@@ -108,21 +108,21 @@ def test_chronological_order_is_imposed_even_if_the_draft_is_disordered(
     order: str, expected: list[str]
 ) -> None:
     disordered = ["ach.exemple-team", "ach.modele-nn", "ach.alpha-rag"]
-    d = draft(achievements=[{"source": i, "text": None} for i in disordered])
+    d = draft(achievements=[pick(i) for i in disordered])
     result = render(d, order=order)
     assert titles_in_order(pages(result.pdf)[1], expected) == expected
     assert [a["id"] for a in result.report["achievements"]] == expected
     headings = [line[4:] for line in result.markdown.splitlines() if line.startswith("### ")]
     by_id = {item.id: item.title for item in CV.achievements}
-    assert headings == [by_id[i] for i in expected]
+    assert [h.split(" / ")[0].split(" (")[0] for h in headings] == [by_id[i] for i in expected]
 
 
 def test_key_section_keeps_the_draft_order() -> None:
     d = draft(
         layout="key_first",
         key_achievements=[
-            {"source": "ach.exemple-team", "text": None},
-            {"source": "ach.alpha-rag", "text": None},
+            pick("ach.exemple-team"),
+            pick("ach.alpha-rag"),
         ],
         achievements=[],
     )
@@ -131,7 +131,7 @@ def test_key_section_keeps_the_draft_order() -> None:
 
 
 def test_layout_rules_are_imposed_at_render() -> None:
-    many = [{"source": i, "text": None} for i in ALL_IDS[:5]]
+    many = [pick(i) for i in ALL_IDS[:5]]
     d = draft(layout="key_first", key_achievements=many, achievements=[])
     plan = plan_draft(d, CV, check(d), key_max=3, letter_max_words=250)
     assert len(plan.key) == 3 and len(plan.others) == 2  # le reste passe dans la suite
@@ -145,10 +145,14 @@ def test_layout_rules_are_imposed_at_render() -> None:
 
 def test_duplicate_achievement_is_rejected_and_rendered_once() -> None:
     d = draft(
-        achievements=[{"source": "ach.alpha-rag", "text": None}] * 2,
+        achievements=[pick("ach.alpha-rag")] * 2,
     )
     rejections = check(d)
-    assert [(r.control, r.element) for r in rejections] == [("Sources", "ach.alpha-rag")]
+    assert [(r.control, r.element) for r in rejections] == [
+        ("Sources", "ach.alpha-rag"),
+        ("Puces", "ach.alpha-rag.1"),
+        ("Puces", "ach.alpha-rag.2"),
+    ]
     result = render(d, rejections)
     assert flat(pages(result.pdf)[1]).count("Moteur de recherche documentaire RAG") == 1
     assert len(result.report["achievements"]) == 1
@@ -163,7 +167,7 @@ def test_rejected_reformulation_is_replaced_by_the_source_text() -> None:
     assert rejections
     result = render(d, rejections)
     second = flat(pages(result.pdf)[1])
-    assert "99 000" not in second and CV.achievements[0].text.split(",")[0] in second
+    assert "99 000" not in second and CV.achievements[0].summary.split(",")[0] in second
     assert "99 000" not in result.markdown
     assert result.report["reformulations"] == {"kept": 0, "replaced_by_source": 1}
 
@@ -183,8 +187,8 @@ def test_fully_rejected_draft_renders_only_source_texts() -> None:
         skills=[{"group": "IA", "items": ["kubernetes", "rag"]}, {"group": "Inconnu", "items": []}],
         highlights={"jobs": ["job.inconnu"], "terms": ["Google"]},
         achievements=[
-            {"source": "ach.alpha-rag", "text": "Gestion de 99 clusters Kubernetes."},
-            {"source": "ach.inconnu", "text": None},
+            pick("ach.alpha-rag", summary="Gestion de 99 clusters Kubernetes."),
+            pick("ach.inconnu"),
         ],
         letter=[{"text": "Je connais Kubernetes.", "sources": ["sum.1"]}],
         gaps=["kubernetes"],
@@ -260,12 +264,8 @@ def test_overflow_removes_by_increasing_relevance() -> None:
 
 
 def test_overflow_removes_the_other_achievements_before_the_key_section() -> None:
-    key = [{"source": i, "text": None} for i in ("ach.exemple-video", "ach.modele-forecast")]
-    others = [
-        {"source": i, "text": None}
-        for i in ALL_IDS
-        if i not in ("ach.exemple-video", "ach.modele-forecast")
-    ]
+    key = [pick(i) for i in ("ach.exemple-video", "ach.modele-forecast")]
+    others = [pick(i) for i in ALL_IDS if i not in ("ach.exemple-video", "ach.modele-forecast")]
     d = draft(layout="key_first", key_achievements=key, achievements=others)
     result = render(d)
     sections = {a["id"]: a["section"] for a in result.report["achievements"]}
@@ -277,7 +277,7 @@ def test_the_key_section_itself_is_trimmed_when_it_alone_overflows() -> None:
     long = CV.achievements
     d = draft(
         layout="key_first",
-        key_achievements=[{"source": i.id, "text": None} for i in long[:3]],
+        key_achievements=[pick(i.id) for i in long[:3]],
         achievements=[],
     )
     result = render(d, key_max=3)
@@ -386,8 +386,8 @@ def test_special_characters_in_texts_appear_as_is() -> None:
 def test_markdown_has_the_same_content_as_the_pdf() -> None:
     d = draft(
         layout="key_first",
-        key_achievements=[{"source": "ach.alpha-rag", "text": None}],
-        achievements=[{"source": "ach.exemple-team", "text": None}],
+        key_achievements=[pick("ach.alpha-rag")],
+        achievements=[pick("ach.exemple-team")],
         highlights={"jobs": ["job.freelance"], "terms": ["santé"]},
     )
     markdown = render(d).markdown
@@ -431,7 +431,8 @@ def test_report_has_no_sentence_and_lists_the_selection() -> None:
     assert report["achievements"][0] == {
         "id": "ach.alpha-rag",
         "section": "others",
-        "lines": 3,
+        "lines": 4,
+        "bullets": ["ach.alpha-rag.1", "ach.alpha-rag.2"],
         "reformulated": False,
     }
     assert set(report["page2"]) == {

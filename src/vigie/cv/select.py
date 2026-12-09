@@ -20,7 +20,7 @@ from typing import Literal
 
 from vigie.cv.draft_render import Order
 from vigie.cv.measure import Measures, Page2Budget
-from vigie.cv.render import Language, achievement_text, experience_text
+from vigie.cv.render import Language, achievement_summary, bullet_text, experience_text
 from vigie.cv.schema import Draft
 from vigie.cv.source import Achievement, CvSource
 from vigie.match.config import WeightsConfig
@@ -45,7 +45,9 @@ def _dot(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _embedding_text(item: Achievement, language: Language) -> str:
-    return f"{item.title} . {achievement_text(item, language)}"
+    parts = [item.title, achievement_summary(item, language)]
+    parts += [bullet_text(bullet, language) for bullet in item.bullets]
+    return " . ".join(parts)
 
 
 def relevance_scores(
@@ -179,6 +181,15 @@ def select_base(
 # --- brouillon de base ---------------------------------------------------------------------------
 
 
+def _source_choice(item: Achievement) -> dict[str, object]:
+    """Choix sans condensation : résumé source et toutes les puces, recopiés tels quels."""
+    return {
+        "source": item.id,
+        "summary": None,
+        "bullets": [{"source": bullet.id, "text": None} for bullet in item.bullets],
+    }
+
+
 def base_draft(
     cv: CvSource,
     offer: Offer,
@@ -227,8 +238,8 @@ def base_draft(
             "highlights": {"jobs": top_jobs, "terms": terms},
             "skills": skills,
             "layout": selection.layout,
-            "key_achievements": [{"source": i, "text": None} for i in selection.key],
-            "achievements": [{"source": i, "text": None} for i in selection.others],
+            "key_achievements": [_source_choice(by_id[i]) for i in selection.key],
+            "achievements": [_source_choice(by_id[i]) for i in selection.others],
             "letter": [],
             "gaps": [s for s in missing_skills if s not in listed],
             "rationale": "Sélection sans LLM : accomplissements les plus pertinents dans le budget "

@@ -4,6 +4,7 @@ import io
 
 from pypdf import PdfReader
 
+from tests.cv.verify_helpers import pick
 from vigie.cv.draft_render import check_layout, render_draft
 from vigie.cv.measure import Measures, measure
 from vigie.cv.render import Section, achievement_view, build_inputs, query_marks, reference_page1
@@ -17,7 +18,7 @@ HEAD = (
 
 def cv_of(texts: list[str]) -> CvSource:
     rows = "".join(
-        f"  - {{id: a{i}, job: j, start: 2020-02, title: 'Titre {i}', text: '{t}'}}\n"
+        f"  - {{id: a{i}, job: j, start: 2020-02, title: 'Titre {i}', summary: '{t}'}}\n"
         for i, t in enumerate(texts)
     )
     return load_cv_text(HEAD + ("achievements:\n" + rows if rows else ""))
@@ -29,7 +30,7 @@ def words_for_lines() -> dict[int, str]:
     measures = measure(cv, "fr")
     found: dict[int, str] = {}
     for item in cv.achievements:
-        found.setdefault(measures.lines[item.id], item.text)
+        found.setdefault(measures.lines[item.id], item.summary)
     return found
 
 
@@ -50,7 +51,7 @@ def draft_of(cv: CvSource, **changes: object) -> Draft:
         "skills": [],
         "layout": "chronological",
         "key_achievements": [],
-        "achievements": [{"source": a.id, "text": None} for a in cv.achievements],
+        "achievements": [pick(a.id) for a in cv.achievements],
         "letter": [],
         "gaps": [],
         "rationale": "",
@@ -74,10 +75,21 @@ def old_rounded_lines_fit(measures: Measures, ids: list[str]) -> bool:
     return total <= measures.budget.lines - measures.budget.section_cost
 
 
+def just_fitting_cv() -> CvSource:
+    for first in sorted(TEXTS, reverse=True):
+        cv = cv_of([TEXTS[first], *[TEXTS[6]] * 9])
+        measures = measure(cv, "fr")
+        heights = [measures.heights[item.id] for item in cv.achievements]
+        budget = measures.budget
+        if budget.fits(heights, 1) and budget.body_pt - budget.occupied_pt(heights, 1) < 12:
+            return cv
+    raise AssertionError("aucune taille de premier bloc ne remplit la page à moins d'une ligne")
+
+
 def test_ten_blocks_that_just_fit_in_points_are_not_lost_to_rounding() -> None:
-    # Un bloc de 5 lignes et neuf de 6 : la somme des hauteurs tient tout juste (moins d'une ligne
-    # de marge) ; additionner des lignes arrondies, espacements compris, les aurait refusés.
-    cv = cv_of([TEXTS[5], *[TEXTS[6]] * 9])
+    # Un bloc plus court et neuf de 6 lignes : la somme des hauteurs tient tout juste (moins d'une
+    # ligne de marge) ; additionner des lignes arrondies, espacements compris, les aurait refusés.
+    cv = just_fitting_cv()
     measures = measure(cv, "fr")
     ids = [item.id for item in cv.achievements]
     heights = [measures.heights[i] for i in ids]
@@ -123,11 +135,37 @@ def test_overflow_is_removed_and_measured_in_points() -> None:
     expected = measures.budget.excess_lines([measures.heights[i.id] for i in cv.achievements], 1)
     assert rejections[0].element == f"{expected} ligne(s) en trop"
     rendered = render_draft(draft_of(cv), cv, [])
-    assert len(rendered.report["achievements"]) == 19  # ce qui tient physiquement
+    height = measures.heights["a0"]
+    physical = max(n for n in range(1, 31) if measures.budget.fits([height] * n, 1))
+    # Le PDF fait foi : le modèle compte le titre de section (9 pt) que la mise en page
+    # supprime en haut de page, il ne peut donc sous-estimer que d'un bloc.
+    assert physical <= len(rendered.report["achievements"]) <= physical + 1
     assert len(PdfReader(io.BytesIO(rendered.pdf)).pages) == 2
 
 
 # --- la marque `end` ne crée jamais de page ----------------------------------------------------
+
+
+def nearly_full_cv() -> CvSource:
+    """Blocs de 2 à 6 lignes dont la somme tient dans la page 2, au plus près du bas (< 1 ligne)."""
+    sizes = sorted(TEXTS)
+    sample = measure(cv_of([TEXTS[n] for n in sizes]), "fr")
+    height = {n: sample.heights[f"a{i}"] for i, n in enumerate(sizes)}
+    budget = sample.budget
+    best: tuple[float, list[str]] | None = None
+    for n2 in range(8):
+        for n3 in range(25):
+            for n4 in range(10):
+                for n5 in range(8):
+                    for n6 in range(8):
+                        counts = {2: n2, 3: n3, 4: n4, 5: n5, 6: n6}
+                        heights = [height[n] for n in sizes for _ in range(counts[n])]
+                        free = budget.body_pt - budget.occupied_pt(heights, 1)
+                        if heights and free >= 0 and (best is None or free < best[0]):
+                            best = (free, [TEXTS[n] for n in sizes for _ in range(counts[n])])
+    if best is not None:
+        return cv_of(best[1])
+    raise AssertionError("aucune combinaison ne remplit la page 2 à un point près")
 
 
 def test_end_mark_never_adds_a_page_when_page_2_is_empty_full_or_almost_full() -> None:
@@ -142,8 +180,9 @@ def test_end_mark_never_adds_a_page_when_page_2_is_empty_full_or_almost_full() -
                 assert free >= 0
             else:
                 assert pages == 3  # débordement franc, jamais « presque plein » qui s'ignore
-    assert min(results) < 1.1  # une page 2 pleine à un point près : pas de page fantôme
-    assert max(results) > 100  # et des pages bien moins remplies
+    # une page 2 pleine à un point près : pas de page fantôme (cas construit dans les points)
+    results.append(free_pt_of(nearly_full_cv())[1])
+    assert min(results) < 12.1 and max(results) > 100  # et des pages bien moins remplies
 
 
 def test_free_lines_and_points_are_reported() -> None:

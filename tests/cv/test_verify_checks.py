@@ -1,8 +1,8 @@
 import pytest
 
-from tests.cv.verify_helpers import CV, OFFER, check, draft, found, letter, with_text
+from tests.cv.verify_helpers import CV, OFFER, check, draft, found, letter, pick, with_text
 from vigie.cv.verify import verify_draft
-from vigie.cv.verify.checks import max_source_words
+from vigie.cv.verify.checks import summary_limit
 
 RAG = "ach.alpha-rag"
 TEAM = "ach.exemple-team"
@@ -13,9 +13,9 @@ def test_a_clean_draft_has_no_rejection() -> None:
 
 
 def test_example_cv_drafts_with_verbatim_texts_always_pass() -> None:
-    every = [{"source": item.id, "text": None} for item in CV.achievements]
+    every = [pick(item.id) for item in CV.achievements]
     assert check(draft(achievements=every, layout="chronological")) == []
-    texts = [{"source": item.id, "text": item.text} for item in CV.achievements]
+    texts = [pick(item.id, summary=item.summary) for item in CV.achievements]
     assert check(draft(achievements=texts)) == []
 
 
@@ -25,7 +25,7 @@ def test_example_cv_drafts_with_verbatim_texts_always_pass() -> None:
 def test_unknown_and_misplaced_sources_are_rejected() -> None:
     d = draft(
         summary=[{"text": "Ingénieur data et IA.", "sources": ["sum.9", "offer", "job.inconnu"]}],
-        achievements=[{"source": "ach.inconnu", "text": None}, {"source": "sum.1", "text": None}],
+        achievements=[pick("ach.inconnu"), pick("sum.1")],
     )
     assert found(check(d)) == {
         ("Sources", "sum.9"),
@@ -37,7 +37,7 @@ def test_unknown_and_misplaced_sources_are_rejected() -> None:
 
 
 def test_offer_is_only_allowed_in_the_letter() -> None:
-    d = draft(achievements=[{"source": "offer", "text": None}])
+    d = draft(achievements=[pick("offer")])
     assert found(check(d)) == {("Sources", "offer")}
     assert check(letter(("Le poste m'intéresse.", ["offer"]))) == []
 
@@ -45,21 +45,21 @@ def test_offer_is_only_allowed_in_the_letter() -> None:
 def test_an_achievement_appears_at_most_once() -> None:
     d = draft(
         layout="key_first",
-        key_achievements=[{"source": RAG, "text": None}],
-        achievements=[{"source": RAG, "text": None}],
+        key_achievements=[pick(RAG)],
+        achievements=[{**pick(RAG), "bullets": []}],
     )
     rejections = check(d)
     assert [(r.path, r.control, r.element) for r in rejections] == [
         ("achievements[0].source", "Sources", RAG)
     ]
-    twice = draft(achievements=[{"source": TEAM, "text": None}, {"source": TEAM, "text": None}])
+    twice = draft(achievements=[pick(TEAM), {**pick(TEAM), "bullets": []}])
     assert found(check(twice)) == {("Sources", TEAM)}
 
 
 def test_rejections_name_the_path_and_never_the_sentence() -> None:
     rejections = check(with_text(RAG, "Moteur RAG pour 7 clients stratégiques."))
     assert [(r.path, r.control, r.element) for r in rejections] == [
-        ("achievements[0].text", "Chiffres", "7")
+        ("achievements[0].summary", "Chiffres", "7")
     ]
 
 
@@ -185,7 +185,7 @@ def test_highlights_must_come_from_the_cv() -> None:
 
 
 def key(*sources: str) -> list[dict[str, object]]:
-    return [{"source": s, "text": None} for s in sources]
+    return [pick(s) for s in sources]
 
 
 def test_layout_rules() -> None:
@@ -208,7 +208,7 @@ def test_gaps_must_not_appear_in_the_cv() -> None:
         gaps=["Kubernetes", "terraform", "docker"],
         headline="Ingénieur IA",
         skills=[{"group": "IA", "items": ["rag", "k8s"]}],
-        achievements=[{"source": RAG, "text": "Moteur RAG, aussi pour docker."}],
+        achievements=[pick(RAG, summary="Moteur RAG, aussi pour docker.")],
     )
     rejections = found(check(d))
     assert ("gaps", "kubernetes") in rejections  # via la ligne de compétences, synonyme compris
@@ -222,7 +222,7 @@ def test_gaps_must_not_appear_in_the_cv() -> None:
 
 def test_length_limits() -> None:
     long_text = "Moteur RAG " + "rapide " * 40
-    longest = max_source_words(next(i for i in CV.achievements if i.id == RAG))
+    longest = summary_limit(next(i for i in CV.achievements if i.id == RAG))
     assert ("Longueur", f"42 mots > {longest}") in found(check(with_text(RAG, long_text)))
     words = "Pourquoi ce poste. " + "Vos équipes recherchent des talents. " * 4
     two = letter((words, ["offer"]), (words, ["offer"]))
@@ -233,11 +233,10 @@ def test_length_limits() -> None:
 
 def test_verbatim_text_is_not_a_reformulation() -> None:
     source = next(item for item in CV.achievements if item.id == "ach.alpha-agent")
-    words = len(source.text.split())
-    assert check(with_text(source.id, source.text)) == []
-    assert ("Longueur", f"{words + 1} mots > {words}") in found(
-        check(with_text(source.id, source.text + " Merci."))
-    )
+    assert check(with_text(source.id, source.summary)) == []
+    limit = summary_limit(source)
+    padded = source.summary + " mot" * (limit - len(source.summary.split()) + 1)
+    assert ("Longueur", f"{limit + 1} mots > {limit}") in found(check(with_text(source.id, padded)))
 
 
 # --- Titre -------------------------------------------------------------------------------------

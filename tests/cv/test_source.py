@@ -26,7 +26,7 @@ achievements:
     start: 2021-01
     end: 2021-06
     title: "Un titre"
-    text: "Fait une chose."
+    summary: "Fait une chose."
     skills: [Python, RAG]
 skills_groups:
   - {name: "IA", items: [Python, RAG]}
@@ -37,8 +37,9 @@ def test_example_is_valid_and_rich_enough_for_later_steps() -> None:
     cv = load_cv_file(EXAMPLE_CV)
     assert len(cv.achievements) >= 15
     assert len(cv.career) == 3 and cv.career[0].end is None
-    lengths = sorted(len(a.text) for a in cv.achievements)
-    assert lengths[0] < 90 and lengths[-1] > 280  # de une à quatre lignes environ
+    lengths = sorted(len(a.summary) + sum(len(b.text) for b in a.bullets) for a in cv.achievements)
+    shortest = min(len(a.summary) for a in cv.achievements)
+    assert shortest < 90 and lengths[-1] > 280  # de une à quatre lignes environ
     freelance_clients = {a.client for a in cv.achievements if a.job == "job.freelance"}
     assert len(freelance_clients - {None}) >= 3
     # des accomplissements anciens (avant 2016) liés à l'IA, pour tester la section clé plus tard
@@ -116,7 +117,7 @@ def test_hash_depends_on_the_order_of_jobs_and_achievements() -> None:
         ('client: "Zeta Corp"', 'client: "Autre SA"', "client absent"),
         ('    title: "Un titre"\n', "", "title"),
         ("    skills: [Python, RAG]\n", "    skills: [Python, RAG]\n    extra: 1\n", "extra"),
-        ('text: "Fait une chose."', 'text: "   "', "vide"),
+        ('summary: "Fait une chose."', 'summary: "   "', "vide"),
         ('employer: "Acme"', 'company: "Acme"', "employer"),
     ],
 )
