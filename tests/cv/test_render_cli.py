@@ -19,6 +19,9 @@ SEARCHES = "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
 ALL_IDS = [item.id for item in CV.achievements]
 
 
+XP_TEXT = "12 ans en développement d'applications de données testées et monitorées en production."
+
+
 def draft_data(**changes: Any) -> dict[str, Any]:
     data: dict[str, Any] = {
         "offer_uid": "uid-1",
@@ -26,6 +29,14 @@ def draft_data(**changes: Any) -> dict[str, Any]:
         "language": "fr",
         "headline": "Ingénieur IA",
         "summary": [{"text": "Ingénieur data et IA.", "sources": ["sum.1"]}],
+        "experience": [
+            {
+                "text": XP_TEXT,
+                "sources": ["xp.prod"],
+            }
+        ],
+        "education": ["edu.1", "edu.2"],
+        "certifications": ["cert.1"],
         "highlights": {"jobs": ["job.freelance"], "terms": ["santé"]},
         "skills": [{"group": "IA", "items": ["rag"]}],
         "layout": "chronological",

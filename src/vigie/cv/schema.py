@@ -47,6 +47,13 @@ class SummaryLine(_Strict):
     sources: Sources
 
 
+class ExperienceChoice(_Strict):
+    """Ligne d'expérience de la page 1 : rédigée à partir du modèle, sources citées."""
+
+    text: str = Field(min_length=1)
+    sources: Sources
+
+
 class Highlights(_Strict):
     """Mises en gras de la page 1 : appliquées par le gabarit, jamais par du balisage."""
 
@@ -77,6 +84,15 @@ class Draft(_Strict):
     language: Literal["fr", "en"]
     headline: str = Field(min_length=1, description="Titre de la page 1.")
     summary: list[SummaryLine]
+    experience: list[ExperienceChoice] = Field(
+        description="Lignes d'expérience de la page 1 : de 1 à `experience_max`, sources citées."
+    )
+    education: list[Source] = Field(
+        description="`id` des formations choisies (épinglées incluses)."
+    )
+    certifications: list[Source] = Field(
+        description="`id` des certifications choisies (épinglées incluses)."
+    )
     highlights: Highlights
     skills: list[SkillsLine]
     layout: Literal["chronological", "key_first"]
@@ -97,6 +113,15 @@ class LlmDraft(_Strict):
 
     headline: str = Field(min_length=1, description="Titre de la page 1.")
     summary: list[SummaryLine]
+    experience: list[ExperienceChoice] = Field(
+        description="Lignes d'expérience de la page 1 : de 1 à `experience_max`, sources citées."
+    )
+    education: list[Source] = Field(
+        description="`id` des formations choisies (épinglées incluses)."
+    )
+    certifications: list[Source] = Field(
+        description="`id` des certifications choisies (épinglées incluses)."
+    )
     highlights: Highlights
     skills: list[SkillsLine]
     layout: Literal["chronological", "key_first"]

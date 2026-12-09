@@ -19,6 +19,14 @@ def draft(**changes: Any) -> Draft:
         "language": "fr",
         "headline": "Ingénieur IA",
         "summary": [{"text": "Ingénieur data et IA.", "sources": ["sum.1"]}],
+        "experience": [
+            {
+                "text": CV.experience[0].text,
+                "sources": ["xp.prod"],
+            }
+        ],
+        "education": ["edu.1", "edu.2"],
+        "certifications": ["cert.1"],
         "highlights": {"jobs": ["job.freelance"], "terms": ["santé"]},
         "skills": [{"group": "IA", "items": ["rag", "embeddings"]}],
         "layout": "chronological",

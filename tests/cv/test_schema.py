@@ -20,6 +20,9 @@ EXAMPLE_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"
 runner = CliRunner()
 
 
+XP_TEXT = "12 ans en développement d'applications de données testées et monitorées en production."
+
+
 def valid_draft(cv_hash: str | None = None) -> dict[str, Any]:
     return {
         "offer_uid": "abc123",
@@ -27,6 +30,14 @@ def valid_draft(cv_hash: str | None = None) -> dict[str, Any]:
         "language": "fr",
         "headline": "Ingénieur IA",
         "summary": [{"text": "Ingénieur data et IA.", "sources": ["sum.1"]}],
+        "experience": [
+            {
+                "text": XP_TEXT,
+                "sources": ["xp.prod"],
+            }
+        ],
+        "education": ["edu.1", "edu.2"],
+        "certifications": ["cert.1"],
         "highlights": {"jobs": ["job.freelance"], "terms": ["santé"]},
         "skills": [{"group": "IA", "items": ["rag", "embeddings"]}],
         "layout": "key_first",
