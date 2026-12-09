@@ -1,6 +1,6 @@
 """Contexte de rédaction d'une offre (section 4 de la spec ``cv``) : détection de langue et JSON.
 
-Le contexte est la seule entrée de la rédaction, en CLI comme dans la Skill. Il contient l'offre
+Le contexte est la seule entrée de la rédaction. Il contient l'offre
 (balisée comme **non fiable**), l'évaluation de ``match`` si elle existe, le parcours en lecture
 seule, tous les accomplissements avec leurs lignes mesurées et leur rang de pertinence, le budget
 de la page 2 et la sélection de base proposée à titre indicatif, les sources de l'accroche et des

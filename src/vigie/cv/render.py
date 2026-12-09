@@ -99,7 +99,7 @@ def period(start: str, end: str | None, language: Language) -> str:
     return f"{month_label(start, language)} – {month_label(end, language)}"
 
 
-UNKNOWN_START = "début non renseigné"  # ce que voient le contexte, le LLM et la Skill
+UNKNOWN_START = "début non renseigné"  # ce que voient le contexte et le LLM
 
 
 def shown_month(month: str) -> str:
@@ -140,7 +140,7 @@ def shown_year(year: int) -> int | None:
     return None if year == UNKNOWN_YEAR else year
 
 
-UNKNOWN_YEAR_LABEL = "année non renseignée"  # ce que voient le contexte, le LLM et la Skill
+UNKNOWN_YEAR_LABEL = "année non renseignée"  # ce que voient le contexte et le LLM
 
 
 def year_for_llm(year: int) -> int | str:
