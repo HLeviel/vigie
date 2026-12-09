@@ -364,7 +364,7 @@ def test_readme_restricts_the_environment_to_main() -> None:
 # --- workflows d'annotation et d'évaluation du modèle (module match) ---
 
 ANNOTATION = ("match-label-export.yml", "match-label-import.yml", "match-eval.yml")
-SHARED = (*ANNOTATION, "cv-make.yml")  # mêmes garde-fous que radar.yml
+SHARED = (*ANNOTATION, "cv-make.yml", "cv-eval.yml")  # mêmes garde-fous que radar.yml
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}( # v[0-9.]+)?$")
 
 
@@ -448,6 +448,18 @@ def test_eval_workflow_is_manual_and_uploads_only_the_report() -> None:
     assert triggers(workflow)["workflow_dispatch"]["inputs"]["local"]["default"] is False
     [upload] = [s for s in all_steps(workflow) if "upload-artifact" in s.get("uses", "")]
     assert upload["with"]["path"] == "eval/" and upload["with"]["retention-days"] <= 7
+
+
+def test_cv_eval_workflow_is_manual_and_uploads_only_the_report() -> None:
+    workflow = annotation_workflow("cv-eval.yml")
+    assert set(triggers(workflow)) == {"workflow_dispatch"}
+    assert triggers(workflow)["workflow_dispatch"] is None  # aucune entrée : rien d'interpolé
+    [evaluate] = [c for c in annotation_runs("cv-eval.yml") if "vigie cv eval" in c]
+    assert "--config config/radar.yaml" in evaluate and "${{" not in evaluate
+    [upload] = [s for s in all_steps(workflow) if "upload-artifact" in s.get("uses", "")]
+    assert upload["with"]["path"] == "eval/" and upload["with"]["retention-days"] <= 7
+    text = (MODEL_WORKFLOWS / "cv-eval.yml").read_text()
+    assert "cv.llm.model" not in text.split("\njobs:")[1]  # le modèle vient de la configuration
 
 
 def test_cv_make_workflow_is_manual_and_takes_the_uid_through_the_environment() -> None:
@@ -572,14 +584,16 @@ def test_model_readme_documents_the_annotation_flow() -> None:
 def test_openrouter_key_only_reaches_the_steps_that_call_the_llm() -> None:
     """La clé est un secret de plus : exposée aux seules étapes `vigie radar run` et
     `vigie match eval` (jamais à un workflow qui n'appelle pas le LLM, ni au job entier)."""
-    for name in ("radar.yml", "match-eval.yml", "radar-state-in-repo.yml.example"):
+    for name in ("radar.yml", "match-eval.yml", "cv-eval.yml", "radar-state-in-repo.yml.example"):
         workflow = load(MODEL_WORKFLOWS / name)
         [job] = workflow["jobs"].values()
         assert "env" not in job and "OPENROUTER_API_KEY" not in workflow.get("env", {})
         holders = [s for s in job["steps"] if "OPENROUTER_API_KEY" in s.get("env", {})]
         assert len(holders) == 1, name
         assert holders[0]["env"]["OPENROUTER_API_KEY"] == "${{ secrets.OPENROUTER_API_KEY }}"
-        assert holders[0]["run"].startswith(("vigie radar run", "mkdir eval && vigie match eval"))
+        assert holders[0]["run"].startswith(
+            ("vigie radar run", "mkdir eval && vigie match eval", "mkdir eval && vigie cv eval")
+        )
     for name in ("match-label-export.yml", "match-label-import.yml"):
         assert "OPENROUTER" not in (MODEL_WORKFLOWS / name).read_text()
     assert "openrouter_api_key" in Settings.model_fields  # nom de secret = champ de settings.py

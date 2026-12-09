@@ -1,8 +1,8 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.5, 9 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Version 1.6, 9 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
 > Prérequis : `docs/specs/radar.md` (1.5) et `docs/specs/match.md` (1.4). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
-> En cas d'ambiguïté, ou si une bibliothèque, un modèle ou le format des Agent Skills ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
+> En cas d'ambiguïté, ou si une bibliothèque ou un modèle ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
 
@@ -10,7 +10,7 @@
 
 Le module a deux objectifs propres au portfolio :
 - **Zéro invention, vérifiée par le code.** Chaque phrase générée cite ses sources dans un **CV de référence** ; un vérificateur déterministe rejette toute phrase qui ajoute un chiffre, une compétence, un employeur ou une date absents de ces sources.
-- **Packagé en Agent Skill.** Le même travail est faisable de deux façons : par la CLI (LLM appelé via OpenRouter) ou par une **Agent Skill** utilisée dans Claude Code, où Claude rédige et la CLI vérifie et met en page.
+- **Entièrement automatisable.** La rédaction passe par OpenRouter et s'exécute dans GitHub Actions (`vigie-run`), sans poste de travail : le LLM rédige, la CLI vérifie et met en page.
 
 Principes :
 - **Le CV de référence est la seule source de vérité** sur le parcours. Le LLM sélectionne, reformule, réordonne, traduit ; il n'ajoute rien.
@@ -25,7 +25,7 @@ Principes :
 |---|---|
 | C1 | CV de référence, mesure des lignes, CV complet, contexte d'une offre, sélection sans LLM, format de brouillon, vérificateur, rendu PDF et Markdown, CLI |
 | C2 | Rédaction par LLM (OpenRouter) du CV et de la lettre, boucle d'outil de vérification, workflow `vigie-run` |
-| C3 | Agent Skill `vigie-cv`, évaluation (fidélité, couverture), rapport publiable |
+| C3 | Évaluation (fidélité, couverture), rapport publiable |
 | C4 (optionnel) | Import d'un CV PDF existant vers un brouillon de CV de référence |
 
 Hors périmètre :
@@ -179,7 +179,7 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 | Tri chronologique | `1970-01` reste une date comme une autre : les entrées sans date réelle se placent en dernier en ordre `recent_first`, en premier en `oldest_first` |
 | `vigie cv check` | un avertissement par date non renseignée, sous forme de **compteur** (« 3 dates non renseignées »), jamais le contenu ; pas d'échec |
 | `cv_hash` | inchangé : la valeur `1970` fait partie du contenu |
-| `context`, LLM, Skill | ne voient jamais `1970` : le champ vaut « début non renseigné » (ou « année non renseignée ») ; le vérificateur rejette tout texte généré contenant `1970` |
+| `context`, LLM | ne voient jamais `1970` : le champ vaut « début non renseigné » (ou « année non renseignée ») ; le vérificateur rejette tout texte généré contenant `1970` |
 | Mesure des lignes et du budget | calculée sur le texte **réellement affiché** (« Jusqu'en 10/2026 »), pas sur la valeur brute |
 
 ### Mesure des lignes
@@ -207,7 +207,7 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 - les sources de l'accroche et des compétences ;
 - les contraintes de la lettre.
 
-Le bloc `identity` n'y figure pas, liens compris : ni le nom, ni les coordonnées, ni les liens ne sont envoyés au LLM. Le contexte est la seule entrée de la rédaction, en CLI comme dans la Skill.
+Le bloc `identity` n'y figure pas, liens compris : ni le nom, ni les coordonnées, ni les liens ne sont envoyés au LLM. Le contexte est la seule entrée de la rédaction.
 
 ## 5. Sélection et rédaction
 
@@ -250,7 +250,7 @@ Il ne peut pas : réécrire le parcours, ajouter un chiffre, une compétence, un
 
 ## 6. Format du brouillon
 
-JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/schema.py` et exporté par `vigie cv schema` (utile à la Skill) :
+JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/schema.py` et exporté par `vigie cv schema` :
 
 ```json
 {
@@ -304,7 +304,7 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
 
 Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le chiffre, la compétence ou le nombre de lignes en trop, pas la phrase).
 
-**Le contrôle « Mise en page » fait partie de `verify`** : `verify` compose le CV **en mémoire** avec Typst (aucun fichier écrit) pour savoir sur quelle page tombe chaque bloc. Un seul appel suffit donc à la boucle de correction, en CLI comme dans la Skill. `--no-layout` désactive ce contrôle, pour les tests unitaires des autres contrôles seulement ; la Skill et `make` ne l'utilisent jamais.
+**Le contrôle « Mise en page » fait partie de `verify`** : `verify` compose le CV **en mémoire** avec Typst (aucun fichier écrit) pour savoir sur quelle page tombe chaque bloc. Un seul appel suffit donc à chaque tour de la boucle d'outil. `--no-layout` désactive ce contrôle, pour les tests unitaires des autres contrôles seulement ; `make` et la boucle d'outil ne l'utilisent jamais.
 
 Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouillon invalide (schéma, `cv_hash` différent, `id` inconnu empêchant le rendu), `7` échec de composition Typst.
 
@@ -353,30 +353,9 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
 - L'usage de chaque appel est enregistré ; le rapport donne le nombre de vérifications, les jetons et le coût estimé.
 - Prompts versionnés dans `src/vigie/cv/prompts/` (`cv_v1.md`, `letter_v1.md`), sans donnée personnelle. La version du prompt est enregistrée dans le rapport.
 
-## 10. Agent Skill `vigie-cv` (C3)
+## 10. Mode Agent Skill (retiré)
 
-Dossier `skills/vigie-cv/` du dépôt public :
-```
-skills/vigie-cv/
-├── SKILL.md          # frontmatter name + description, puis les étapes
-└── reference/
-    ├── rules.md      # règles de rédaction et liste des interdits (section 5)
-    └── draft.schema.json   # généré par `vigie cv schema`, vérifié en CI
-```
-
-- **Format** : celui des Agent Skills d'Anthropic (frontmatter YAML avec `name` en minuscules et tirets, `description` qui dit quand l'utiliser). Vérifier le format exact sur la documentation officielle au moment de l'implémentation ; en cas d'écart avec cette section, s'arrêter et demander.
-- **Cible** : Claude Code, sur une machine où `vigie` est installé et où un clone de `vigie-run` fournit `cv.yaml` et la base. Dans ce mode, **Claude est le rédacteur** : aucune clé OpenRouter n'est utilisée.
-- **Étapes décrites dans `SKILL.md`** :
-  1. `vigie cv context UID --output ctx.json`, puis lire `ctx.json` ;
-  2. rédiger `brouillon.json` selon `draft.schema.json` et `rules.md` ;
-  3. `vigie cv verify brouillon.json` (contrôle de mise en page compris) : c'est le même outil que `verifier_brouillon` en CLI ; en cas de rejets ou de débordement, condenser ou changer de choix et recommencer, quatre fois au plus ;
-  4. `vigie cv render brouillon.json` ;
-  5. présenter à l'utilisateur les fichiers, la présentation choisie et sa justification, les rejets restants et la liste `gaps`.
-- La Skill **ne lit jamais `cv.yaml` directement** et n'écrit aucun fichier hors du dossier de sortie : elle passe par la CLI, qui reste la seule à appliquer le garde-fou.
-- La Skill ne contient aucune donnée personnelle ; ses exemples utilisent le CV fictif.
-- `release.yml` ajoute à chaque release une archive `vigie-cv-skill.zip` du dossier, pour une installation sans cloner le dépôt.
-- Le README indique qu'en mode Skill, le CV de référence et l'offre transitent par Anthropic (le fournisseur de Claude Code), comme ils transitent par OpenRouter en mode CLI.
-- Usage dans claude.ai (sans CLI disponible) : non visé par cette version ; ouvrir une issue `à-vérifier`.
+Le mode Agent Skill (Claude Code comme rédacteur) prévu jusqu'à la 1.5 est **retiré** : la génération ne passe que par OpenRouter, en CLI et dans GitHub Actions. La numérotation des sections suivantes est conservée.
 
 ## 11. Configuration
 
@@ -414,8 +393,7 @@ Entièrement **fictif** et public : `tests/cv/fixtures/` contient le CV de réf�
 
 ### Variantes comparées
 - `no-llm` : sélection seule (section 5) ;
-- `cli:<modèle>` : au moins deux modèles OpenRouter ;
-- `skill` : brouillons produits par Claude Code avec la Skill, déposés dans `tests/cv/fixtures/skill-drafts/` puis évalués comme les autres.
+- `cli:<modèle>` : au moins deux modèles OpenRouter, comparés en changeant seulement la configuration.
 
 ### Métriques
 - **Fidélité** : part des phrases acceptées par le vérificateur au premier essai, puis après correction. Les compétences inventées ou les chiffres modifiés dans le rendu final doivent être à **zéro** (critère bloquant).
@@ -437,11 +415,13 @@ Workflow `examples/vigie-run/.github/workflows/cv-make.yml` :
 - `vigie cv make "$UID"` ; l'`uid` passe par une variable d'environnement, jamais interpolé directement dans le script ;
 - documents publiés en **artifact** conservé 1 jour ; logs avec compteurs seulement (nombre d'accomplissements, lignes libres, rejets, jetons), jamais le texte.
 
+Workflow `examples/vigie-run/.github/workflows/cv-eval.yml` (C3) : déclenchement `workflow_dispatch`, exécute `vigie cv eval` sur les variantes configurées, rapport (agrégats seulement) publié en artifact, à copier dans `docs/eval/` du dépôt public.
+
 Le digest de `radar` ajoute, pour chaque offre listée, son `uid` en petit, pour pouvoir lancer le workflow. Aucun lien vers l'offre n'est ouvert automatiquement.
 
 ## 14. Stockage
 
-Table `cv_runs` dans la base SQLite existante : `uid`, `cv_hash`, `mode` (`no-llm`, `cli`, `skill`), `model`, `prompt_version`, `created_at`, `layout`, `achievements`, `lines_free`, `trimmed`, `rejections_first`, `rejections_final`, `tokens_in`, `tokens_out`. **Aucun texte généré n'est stocké en base** ; les documents restent dans le dossier de sortie.
+Table `cv_runs` dans la base SQLite existante : `uid`, `cv_hash`, `mode` (`no-llm`, `cli`), `model`, `prompt_version`, `created_at`, `layout`, `achievements`, `lines_free`, `trimmed`, `rejections_first`, `rejections_final`, `tokens_in`, `tokens_out`. **Aucun texte généré n'est stocké en base** ; les documents restent dans le dossier de sortie.
 
 ## 15. CLI
 
@@ -482,7 +462,6 @@ src/vigie/cv/
 ├── store.py            # table cv_runs
 ├── evaluation/         # C3
 └── cli.py
-skills/vigie-cv/        # C3
 config/cv.example.yaml
 tests/cv/
 ```
@@ -496,7 +475,6 @@ tests/cv/
 - **Parcours** : texte de la page 1 identique, au gras près, entre le CV complet et tout CV adapté.
 - **Rendu** : PDF généré pour chaque fixture, texte extrait du PDF (`pypdf`) égal au contenu attendu ; une entreprise nommée `#set page(...)` ou `*gras*` apparaît telle quelle.
 - **LLM** : faux serveur OpenRouter (respx), y compris réponse hors schéma, refus de `json_schema`, boucle de correction qui échoue.
-- **Skill** : la CI vérifie que `SKILL.md` a un frontmatter valide, que `draft.schema.json` est à jour avec `vigie cv schema`, et que les commandes citées dans `SKILL.md` existent.
 - **Confidentialité** : aucun test ni fixture n'utilise de donnée réelle ; un test vérifie que `identity` n'apparaît jamais dans le contexte ni dans les requêtes LLM.
 - **Dates non renseignées** : rendu des trois cas (emploi, accomplissement, formation) en fr et en en ; refus de `end: null` avec `start: 1970-01` ; aucune année pour la formation ; ordre chronologique avec des dates `1970-01` ; avertissement de `check` sous forme de compteur ; `1970` absent du contexte ; mesure sur le texte affiché.
 - **Lignes d'expérience** : schéma (id uniques, `text_en` facultatif), rendu fr et en, présence dans le Markdown et le JSON, page 1 qui déborde refusée par `check`, effet sur `cv_hash`, mise en page en points.
@@ -525,9 +503,8 @@ tests/cv/
 - `cv-make.yml` produit l'artifact dans `vigie-run` sans afficher de texte dans les logs.
 
 ### C3
-- La Skill, utilisée dans Claude Code sur une offre fictive, produit un CV qui passe le vérificateur, sans lire `cv.yaml` directement.
-- `docs/eval/cv-*.md` compare au moins `no-llm`, deux modèles et `skill`.
-- L'archive `vigie-cv-skill.zip` est jointe à la release.
+- `docs/eval/cv-*.md` compare au moins `no-llm` et deux modèles OpenRouter.
+- L'évaluation s'exécute dans GitHub Actions (workflow `cv-eval.yml` du modèle `vigie-run`, ou CI du dépôt public sur les fixtures fictives), sans poste de travail.
 
 ## 19. Ordre d'implémentation suggéré
 
@@ -542,11 +519,13 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 7. Lettre, workflow `cv-make.yml`, `uid` dans le digest. Fin de C2.
 7 bis. Spec 1.4, en trois PR : (a) `pin` sur accomplissements, formation et certifications, et section `activities` (schéma, sélection sans LLM, rendu, `check`, échec fermé) ; (b) modèles de la page 1 rédigés par le LLM, formation et certifications choisies (brouillon, vérificateur, rendu, prompt `cv_v2.md`) ; (c) boucle d'outil (section 9) à la place de la boucle de correction.
 7 ter. Spec 1.5, en une PR (avant 7 bis c) : `summary` et `bullets` des accomplissements, mesure par partie, brouillon, vérificateur, présentation « Titre / Client (dates) », test du contexte complet.
-8. Agent Skill `vigie-cv`, archive de release.
+8. (Retirée en 1.6 : Agent Skill.)
 9. Fixtures adverses, `vigie cv eval`, premier rapport. Fin de C3.
 10. (Optionnel) Import PDF.
 
 ## Journal des modifications
+
+- **1.6** (9 décembre 2026) : mode Agent Skill retiré (section 10, étape 8, variante `skill` de l'évaluation, contrôles CI et critères associés) ; génération uniquement par OpenRouter, en CLI et dans GitHub Actions.
 
 - **1.5** (9 décembre 2026) : accomplissements avec résumé (`summary`, renommage de `text`) et puces facultatives (`bullets`, sans compétences), choisies et condensables par le LLM ; mesure par partie ; présentation identique « Titre / Client (début à fin) », résumé, puces ; contexte complet (tous les accomplissements, toutes les puces) et limite de page contrôlée pendant la boucle et au rendu final, écrits explicitement et testés.
 

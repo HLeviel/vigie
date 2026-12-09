@@ -216,7 +216,7 @@ def schema(
         Path | None, typer.Option("--output", help="Fichier de sortie (défaut : sortie standard).")
     ] = None,
 ) -> None:
-    """Exporte le schéma JSON du brouillon (utile à la Skill et au LLM)."""
+    """Exporte le schéma JSON du brouillon (utile au LLM)."""
     text = draft_json_schema_text()
     if output is None:
         typer.echo(text, nl=False)

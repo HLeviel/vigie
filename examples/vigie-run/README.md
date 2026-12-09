@@ -17,6 +17,7 @@ vigie-run/                       # PRIVÉ
 ├── .github/workflows/match-label-import.yml   # module match : import des étiquettes
 ├── .github/workflows/match-eval.yml           # module match : rapport d'évaluation
 ├── .github/workflows/cv-make.yml              # module cv : CV adapté à une offre du digest
+├── .github/workflows/cv-eval.yml              # module cv : rapport d'évaluation de la rédaction
 └── README.md
 ```
 
@@ -282,7 +283,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.3
+  VIGIE_REF: v0.8.4
 ```
 
 Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -400,6 +401,12 @@ la cause (code HTTP et paramètres exigés), jamais une offre. Avec un autre mod
    modèle dans `cv.llm.model`, secret `OPENROUTER_API_KEY` de l'environnement « radar », section 8).
 4. Télécharger l'artefact `cv` (PDF, Markdown, `brouillon.json`, `rapport.json`), conservé 1 jour,
    visible des seuls collaborateurs du dépôt privé. Les journaux ne montrent que des compteurs.
+
+Évaluation (spec cv, section 13) : copier aussi `cv-eval.yml`, puis Actions > `cv-eval` > Run workflow.
+Il exécute `vigie cv eval` (sans entrée : les variantes et les modèles viennent de `config/radar.yaml`)
+et dépose le rapport (agrégats seulement, 7 jours) dans l'artefact `rapport-evaluation-cv`, à copier
+dans `docs/eval/` du dépôt public. `OPENROUTER_API_KEY` n'est exposée qu'à cette étape. La commande
+`vigie cv eval` arrive à l'étape 9 de la spec : tant qu'elle n'est pas livrée, le workflow échoue.
 
 Le job n'échoue pas pour le code de sortie 6 (CV produit avec au moins une substitution par le texte
 du CV ou un retrait pour débordement) : le détail est dans `rapport.json`. L'état S3 est lu seulement ;

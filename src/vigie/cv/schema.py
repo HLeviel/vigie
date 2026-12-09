@@ -1,6 +1,6 @@
 """Brouillon de CV et de lettre (section 6 de la spec ``cv``) : schéma pydantic et export JSON.
 
-Le brouillon est ce que rédige le LLM (ou Claude, avec la Skill). Il ne contient ni identité, ni
+Le brouillon est ce que rédige le LLM (OpenRouter). Il ne contient ni identité, ni
 parcours, ni titres, dates ou clients d'accomplissements : le rendu les recopie depuis ``cv.yaml``
 à partir des ``id``. Ce module ne fait que valider la **structure** ; les contrôles de contenu
 (sources, chiffres, compétences, présentation, longueur…) appartiennent au vérificateur (étape 3).
@@ -170,7 +170,7 @@ def llm_draft_response_schema() -> dict[str, Any]:
 
 
 def draft_json_schema() -> dict[str, Any]:
-    """Schéma JSON du brouillon (utile à la Skill et au ``response_format`` du LLM)."""
+    """Schéma JSON du brouillon (utile au ``response_format`` du LLM)."""
     return Draft.model_json_schema()
 
 
