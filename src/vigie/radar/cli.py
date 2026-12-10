@@ -14,6 +14,7 @@ from typing import Annotated
 import typer
 
 from vigie.cv.cli import app as cv_app
+from vigie.exit_codes import EXIT_CONFIG, EXIT_DELIVERY, EXIT_MATCH, EXIT_STATE
 from vigie.files import write_private
 from vigie.match.cli import app as match_app
 from vigie.match.profile import ProfileError
@@ -23,10 +24,6 @@ from vigie.radar.config import ConfigError, RadarConfig, resolve_config
 from vigie.radar.digest import SCORING_UNAVAILABLE, build_digest, render
 from vigie.radar.notify import DigestSender, NotifyError, SmtpSender
 from vigie.radar.pipeline import (
-    EXIT_CONFIG,
-    EXIT_DELIVERY,
-    EXIT_MATCH,
-    EXIT_STATE,
     SourcePlan,
     UnknownSourceSelectionError,
     plan_sources,

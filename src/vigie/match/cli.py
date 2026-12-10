@@ -15,6 +15,7 @@ from typing import Annotated
 
 import typer
 
+from vigie.exit_codes import EXIT_CONFIG, EXIT_MATCH, EXIT_STATE
 from vigie.match.config import DEFAULT_BEDROCK_DIMENSION, MatchConfig
 from vigie.match.embedders.base import Embedder, EmbedderError, build_embedder
 from vigie.match.embedders.bedrock import ACCEPTED_FORMS, is_supported_model
@@ -48,10 +49,6 @@ ConfigOption = Annotated[
     Path | None, typer.Option("--config", help="Fichier de configuration YAML.")
 ]
 DbOption = Annotated[Path | None, typer.Option("--db", help="Chemin de radar.db.")]
-
-EXIT_CONFIG = 1
-EXIT_STATE = 5  # état S3 inaccessible ou non synchronisé (comme `radar run`)
-EXIT_MATCH = 6  # scoring en échec (comme `radar run`)
 
 
 def _fail(message: str) -> typer.Exit:

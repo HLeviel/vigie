@@ -74,6 +74,7 @@ from vigie.cv.writer import (
     write_draft,
     write_letter,
 )
+from vigie.exit_codes import EXIT_CONFIG, EXIT_REJECTIONS, EXIT_TYPST
 from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient, Usage
 from vigie.match.cli import _database
@@ -102,10 +103,6 @@ LangOption = Annotated[
     Lang | None, typer.Option("--lang", help="Langue du CV (défaut : cv.language, sinon fr).")
 ]
 DEFAULT_OUTPUT = Path("out/cv")
-
-EXIT_CONFIG = 1
-EXIT_REJECTIONS = 6  # au moins un rejet du vérificateur (comme le code 6 de `radar run`)
-EXIT_TYPST = 7  # composition Typst impossible
 
 
 def _fail(message: str, code: int = EXIT_CONFIG) -> typer.Exit:
