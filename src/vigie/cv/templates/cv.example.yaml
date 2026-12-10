@@ -60,6 +60,13 @@ achievements:                     # accomplissements (page 2) : résumé obligat
     start: 2024-02
     end: 2024-09
     title: "Moteur de recherche documentaire RAG"
+    title_en: "RAG document search engine"
+    alt_titles:
+      - id: ach.alpha-rag.t-assistant
+        text: "Assistant IA pour la documentation technique"
+        text_en: "AI assistant for technical documentation"
+      - id: ach.alpha-rag.t-search
+        text: "Recherche sémantique sur 40 000 documents"
     summary: "Conception d'un moteur RAG sur 40 000 documents techniques."
     summary_en: "Built a RAG engine over 40,000 technical documents."
     skills: [rag, python, aws]
@@ -75,6 +82,11 @@ achievements:                     # accomplissements (page 2) : résumé obligat
     start: 2025-01
     end: 2025-06
     title: "Assistant de maintenance à base d'agents"
+    title_en: "Agent-based maintenance assistant"
+    alt_titles:
+      - id: ach.alpha-agent.t-llm
+        text: "Application LLM pour les techniciens de maintenance"
+        text_en: "LLM application for maintenance technicians"
     summary: >
       Conception d'un assistant à base d'agents LLM pour les techniciens de maintenance :
       recherche dans les manuels, aide au diagnostic et rédaction des comptes rendus
@@ -91,6 +103,10 @@ achievements:                     # accomplissements (page 2) : résumé obligat
     start: 2024-10
     end: 2024-12
     title: "Évaluation d'un assistant"
+    title_en: "Assistant evaluation"
+    alt_titles:
+      - id: ach.alpha-eval.t-quality
+        text: "Mesure de la qualité des réponses d'un assistant"
     summary: "Mise en place d'un jeu d'évaluation de 200 questions et d'un score de fidélité."
     skills: [llm, python]
     bullets:
@@ -102,6 +118,11 @@ achievements:                     # accomplissements (page 2) : résumé obligat
     start: 2022-03
     end: 2022-11
     title: "Classification de comptes rendus"
+    title_en: "Medical report classification"
+    alt_titles:
+      - id: ach.beta-nlp.t-nlp
+        text: "Traitement automatique du langage sur des comptes rendus médicaux"
+        text_en: "Natural language processing on medical reports"
     summary: >
       Classification automatique de 120 000 comptes rendus médicaux par spécialité, avec un
       modèle de traitement du langage naturel entraîné sur données anonymisées.

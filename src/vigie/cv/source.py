@@ -142,6 +142,14 @@ class Bullet(_Strict):
     text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
 
 
+class AltTitle(_Strict):
+    """Intitulé alternatif d'un accomplissement : une autre façon, vraie, de le nommer (§3)."""
+
+    id: Id
+    text: Text
+    text_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
+
+
 class Achievement(_Strict):
     """Accomplissement (page 2) rattaché à un emploi ; ses dates, titre et client sont recopiés."""
 
@@ -150,7 +158,9 @@ class Achievement(_Strict):
     client: Text | None = None  # doit figurer mot pour mot dans la description de l'emploi
     start: Month
     end: OptionalMonth = None  # None : en cours
-    title: Text
+    title: Text  # intitulé par défaut
+    title_en: Text | None = None  # version anglaise facultative de l'intitulé par défaut
+    alt_titles: list[AltTitle] = Field(default_factory=list)  # choisis par le LLM selon l'offre
     summary: Text
     summary_en: Text | None = None  # version anglaise facultative, prioritaire pour la langue `en`
     skills: Skills = Field(default_factory=list)
@@ -287,6 +297,7 @@ class CvSource(_Strict):
         yield from (item.id for item in self.experience)
         yield from (job.id for job in self.career)
         yield from (item.id for item in self.achievements)
+        yield from (alt.id for item in self.achievements for alt in item.alt_titles)
         yield from (bullet.id for item in self.achievements for bullet in item.bullets)
         yield from (item.id for item in self.education)
         yield from (item.id for item in self.certifications)
@@ -308,6 +319,11 @@ class CvSource(_Strict):
             del data["activities"]
         for achievement in data["achievements"]:
             achievement["skills"] = sorted(achievement["skills"])
+            # Intitulés absents, `title_en` absent ou liste vide : même contenu que l'ancien format.
+            if achievement["title_en"] is None:
+                del achievement["title_en"]
+            if not achievement["alt_titles"]:
+                del achievement["alt_titles"]
         for group in data["skills_groups"]:
             group["items"] = sorted(group["items"])
             del group["labels"]  # graphie d'affichage : sans effet sur le contenu
