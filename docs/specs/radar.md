@@ -1,6 +1,6 @@
 # Spécification : module `vigie/radar`
 
-> Version 1.6, 10 décembre 2026 (voir le journal des modifications en fin de document). Document destiné à l'implémentation par Claude Code.
+> Version 1.7, 10 décembre 2026 (voir le journal des modifications en fin de document). Document destiné à l'implémentation par Claude Code.
 > En cas d'ambiguïté ou de contradiction avec la documentation officielle d'une API, **s'arrêter et poser la question** plutôt que deviner.
 > Points encore à vérifier : issues GitHub étiquetées `à-vérifier` (référencées ci-dessous par leur numéro).
 
@@ -55,6 +55,7 @@ vigie/
 ├── src/vigie/
 │   ├── __init__.py              # __version__ lu depuis les métadonnées du paquet
 │   ├── settings.py              # seul lecteur des variables d'environnement (section 7)
+│   ├── files.py                 # écriture des fichiers privés (0600, section 7)
 │   └── radar/
 │       ├── models.py            # Offer, SearchQuery, RunReport
 │       ├── config.py            # schéma strict de la configuration YAML
@@ -196,11 +197,21 @@ class StoreAware(Protocol):  # sources qui ont besoin du stockage (alertes email
 
 ### Alertes email (M1)
 - **Boîte** : l'utilisateur fait arriver ses alertes dans un dossier dédié (`IMAP_FOLDER`, par exemple `Vigie/Alertes`).
-- **Lecture IMAP strictement en lecture seule** : SSL sur le port 993, `select(readonly=True)`, `BODY.PEEK`, uniquement les commandes `SEARCH` et `FETCH`, nom de dossier entre guillemets. Mot de passe d'application uniquement.
-- Recherche `SINCE` (précision d'un jour) sur la date `since` du pipeline. Les en-têtes (From, Message-ID, Date) sont lus d'abord ; le corps n'est téléchargé que pour un expéditeur autorisé et un message non traité, **300 au plus par exécution** (le reste à l'exécution suivante). Message sans `Message-ID` : identifiant stable dérivé de l'expéditeur et de la date.
-- **Liste blanche** : `@domaine` accepte le domaine et ses sous-domaines (pas `x-domaine`) ; une adresse complète doit être identique. Clés autorisées : `france_travail`, `apec`, `wttj`, `linkedin`. L'en-tête From n'est pas authentifié : c'est un filtre, pas une garantie.
+- **Lecture IMAP strictement en lecture seule** : SSL sur le port 993, `select(readonly=True)`, `BODY.PEEK`, uniquement les commandes `SEARCH` et `FETCH`, nom de dossier entre guillemets (`\` et `"` échappés). Mot de passe d'application uniquement.
+- Recherche `SINCE` (précision d'un jour) sur la date `since` du pipeline. Les en-têtes (From, Message-ID, Date) et la taille (`RFC822.SIZE`) sont lus d'abord ; le corps n'est téléchargé que pour un expéditeur autorisé et un message non traité, **300 au plus par exécution** (le reste à l'exécution suivante).
+- **Taille** : un message de plus de **2 Mo** (`MAX_MESSAGE_BYTES`) n'est pas téléchargé ; il est compté en erreur et signalé par un avertissement (expéditeur et date seulement). Un message dont le serveur ne donne pas la taille est téléchargé (non vérifié sur le serveur réel). Message sans `Message-ID` : identifiant stable dérivé de l'expéditeur et de la date.
+- **Liste blanche** : `@domaine` accepte le domaine et ses sous-domaines (pas `x-domaine`) ; une adresse complète doit être identique. Clés autorisées : `france_travail`, `apec`, `wttj`, `linkedin`. L'en-tête From est lu par l'analyseur strict de `email.headerregistry` : plusieurs en-têtes From, un From à plusieurs adresses ou mal formé donnent un expéditeur vide, et le message est ignoré. L'en-tête From n'est pas authentifié : c'est un filtre, pas une garantie (vérification DMARC/DKIM : #94).
 - **Extraction** : seule la partie HTML est lue (un email en texte seul ne donne aucune offre). Le texte caché est supprimé avant lecture (`display:none`, `visibility:hidden`, `font-size:0`, `opacity:0`, `max-height:0`, `mso-hide`, attribut `hidden`, scripts, styles). Un texte de lien générique (« Voir l'offre », « Postuler »…) ne sert pas de titre.
-- **Liens** : jamais ouverts ; normalisés (fragment et paramètres de suivi retirés : `utm_*`, `at_*`, `trackingId`, `refId`, `lipi`, `token`, `sig`, `ref`, `source`, `campaign`…). `source_id` = identifiant extrait du lien, sinon les 16 premiers caractères du SHA-256 du lien normalisé.
+- **Liens acceptés** : seulement `https`, sans identifiants ni port explicite, sur un **hôte exact** de l'expéditeur :
+  | Expéditeur | Hôtes | Chemin (ancré au début) |
+  |---|---|---|
+  | `france_travail` | `candidat.francetravail.fr`, `candidat.pole-emploi.fr` | `/offres/recherche/detail/<id>` |
+  | `apec` | `apec.fr`, `www.apec.fr` | `/candidat/recherche-emploi.html/emploi/detail-offre/<id>` |
+  | `wttj` | `welcometothejungle.com`, `www.welcometothejungle.com` | `/<fr\|en>/companies/<entreprise>/jobs/<id>` |
+  | `linkedin` | `linkedin.com`, `www.linkedin.com` | `/[comm/]jobs/view/[<texte>-]<id>` |
+
+  Tout autre lien est ignoré, comme un lien inconnu. Hôtes d'APEC, WTTJ et LinkedIn non vérifiés (#16) : un hôte réel différent ferait ignorer les liens, ce que signale l'avertissement « sans offre extraite ».
+- **Liens stockés** : jamais ouverts ; **reconstruits** à partir de l'hôte et de la seule partie du chemin reconnue par le motif (rien de ce qui suit, pour qu'un segment `..` ne puisse pas mener ailleurs sur le site), puis normalisés (fragment et paramètres de suivi retirés : `utm_*`, `at_*`, `trackingId`, `refId`, `lipi`, `token`, `sig`, `ref`, `source`, `campaign`…). `source_id` = identifiant extrait du lien, sinon les 16 premiers caractères du SHA-256 du lien normalisé.
 - `published_at` = date de l'email ; contrat lu d'abord dans la ligne de contrat de l'alerte, sinon dans le titre ; département de repli = ville du lieu. `raw` ne garde que la clé d'expéditeur, le `Message-ID` et le lien nettoyé, jamais le corps ni l'adresse de l'utilisateur.
 - **Suivi** : un message est marqué traité (`processed_emails`) seulement après remise de ses offres au pipeline. Un message dont aucune offre n'est extraite n'est pas marqué, compte une erreur et produit un avertissement (expéditeur et date seulement).
 - Erreur IMAP : `MailboxError` au message fixe, sans hôte, identifiant ni texte du serveur ; la source échoue.
@@ -240,6 +251,10 @@ Variables non secrètes : `VIGIE_DB_PATH`, `FT_SCOPE` ; dans `vigie-run`, `AWS_R
 - Les secrets vivent dans `vigie-run`, environnement `radar`, limité à `main` par ses **branches de déploiement**. Ils ne sont exposés qu'aux deux étapes qui en ont besoin, jamais au job entier.
 - OIDC sans clé AWS : la politique de confiance du rôle vise le `sub` **avec identifiants numériques** `repo:HLeviel@<OWNER_ID>/vigie-run@<REPO_ID>:environment:radar` (le README du modèle explique comment lire le `sub` réel). Droits : `s3:GetObject` et `s3:PutObject` sur l'objet `radar.db`, plus `s3:ListBucket` limité au préfixe `radar.db` (sans lui, S3 répond 403 au lieu de 404 au premier lancement).
 - Actions épinglées par SHA ; `persist-credentials: false` partout sauf la variante « état dans le dépôt » ; aucun artefact ni cache ; seul `echo` autorisé : l'ajout du dossier des outils `uv` au `PATH` ; `pull_request_target` interdit (contrôlé par un test).
+
+### Fichiers privés
+- Toute sortie contenant des données personnelles (digest, état, `radar.db`, CSV d'annotation, CV, mesures, gabarits copiés) est écrite par `src/vigie/files.py` : mode **0600**, `O_NOFOLLOW` (jamais à travers un lien symbolique), `fchmod` d'un fichier existant, `O_EXCL` quand un fichier ne doit pas être écrasé ; `replace_private` remplace un fichier de façon atomique (fichier temporaire `.vigie-*` du même dossier, supprimé en cas d'échec).
+- `radar.db` est créée en 0600 si elle n'existe pas ; une base existante garde ses droits.
 
 ### Protections du dépôt
 - *Secret scanning* et *Push protection* activés (Settings > Code security).
@@ -358,7 +373,7 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 ### Dépôt public
 - `ci.yml` (push, PR, et appelable par `workflow_call`) : `uv sync --locked`, `ruff check`, `ruff format --check`, `mypy`, `pytest`, puis construction de la roue et `check_wheel.py` (la roue doit contenir le modèle du digest). Aucun appel réseau, aucun secret.
 - `release.yml` (tag `vX.Y.Z`) : relance la CI, vérifie que le tag égale la version de `pyproject.toml` (`check_release_tag.py`), puis crée la release (journal généré depuis les PR) **sauf si elle existe déjà**. Un workflow déclenché par un tag s'exécute dans la version du fichier **au commit tagué**.
-- `cleanup-releases.yml` (publication d'une release, ou `workflow_dispatch`) : ne garde que les **2 dernières releases** et supprime les autres **avec leur tag** (`gh release delete --cleanup-tag`). `contents: write`, `GITHUB_TOKEN` seulement, aucune action tierce. Une release créée par `release.yml` avec `GITHUB_TOKEN` ne déclenche pas ce workflow : il part d'une publication manuelle ou à la main.
+- `cleanup-releases.yml` (publication d'une release, ou `workflow_dispatch`) : ne garde que les **2 dernières releases** et supprime les autres **avec leur tag** (`gh release delete --cleanup-tag`). `contents: write`, `GITHUB_TOKEN` seulement, aucune action tierce ; brouillons et pré-versions exclus du décompte ; groupe `concurrency` sans annulation ; `timeout-minutes: 5`. Risque : le tag installé par `vigie-run` est supprimé si deux versions sont publiées avant sa mise à jour (#95). Une release créée par `release.yml` avec `GITHUB_TOKEN` ne déclenche pas ce workflow : il part d'une publication manuelle ou à la main.
 - Publier une version : monter la version dans `pyproject.toml` et `VIGIE_REF` du modèle (un test exige l'égalité), fusionner, puis poser le tag. Un tag n'est jamais déplacé : publier une version suivante. Seules les 2 dernières versions restent installables : `VIGIE_REF` de `vigie-run` doit désigner l'une d'elles, et un retour à une version plus ancienne n'est pas possible.
 
 ### Dépôt privé (`examples/vigie-run/.github/workflows/radar.yml`)
@@ -370,9 +385,10 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 
 - Unitaires : normalisation, validation des recherches, `dedup_key`, filtres, configuration, masquage des secrets (`repr`, logs, URLs).
 - Sources avec `respx` : pagination, erreurs (401, 404, 429 avec `Retry-After`, 5xx), réponses vides, éligibilité géographique ATS.
-- Alertes email : faux serveur IMAP (seules `SEARCH` et `FETCH` admises), un parseur par expéditeur, liste blanche, messages déjà traités, format inconnu, aucune requête HTTP émise.
+- Alertes email : faux serveur IMAP (seules `SEARCH` et `FETCH` admises), un parseur par expéditeur, liste blanche, From strict, taille, messages déjà traités, format inconnu, aucune requête HTTP émise ; liens refusés : `http`, hôte imité dans le chemin, sous-domaine piégé, identifiants, port, schéma `javascript:` ; lien reconstruit sans la suite du chemin.
+- Fichiers privés : mode 0600, refus d'un lien symbolique, droits corrigés sur un fichier existant, écriture exclusive, aucun fichier temporaire laissé.
 - Pipeline et CLI : deux exécutions successives sans doublon, panne d'une source, codes de sortie, SMTP et S3 simulés (écritures conditionnelles comprises).
-- Workflows et versions : contrôles statiques (secrets, `echo`, `pull_request_target`, `VIGIE_REF` = version), bloc `run:` de `release.yml` exécuté avec un faux `gh`, `cleanup-releases.yml` sans action tierce et gardant 2 releases, aucune version en clair dans `src/`.
+- Workflows et versions : contrôles statiques (secrets, `echo`, `pull_request_target`, `VIGIE_REF` = version), bloc `run:` de `release.yml` exécuté avec un faux `gh`, `cleanup-releases.yml` sans action tierce, gardant 2 releases hors brouillons et pré-versions, avec `concurrency` et `timeout-minutes`, aucune version en clair dans `src/`.
 - **Fixtures** : structure réelle, **toutes les valeurs fictives** ; marquées « synthétiques » quand aucune donnée réelle n'a été vue ; un test refuse tout `.eml` contenant des données personnelles. Les vraies réponses et les vrais emails ne sont jamais commités.
 - Couverture visée : 85 % sur `src/vigie/radar` (98 % au 24/11/2026).
 
@@ -391,9 +407,9 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 ## 17. Suite
 
 - Ajuster les filtres de la configuration réelle d'après les premiers digests ; c'est aussi le point de départ du module `match`.
-- Issues `à-vérifier` : #16 à #22, #81.
+- Issues `à-vérifier` : #16 à #22, #81, #94, #95.
 - Facultatif : source France Travail si l'accès est accordé.
-- Pistes non décidées : convertir le salaire écrit en clair dans les alertes France Travail (« Salaire : 1 802,00 € à 2 600,00 € par mois ») ; vérifier SPF/DKIM/DMARC (`Authentication-Results`) pour durcir la liste blanche des alertes.
+- Pistes non décidées : convertir le salaire écrit en clair dans les alertes France Travail (« Salaire : 1 802,00 € à 2 600,00 € par mois ») ; vérifier SPF/DKIM/DMARC (`Authentication-Results`) pour durcir la liste blanche des alertes (#94).
 
 ## 18. Décisions hors spec
 
@@ -404,6 +420,7 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 
 ## Journal des modifications
 
+- **1.7 (10/12/2026)** : durcissement de sécurité (0.8.12, PR #96) : liens des alertes en `https` sur hôtes exacts par expéditeur, motif ancré sur le chemin, lien reconstruit sans la suite du chemin ni identifiants ni port ; From strict ; messages de plus de 2 Mo non téléchargés ; nom du dossier IMAP échappé ; module commun des fichiers privés (0600, `O_NOFOLLOW`, écriture atomique), `radar.db` en 0600 ; `cleanup-releases.yml` sans brouillons ni pré-versions, avec `concurrency` et délai (#95) ; issue #94 (DMARC/DKIM).
 - **1.6 (10/12/2026)** : mise à jour sur le code existant (0.8.10). Troisième workflow public `cleanup-releases.yml` (2 releases conservées, tags des autres supprimés), donc seules les 2 dernières versions restent installables (#63) ; exceptions à message affichable étendues aux 4 exceptions de `match` (#67) ; code de sortie 6 et sa priorité ; `--dry-run` payant avec `match` activé (#81).
 - **1.5 (24/11/2026)** : lot M2 vérifié en réel (`vigie-run` privé avec état S3 : digest reçu, deuxième exécution sans renvoi d'offres, logs limités aux compteurs) ; critères d'acceptation correspondants cochés.
 - **1.4 (24/11/2026)** : intégration des décisions d'implémentation confirmées (normalisation, HTTP, Adzuna, ATS, alertes email dont France Travail vérifié sur de vrais emails, configuration stricte, dédoublonnage, filtres, état S3, digest, SMTP, CLI avec codes 4 et 5, workflows, version unique dans `pyproject.toml`, format du `sub` OIDC). Points non vérifiés renvoyés aux issues #16 à #22. Nouvelle règle de la section 18 : décisions dans les PR, questions dans les issues, suppression de `docs/decisions.md`.

@@ -227,6 +227,7 @@ def context(
 
     Préférer `--output` : sans lui, le JSON est écrit sur la sortie standard.
     """
+    _check_uid(uid)
     _, cv_cfg, match_cfg, source = cv_setup(config)
     with open_database(db, write=False) as store:
         prepared = prepare_offer(uid, cv_cfg, match_cfg, source, store)
@@ -261,6 +262,7 @@ def draft(
     rejets restants sont comptés (code 6) mais le fichier est écrit : `render` les remplacera ou
     retirera.
     """
+    _check_uid(uid)
     resolved, cv_cfg, match_cfg, source = cv_setup(config)
     if not cv_cfg.llm.enabled:
         raise fail("rédaction LLM désactivée (cv.llm.enabled) ; utiliser `make --no-llm`")

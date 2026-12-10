@@ -6,6 +6,7 @@ from tests.radar.email_helpers import html_of
 from vigie.radar.sources.email_alerts import SPECS
 from vigie.radar.sources.email_alerts.parsing import (
     SenderSpec,
+    _clean,
     extract_cards,
     normalize_link,
 )
@@ -109,7 +110,7 @@ def test_wttj_company_comes_from_the_link() -> None:
 def test_linkedin_ids_with_and_without_slug() -> None:
     first, second = cards("linkedin", "linkedin")
     assert (first.key, second.key) == ("4000000001", "4000000002")
-    assert first.url == "https://www.linkedin.com/comm/jobs/view/4000000001/"
+    assert first.url == "https://www.linkedin.com/comm/jobs/view/4000000001"
     assert "trackingId" not in second.url
     assert first.company == "Société A"
 
@@ -253,8 +254,64 @@ def test_genuine_links_are_accepted(sender: str, href: str, expected: str) -> No
         ),
         ("france_travail", "https://francetravail.fr/offres/recherche/detail/A"),
         ("linkedin", "https://[::1/jobs/view/1"),
+        ("linkedin", "https://user:pw@www.linkedin.com/jobs/view/6"),
+        ("linkedin", "https://user@www.linkedin.com/jobs/view/6"),
+        ("linkedin", "https://www.linkedin.com:8443/jobs/view/7"),
+        ("linkedin", "https://www.linkedin.com:/jobs/view/7"),
     ],
 )
 def test_forged_links_are_ignored(sender: str, href: str) -> None:
     assert SPECS[sender].match_link(href) is None
     assert extract_cards(f'<a href="{href}">Poste</a>', SPECS[sender]) == []
+
+
+# --- liens stockés : reconstruits à partir de la partie reconnue du chemin ----------------------
+
+
+@pytest.mark.parametrize(
+    ("sender", "href", "stored", "key"),
+    [
+        (
+            "linkedin",
+            "https://www.linkedin.com/jobs/view/8/../../../redirect?u=evil",
+            "https://www.linkedin.com/jobs/view/8?u=evil",
+            "8",
+        ),
+        (
+            "linkedin",
+            "https://www.linkedin.com/jobs/view/9/%2e%2e/%2e%2e/redirect",
+            "https://www.linkedin.com/jobs/view/9",
+            "9",
+        ),
+        (
+            "linkedin",
+            "https://LinkedIn.com/comm/jobs/view/titre-5?trk=x#frag",
+            "https://linkedin.com/comm/jobs/view/titre-5",
+            "5",
+        ),
+        (
+            "france_travail",
+            "https://candidat.francetravail.fr/offres/recherche/detail/AB1?utm_source=x",
+            "https://candidat.francetravail.fr/offres/recherche/detail/AB1",
+            "AB1",
+        ),
+    ],
+)
+def test_stored_link_is_rebuilt_from_the_recognised_path(
+    sender: str, href: str, stored: str, key: str
+) -> None:
+    (card,) = extract_cards(f'<a href="{href}">Ingénieur data</a>', SPECS[sender])
+    assert (card.url, card.key) == (stored, key)
+
+
+def test_real_france_travail_links_are_unchanged_by_the_rebuild() -> None:
+    """Fixture réelle : lien stocké, identifiant et clé identiques à l'ancien calcul."""
+    spec = SPECS["france_travail"]
+    expected = {}
+    for anchor in _clean(html_of("france_travail")).find_all("a", href=True):
+        href = str(anchor["href"])
+        match = spec.match_link(href)
+        if match:
+            expected.setdefault(match.group("id"), normalize_link(href))
+    found = {c.key: c.url for c in cards("france_travail", "france_travail")}
+    assert found == expected and len(found) == 10
