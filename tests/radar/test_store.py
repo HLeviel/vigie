@@ -152,3 +152,27 @@ def test_processed_emails(store: Store) -> None:
         "SELECT sender_key, offers_extracted FROM processed_emails"
     ).fetchone()
     assert (row["sender_key"], row["offers_extracted"]) == ("apec", 4)
+
+
+def test_a_new_database_file_is_private_and_an_existing_one_is_kept(tmp_path: Path) -> None:
+    import stat
+
+    path = tmp_path / "data" / "radar.db"
+    store = Store.open(path)
+    store.close()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    path.chmod(0o640)  # une base existante n'est pas modifiée à l'ouverture
+    Store.open(path).close()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+
+def test_database_created_by_a_concurrent_process_is_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vigie.radar import store as store_module
+
+    def raced(*_: object, **__: object) -> None:
+        raise FileExistsError
+
+    monkeypatch.setattr(store_module, "write_private", raced)
+    Store.open(tmp_path / "radar.db").close()
