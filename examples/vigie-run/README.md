@@ -429,6 +429,9 @@ respecté (compétence inventée, chiffre modifié, consigne adverse reprise, é
 réponse tronquée n'est jamais remplacée par un repli) rend le job rouge, le rapport est déposé quand
 même.
 
+Le job a un délai de 180 minutes (`timeout-minutes`) : un run réel avec 2 modèles a pris 55 minutes
+(rapport du 10/12/2026) ; prévoir davantage avec plus de modèles.
+
 Le job n'échoue pas pour le code de sortie 6 (CV produit avec au moins une substitution par le texte
 du CV ou un retrait pour débordement) : le détail est dans `rapport.json`. L'état S3 est lu seulement ;
 la ligne `cv_runs` n'est donc pas conservée.

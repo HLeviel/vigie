@@ -463,6 +463,8 @@ def test_cv_eval_workflow_is_manual_and_uploads_only_the_report() -> None:
     [upload] = [s for s in all_steps(workflow) if "upload-artifact" in s.get("uses", "")]
     assert upload["with"]["path"] == "eval/" and upload["with"]["retention-days"] <= 7
     assert upload["if"] == "${{ !cancelled() }}"  # le rapport est déposé même si le code est 6
+    [job] = workflow["jobs"].values()
+    assert job["timeout-minutes"] == 180  # le run réel a pris 55 minutes pour 2 modèles
     text = (MODEL_WORKFLOWS / "cv-eval.yml").read_text()
     assert "cv.llm.model" not in text.split("\njobs:")[1]  # le modèle vient de la configuration
 
