@@ -131,6 +131,23 @@ def check_contract(path: Path, option: str) -> None:
         )
 
 
+def check_template_folder(template: Path | None, option: str, protected: dict[str, Path]) -> None:
+    """Refuse un gabarit dont le dossier contient un fichier protégé.
+
+    Typst lit tout fichier sous le dossier du gabarit (la racine) : si ce dossier contenait la
+    configuration ou ``cv.source``, un gabarit pourrait les lire. ``protected`` : libellé -> chemin.
+    """
+    if template is None:
+        return
+    folder = template.resolve().parent
+    for label, path in protected.items():
+        if path.resolve().is_relative_to(folder):
+            raise ThemeError(
+                f"{option} : le dossier du gabarit contient {label} ; utiliser un dossier dédié "
+                "aux gabarits (par exemple templates/)"
+            )
+
+
 def validate(
     theme: CvTheme,
     fonts_dir: Path | None,

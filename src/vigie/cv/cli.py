@@ -61,7 +61,7 @@ from vigie.cv.template import (
     copy_reference,
     example_cv,
 )
-from vigie.cv.theme import ThemeError, configure
+from vigie.cv.theme import ThemeError, check_template_folder, configure
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import (
     LETTER_PROMPT_VERSION,
@@ -79,7 +79,7 @@ from vigie.match.cli import _database
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import EmbedderError, build_embedder
 from vigie.match.profile import Profile, ProfileError, load_profile_file
-from vigie.radar.config import ConfigError, RadarConfig, resolve_config
+from vigie.radar.config import DEFAULT_CONFIG_PATH, ConfigError, RadarConfig, resolve_config
 from vigie.radar.store import Store
 from vigie.settings import Settings
 
@@ -122,9 +122,17 @@ def _warn_llm_check(cv_cfg: CvConfig) -> None:
         typer.echo(LLM_CHECK_IGNORED, err=True)
 
 
-def _apply_theme(cv_cfg: CvConfig) -> None:
-    """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli."""
+def _apply_theme(cv_cfg: CvConfig, config: Path | None) -> None:
+    """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli.
+
+    Le dossier d'un gabarit complet ne doit contenir ni la configuration ni ``cv.source`` : Typst y
+    lit tout fichier (racine).
+    """
+    protected = {"le fichier de configuration": config or DEFAULT_CONFIG_PATH}
+    protected["cv.source"] = cv_cfg.source
     try:
+        check_template_folder(cv_cfg.template, "cv.template", protected)
+        check_template_folder(cv_cfg.letter_template, "cv.letter_template", protected)
         configure(cv_cfg.theme, cv_cfg.fonts_dir, cv_cfg.template, cv_cfg.letter_template)
     except ThemeError as exc:
         raise _fail(str(exc)) from None
@@ -142,7 +150,7 @@ def check(config: ConfigOption = None) -> None:
         raise _fail("section cv absente de la configuration")
     typer.echo("configuration cv valide" + ("" if cv_cfg.enabled else " (désactivée)"))
     _warn_llm_check(cv_cfg)
-    _apply_theme(cv_cfg)
+    _apply_theme(cv_cfg, config)
     try:
         source = load_cv_file(cv_cfg.source)
     except CvSourceError as exc:
@@ -304,7 +312,7 @@ def _load_draft(
     cv_cfg = resolved.cv
     if cv_cfg is None:
         raise _fail("section cv absente de la configuration")
-    _apply_theme(cv_cfg)
+    _apply_theme(cv_cfg, config)
     try:
         source = load_cv_file(cv_cfg.source)
         draft = load_draft_file(brouillon)
@@ -445,7 +453,7 @@ def _cv_setup(config: Path | None) -> tuple[RadarConfig, CvConfig, MatchConfig, 
         raise _fail("section cv absente de la configuration")
     if resolved.match is None:
         raise _fail("section match absente : les embeddings servent à la pertinence")
-    _apply_theme(resolved.cv)
+    _apply_theme(resolved.cv, config)
     try:
         return resolved, resolved.cv, resolved.match, load_cv_file(resolved.cv.source)
     except CvSourceError as exc:
@@ -809,7 +817,7 @@ def _load_source(config: Path | None) -> tuple[CvSource, str]:
         raise _fail(str(exc)) from None
     if resolved.cv is None:
         raise _fail("section cv absente de la configuration")
-    _apply_theme(resolved.cv)
+    _apply_theme(resolved.cv, config)
     try:
         return load_cv_file(resolved.cv.source), resolved.cv.language
     except CvSourceError as exc:
@@ -967,7 +975,7 @@ def evaluation(
     if resolved.match is None:
         raise _fail("section match absente : les embeddings servent à la pertinence")
     cv_cfg, match_cfg = resolved.cv, resolved.match
-    _apply_theme(cv_cfg)
+    _apply_theme(cv_cfg, config)
     models = cv_cfg.evaluation.models
     api: OpenRouterClient | None = None
     if models:

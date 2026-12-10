@@ -37,18 +37,23 @@ def default_settings() -> Iterator[None]:
         yield
 
 
-def variant(tmp_path: Path, old: str, new: str, name: str = "cv.typ") -> Path:
+def variant(
+    tmp_path: Path, old: str, new: str, name: str = "cv.typ", folder: str = "templates"
+) -> Path:
     """Copie du gabarit de référence modifiée ; `old` doit y figurer exactement une fois."""
     source = TEMPLATE.read_text(encoding="utf-8")
     assert source.count(old) == 1, old
-    path = tmp_path / name
+    path = tmp_path / folder / name  # dossier dédié : ni configuration ni source dedans
+    path.parent.mkdir(exist_ok=True)
     path.write_text(source.replace(old, new), encoding="utf-8")
     return path
 
 
 def run_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str) -> Any:
     monkeypatch.chdir(tmp_path)
-    config = tmp_path / "radar.yaml"
+    # La configuration vit hors du dossier des gabarits (sinon refusé : racine Typst).
+    config = tmp_path / "config" / "radar.yaml"
+    config.parent.mkdir(exist_ok=True)
     config.write_text(
         SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n  language: fr\n{extra}", encoding="utf-8"
     )
@@ -160,7 +165,7 @@ def test_default_template_runs_no_template_check(
 
 
 def refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: Path) -> str:
-    result = run_check(tmp_path, monkeypatch, f"  template: {path.name}\n")
+    result = run_check(tmp_path, monkeypatch, f"  template: templates/{path.name}\n")
     assert result.exit_code == 1, result.output  # aucun repli sur le gabarit livré
     assert "page 1 (fr) : tient" not in result.output
     return str(result.output)
@@ -219,10 +224,11 @@ def test_overflow_pt_is_optional_but_must_be_a_positive_number(tmp_path: Path) -
 
 def test_template_cannot_read_outside_its_folder(tmp_path: Path) -> None:
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
-    folder = tmp_path / "gabarits"
-    folder.mkdir()
     path = variant(
-        folder, CONTRACT, f'{CONTRACT}\n#let secret = read("../secret.txt")', name="cv.typ"
+        tmp_path,
+        CONTRACT,
+        f'{CONTRACT}\n#let secret = read("../secret.txt")',
+        folder="gabarits",
     )
     with using(RenderSettings(CvTheme(), None, path)):
         with pytest.raises(TemplateError, match="mode measure"):
@@ -271,7 +277,7 @@ def test_unordered_or_empty_pdf_text_is_reported(
     path = variant(tmp_path, "[#data.identity.name]", "[X]")
     with using(RenderSettings(CvTheme(), None, path)):
         assert check_cv_template(example_cv(), "fr", fictive=True) is False
-    result = run_check(tmp_path, monkeypatch, f"  template: {path.name}\n")
+    result = run_check(tmp_path, monkeypatch, f"  template: templates/{path.name}\n")
     assert result.exit_code == 0, result.output
     assert "avertissement : texte du PDF (fr) vide ou désordonné" in result.output
 
@@ -345,3 +351,71 @@ def test_template_compilation_failure_names_the_mode(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(template_module, "compile_pdf", broken)
     with pytest.raises(template_module.TemplateError, match="mode page1 : syntaxe"):
         template_module._pdf({}, "page1", False)
+
+
+# --- racine Typst : le dossier du gabarit ne contient ni la configuration ni cv.source -----------
+
+
+def test_template_folder_holding_the_config_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    shared = tmp_path / "radar.yaml"  # configuration et gabarit dans le même dossier
+    shared.write_text(
+        SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n  language: fr\n  template: cv.typ\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "cv.typ").write_bytes(TEMPLATE.read_bytes())
+    result = runner.invoke(root, ["cv", "check", "--config", str(shared)])
+    assert result.exit_code == 1
+    assert "contient le fichier de configuration" in result.output
+    assert "dossier dédié" in result.output and "templates/" in result.output
+    assert "page 1 (fr) : tient" not in result.output
+
+
+def test_template_folder_holding_the_cv_source_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "tpl").mkdir()
+    (tmp_path / "tpl" / "cv.yaml").write_bytes(EXAMPLE_CV.read_bytes())
+    (tmp_path / "tpl" / "cv.typ").write_bytes(TEMPLATE.read_bytes())
+    config = tmp_path / "config" / "radar.yaml"
+    config.parent.mkdir()
+    config.write_text(
+        SEARCHES + "cv:\n  source: tpl/cv.yaml\n  language: fr\n  template: tpl/cv.typ\n",
+        encoding="utf-8",
+    )
+    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
+    assert result.exit_code == 1 and "contient cv.source" in result.output
+
+
+def test_letter_template_folder_is_checked_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    letter = tmp_path / "letter.typ"
+    letter.write_bytes(LETTER_TEMPLATE.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "radar.yaml"
+    config.write_text(
+        SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n  language: fr\n  letter_template: letter.typ\n",
+        encoding="utf-8",
+    )
+    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
+    assert result.exit_code == 1 and "cv.letter_template : le dossier du gabarit" in result.output
+
+
+def test_default_config_path_is_protected_without_the_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vigie.cv.theme import check_template_folder
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ThemeError, match="contient la configuration"):
+        check_template_folder(
+            tmp_path / "t" / "cv.typ",
+            "cv.template",
+            {"la configuration": tmp_path / "t" / "x.yaml"},
+        )
+    check_template_folder(None, "cv.template", {"x": tmp_path})  # pas de gabarit : rien à vérifier
+    check_template_folder(tmp_path / "t" / "cv.typ", "cv.template", {"x": tmp_path / "x.yaml"})
