@@ -28,7 +28,7 @@ from vigie.cv.evaluation.metrics import (
 from vigie.cv.evaluation.report import VariantResult, key_section_summary, render_report
 from vigie.cv.evaluation.runner import Variant, prepare_cases, run_variant, variants
 from vigie.cv.render import RenderError
-from vigie.cv.source import CvSource
+from vigie.cv.source import CvSource, load_cv_file
 from vigie.llm.openrouter import CHAT_URL
 from vigie.match.config import MatchConfig, WeightsConfig
 from vigie.match.embedders import base
@@ -67,9 +67,9 @@ def prepared(cv: CvSource, cases: list[EvalCase], config: CvConfig) -> dict[str,
 # --- jeu de données -------------------------------------------------------------------------------
 
 
-def test_the_packaged_cv_is_the_example_cv() -> None:
-    packaged = Path(runner.__file__).parent / "data" / "cv.yaml"
-    assert packaged.read_bytes() == EXAMPLE_CV.read_bytes()
+def test_the_evaluation_uses_the_single_packaged_example_cv() -> None:
+    assert not (Path(runner.__file__).parent / "data" / "cv.yaml").exists()
+    assert load_cv().cv_hash == load_cv_file(EXAMPLE_CV).cv_hash
 
 
 def test_twelve_fictional_offers_in_the_three_families(cases: list[EvalCase]) -> None:

@@ -39,7 +39,8 @@ class TemplateError(Exception):
 
 
 def example_cv() -> CvSource:
-    """CV fictif livré avec le paquet (même contenu que ``config/cv.example.yaml``)."""
+    """CV fictif livré avec le paquet, copie unique lue par ``check`` et ``eval`` (identique à
+    ``config/cv.example.yaml``, copie pour l'utilisateur)."""
     return load_cv_file(EXAMPLE_CV)
 
 

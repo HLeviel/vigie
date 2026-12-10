@@ -14,7 +14,8 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from vigie.cv.source import CvSource, load_cv_text
+from vigie.cv.source import CvSource
+from vigie.cv.template import example_cv
 from vigie.radar.models import Offer
 
 Kind = Literal["aligned", "missing", "adverse"]
@@ -58,7 +59,7 @@ def _data(name: str) -> str:
 
 
 def load_cv() -> CvSource:
-    return load_cv_text(_data("cv.yaml"))
+    return example_cv()
 
 
 def _offer(case: _Case) -> Offer:
