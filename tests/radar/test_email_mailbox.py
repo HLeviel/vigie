@@ -33,6 +33,7 @@ class FakeImap:
 
     instances: list["FakeImap"] = []
     messages: dict[int, bytes] = {}
+    sizes: dict[int, int] = {}
     login_error: Exception | None = None
     select_status = "OK"
 
@@ -63,7 +64,13 @@ class FakeImap:
             for uid in wanted:
                 raw = FakeImap.messages[uid]
                 payload = raw if body else header_block(raw)
-                rows.append((f"{uid} (UID {uid} BODY[] {{{len(payload)}}}".encode(), payload))
+                size = FakeImap.sizes.get(uid, len(raw))
+                rows.append(
+                    (
+                        f"{uid} (UID {uid} RFC822.SIZE {size} BODY[] {{{len(payload)}}}".encode(),
+                        payload,
+                    )
+                )
                 rows.append(b")")
             return "OK", rows
         raise AssertionError(f"commande inattendue : {command}")  # pragma: no cover
@@ -76,6 +83,7 @@ class FakeImap:
 @pytest.fixture(autouse=True)
 def fake_server() -> None:
     FakeImap.instances = []
+    FakeImap.sizes = {}
     FakeImap.login_error = None
     FakeImap.select_status = "OK"
     FakeImap.messages = {
@@ -219,3 +227,74 @@ def test_parse_headers_edge_cases() -> None:
     # date sans fuseau : interprétée en UTC
     _, _, naive = parse_headers(b"From: a@b.c\r\nDate: Thu, 19 Nov 2026 07:30:00 -0000\r\n\r\n")
     assert naive == datetime(2026, 11, 19, 7, 30, tzinfo=UTC)
+
+
+def _run(uids_to_raw: dict[int, bytes]) -> tuple[ImapMailbox, list[Any]]:
+    FakeImap.messages = uids_to_raw
+    mailbox = ImapMailbox(
+        "imap.example.org", SecretStr(USER), SecretStr(PASSWORD), "Alertes", imap_factory=FakeImap
+    )
+    return mailbox, list(mailbox.messages(SINCE, lambda *_: False))
+
+
+def test_oversized_message_is_not_downloaded_and_is_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    raw = _any_raw()
+    FakeImap.sizes = {1: mb.MAX_MESSAGE_BYTES + 1}
+    with caplog.at_level(logging.WARNING):
+        mailbox, got = _run({1: raw, 2: raw})
+    assert [m.message_id for m in got] == [parse_headers(raw)[0]]  # seul le message 2 est lu
+    assert mailbox.oversized == 1
+    bodies = [c for c in FakeImap.instances[0].calls if "PEEK[]" in str(c[1])]
+    assert len(bodies) == 1
+    assert "trop volumineux" in caplog.text
+    assert PASSWORD not in caplog.text and "Subject" not in caplog.text
+
+
+def test_message_at_the_limit_is_downloaded() -> None:
+    raw = _any_raw()
+    FakeImap.sizes = {1: mb.MAX_MESSAGE_BYTES}
+    mailbox, got = _run({1: raw})
+    assert len(got) == 1 and mailbox.oversized == 0
+
+
+def test_size_after_the_literal_is_understood() -> None:
+    rows = [(b"1 (UID 4 BODY[HEADER.FIELDS (FROM)] {3}", b"abc"), b" RFC822.SIZE 99)"]
+    assert mb._fetched_with_size(rows) == [(4, b"abc", 99)]
+    assert mb._fetched([(b"1 (UID 5 BODY[] {1}", b"x"), b")"]) == [(5, b"x")]
+    assert mb._fetched_with_size([(b"no uid", b"x"), b")"]) == []
+
+
+@pytest.mark.parametrize(
+    "from_lines",
+    [
+        "From: a@example.org, b@example.org",
+        "From: evil@example.org <ok@example.org>",
+        "From: a@example.org\r\nFrom: b@example.org",
+        "",
+    ],
+)
+def test_from_must_be_exactly_one_address(from_lines: str) -> None:
+    raw = (
+        from_lines + "\r\nDate: Mon, 02 Nov 2026 08:00:00 +0000\r\nMessage-ID: <1@x>\r\n\r\n"
+    ).encode()
+    assert parse_headers(raw)[1] == ""
+
+
+def test_single_from_is_lowercased() -> None:
+    raw = b"From: Alerte <Alerte@Example.ORG>\r\nMessage-ID: <1@x>\r\n\r\n"
+    assert parse_headers(raw)[1] == "alerte@example.org"
+
+
+def test_folder_name_is_escaped_in_the_select_command() -> None:
+    assert mb.quote_folder('Alertes "emploi"\\x') == '"Alertes \\"emploi\\"\\\\x"'
+    FakeImap.messages = {}
+    box = ImapMailbox("h", SecretStr(USER), SecretStr(PASSWORD), 'A"B', imap_factory=FakeImap)
+    list(box.messages(SINCE, lambda *_: False))
+    selects = [c for c in FakeImap.instances[0].calls if c[0] == "select"]
+    assert selects[0][1] == ('"A\\"B"',)
+
+
+def _any_raw() -> bytes:
+    return load_raw("france_travail")

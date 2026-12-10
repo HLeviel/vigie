@@ -169,4 +169,6 @@ class EmailAlertsSource:
                 self._store.mark_email_processed(
                     message.message_id, sender_key, self._now(), len(offers)
                 )
+        # Messages trop volumineux, jamais téléchargés : comptés comme des erreurs.
+        self.skipped += int(getattr(self._mailbox, "oversized", 0))
         self._done = True

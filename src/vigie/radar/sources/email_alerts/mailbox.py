@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 PORT = 993
 HEADER_BATCH = 100
+MAX_MESSAGE_BYTES = 2 * 1024 * 1024  # au-delà, le message n'est pas téléchargé (RFC822.SIZE)
 MAX_MESSAGES = 300  # corps téléchargés par exécution ; le reste attend l'exécution suivante
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -48,6 +49,11 @@ class Mailbox(Protocol):
         ...
 
 
+def quote_folder(folder: str) -> str:
+    """Nom de dossier entre guillemets IMAP, la barre inverse et le guillemet étant échappés."""
+    return '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def imap_date(moment: datetime) -> str:
     """Date au format IMAP (``20-Nov-2026``), indépendante de la langue du système."""
     moment = moment.astimezone(UTC)
@@ -55,19 +61,48 @@ def imap_date(moment: datetime) -> str:
 
 
 def _fetched(data: list[Any]) -> list[tuple[int, bytes]]:
-    items = []
-    for item in data:
+    return [(uid, payload) for uid, payload, _ in _fetched_with_size(data)]
+
+
+def _fetched_with_size(data: list[Any]) -> list[tuple[int, bytes, int | None]]:
+    """(UID, contenu, ``RFC822.SIZE``) de chaque message. La taille peut suivre le contenu."""
+    items: list[tuple[int, bytes, int | None]] = []
+    for index, item in enumerate(data):
         if isinstance(item, tuple) and len(item) >= 2:
             match = re.search(rb"UID (\d+)", item[0])
-            if match:
-                items.append((int(match.group(1)), bytes(item[1])))
+            if not match:
+                continue
+            following = data[index + 1] if index + 1 < len(data) else b""
+            text = bytes(item[0]) + (following if isinstance(following, bytes) else b"")
+            size = re.search(rb"RFC822\.SIZE (\d+)", text)
+            items.append(
+                (int(match.group(1)), bytes(item[1]), int(size.group(1)) if size else None)
+            )
     return items
+
+
+def _single_sender(message: Any) -> str:
+    """Adresse de l'unique ``From``, en minuscules ; vide dans tous les autres cas.
+
+    Plusieurs en-têtes ``From``, plusieurs adresses, ou un en-tête mal formé (défaut signalé par
+    l'analyseur strict de ``email.headerregistry``) : l'expéditeur est vide, le message est ignoré
+    et son corps n'est jamais lu.
+    """
+    froms = message.get_all("From") or []
+    if len(froms) != 1:
+        return ""
+    header: Any = froms[0]
+    addresses: list[Any] = list(getattr(header, "addresses", []))
+    defects: list[Any] = list(getattr(header, "defects", []))
+    if len(addresses) != 1 or defects:
+        return ""
+    return str(addresses[0].addr_spec).lower()
 
 
 def parse_headers(raw: bytes) -> tuple[str, str, datetime]:
     """(Message-ID, adresse d'expéditeur en minuscules, date UTC) d'un bloc d'en-têtes."""
     message = email.message_from_bytes(raw, policy=email.policy.default)
-    sender = email.utils.parseaddr(str(message.get("From") or ""))[1].lower()
+    sender = _single_sender(message)
     date_text = str(message.get("Date") or "")
     try:
         date = email.utils.parsedate_to_datetime(date_text)
@@ -97,6 +132,7 @@ class ImapMailbox:
         self._folder = folder
         self._port = port
         self._factory = imap_factory
+        self.oversized = 0  # messages de plus de MAX_MESSAGE_BYTES, non téléchargés
 
     def _connect(self) -> Any:
         try:
@@ -108,7 +144,7 @@ class ImapMailbox:
         except imaplib.IMAP4.error:
             raise MailboxError("authentification IMAP refusée") from None
         try:
-            status, _ = connection.select(f'"{self._folder}"', readonly=True)
+            status, _ = connection.select(quote_folder(self._folder), readonly=True)
         except imaplib.IMAP4.error:
             status = "NO"
         if status != "OK":
@@ -139,14 +175,23 @@ class ImapMailbox:
         for start in range(0, len(uids), HEADER_BATCH):
             batch = ",".join(str(u) for u in uids[start : start + HEADER_BATCH])
             status, rows = connection.uid(
-                "FETCH", batch, "(BODY.PEEK[HEADER.FIELDS (FROM MESSAGE-ID DATE)])"
+                "FETCH", batch, "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM MESSAGE-ID DATE)])"
             )
             if status != "OK":
                 raise MailboxError("lecture des en-têtes impossible")
-            for uid, header in _fetched(rows):
-                message_id, sender, _ = parse_headers(header)
-                if not skip(message_id, sender):
-                    wanted.append(uid)
+            for uid, header, size in _fetched_with_size(rows):
+                message_id, sender, date = parse_headers(header)
+                if skip(message_id, sender):
+                    continue
+                if size is not None and size > MAX_MESSAGE_BYTES:
+                    self.oversized += 1
+                    logger.warning(
+                        "Message trop volumineux, non téléchargé : expéditeur=%s date=%s",
+                        sender,
+                        date.date().isoformat(),
+                    )
+                    continue
+                wanted.append(uid)
         if len(wanted) > MAX_MESSAGES:
             logger.warning(
                 "%d messages à lire, %d traités maintenant, le reste à la prochaine exécution.",
