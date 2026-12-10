@@ -181,9 +181,11 @@ def run_llm_stage(
     hybrid_key: ScoringKey,
     run_id: str,
     now: datetime,
+    *,
+    all_offers: bool = False,
 ) -> LlmReport:
-    """Étage LLM d'une exécution : parmi les offres à notifier."""
-    offers = store.pending_offers()
+    """Étage LLM d'une exécution : parmi les offres à notifier (ou toutes avec ``all_offers``)."""
+    offers = store.retained_offers() if all_offers else store.pending_offers()
     hybrid = ScoreStore(store).get_many([o.uid for o in offers], hybrid_key)
     candidates = select_candidates(offers, hybrid, config.top_n)
     report = assess_candidates(
