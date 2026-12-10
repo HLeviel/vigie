@@ -20,7 +20,13 @@ from typing import Literal
 
 from vigie.cv.fail_closed import Order
 from vigie.cv.measure import Measures, Page2Budget
-from vigie.cv.render import Language, achievement_summary, bullet_text, experience_text
+from vigie.cv.render import (
+    Language,
+    achievement_summary,
+    bullet_text,
+    experience_text,
+    title_choices,
+)
 from vigie.cv.schema import Draft
 from vigie.cv.source import Achievement, CvSource
 from vigie.match.config import WeightsConfig
@@ -45,7 +51,8 @@ def _dot(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _embedding_text(item: Achievement, language: Language) -> str:
-    parts = [item.title, achievement_summary(item, language)]
+    parts = [text for _, text in title_choices(item, language)]
+    parts.append(achievement_summary(item, language))
     parts += [bullet_text(bullet, language) for bullet in item.bullets]
     return " . ".join(parts)
 
