@@ -8,12 +8,12 @@ interprète une cellule qui commence par ``=``, ``+``, ``-`` ou ``@`` comme une 
 
 import csv
 import io
-import os
 import random
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from vigie.files import write_private
 from vigie.match.evaluation.dataset import SPLIT_SEED
 from vigie.match.profile import normalize_skill
 from vigie.match.text import clean_text, truncate
@@ -89,11 +89,7 @@ def export_csv(offers: Iterable[Offer], path: Path, seed: str = SPLIT_SEED) -> i
     writer.writerow(COLUMNS)
     for offer in shuffled:
         writer.writerow(_row(offer))
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(descriptor, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
-        handle.write(BOM + buffer.getvalue())
+    write_private(path, BOM + buffer.getvalue())
     return len(shuffled)
 
 

@@ -163,3 +163,11 @@ def test_default_client_is_created_lazily(monkeypatch: pytest.MonkeyPatch) -> No
     assert created == []
     state.pull(Path("/nonexistent-dir-ignored/radar.db"))
     assert created == ["s3"]
+
+
+def test_pulled_state_is_private(tmp_path: Path) -> None:
+    import stat
+
+    path = tmp_path / "radar.db"
+    S3State(BUCKET, client=FakeS3(b"contenu")).pull(path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

@@ -8,7 +8,6 @@ des positions : jamais le contenu du CV, ni un secret.
 import csv
 import io
 import json
-import os
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -74,6 +73,7 @@ from vigie.cv.writer import (
     write_draft,
     write_letter,
 )
+from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient, Usage
 from vigie.match.cli import _database
 from vigie.match.config import MatchConfig
@@ -237,14 +237,6 @@ def _languages(cv_language: str, requested: Lang | None) -> list[Language]:
     if requested is not None:
         return [requested.value]
     return ["fr", "en"] if cv_language == "auto" else [cv_language]  # type: ignore[list-item]
-
-
-def _write_private(path: Path, data: bytes) -> None:
-    """Fichier en mode 0600 : le CV et ses mesures contiennent des données personnelles."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as stream:
-        stream.write(data)
 
 
 def _check_profile_consistency(profile_path: Path | None, source: CvSource) -> None:
@@ -436,10 +428,10 @@ def render(
 
 def _write_outputs(output: Path, stem: str, rendered: RenderedDraft, draft_json: bytes) -> None:
     try:
-        _write_private(output / f"{stem}.pdf", rendered.pdf)
-        _write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
-        _write_private(output / "brouillon.json", draft_json)
-        _write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
+        write_private(output / f"{stem}.pdf", rendered.pdf)
+        write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
+        write_private(output / "brouillon.json", draft_json)
+        write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
 
@@ -506,7 +498,7 @@ def context(
         typer.echo(text, nl=False)
         return
     try:
-        _write_private(output, text.encode("utf-8"))
+        write_private(output, text.encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     typer.echo(
@@ -561,7 +553,7 @@ def draft(
         typer.echo(text, nl=False)
     else:
         try:
-            _write_private(output, text.encode("utf-8"))
+            write_private(output, text.encode("utf-8"))
         except OSError as exc:
             raise _fail(f"Écriture impossible : {exc.strerror}") from None
     remaining = len(written.rejections) + (len(written_letter.rejections) if written_letter else 0)
@@ -645,7 +637,7 @@ def make(
         if written is None:  # sans LLM : exactement ce que le LLM recevrait (CV non tronqué)
             context_text = json.dumps(prepared.context, ensure_ascii=False, indent=2) + "\n"
             try:
-                _write_private(output / "contexte.json", context_text.encode("utf-8"))
+                write_private(output / "contexte.json", context_text.encode("utf-8"))
             except OSError as exc:
                 raise _fail(f"Écriture impossible : {exc.strerror}") from None
             files += 1
@@ -756,8 +748,8 @@ def _write_letter_files(
     stem = letter_stem(company, today)
     markdown = letter_markdown(source, language, rendered.letter, info, today)
     try:
-        _write_private(output / f"{stem}.pdf", pdf)
-        _write_private(output / f"{stem}.md", markdown.encode("utf-8"))
+        write_private(output / f"{stem}.pdf", pdf)
+        write_private(output / f"{stem}.md", markdown.encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     return 2
@@ -886,8 +878,8 @@ def full(
             ]
         )
     try:
-        _write_private(output / f"cv-complet-{language}.pdf", pdf)
-        _write_private(output / f"lignes-{language}.csv", buffer.getvalue().encode("utf-8"))
+        write_private(output / f"cv-complet-{language}.pdf", pdf)
+        write_private(output / f"lignes-{language}.csv", buffer.getvalue().encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     typer.echo(
@@ -1068,13 +1060,11 @@ def import_pdf(
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     try:
-        descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        write_private(output, draft_yaml(result.data), exclusive=True)
     except FileExistsError:
         raise _fail("fichier de sortie existant : il n'est jamais écrasé") from None
     except OSError as exc:  # pragma: no cover - dossier créé à l'instant, droits identiques
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
-    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        stream.write(draft_yaml(result.data))
     source = result.source
     typer.echo(
         f"brouillon écrit (à relire) : {len(source.career)} emploi(s), "

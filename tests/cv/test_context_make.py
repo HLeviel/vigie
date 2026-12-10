@@ -346,3 +346,20 @@ def test_embedder_calls_are_only_for_the_offer_and_the_achievements(env: dict[st
     assert invoke(env, "make", uid_of(env), "--no-llm").exit_code == 0
     assert embedder.texts_embedded == 18  # cache de match réutilisé
     assert runner is not None and PROFILE.exists()
+
+
+def test_make_no_llm_write_error_of_the_context_file_exits_one(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vigie.cv import cli
+
+    real = cli.write_private
+
+    def failing(path: Path, data: bytes | str, **kwargs: Any) -> None:
+        if path.name == "contexte.json":
+            raise OSError(13, "refusé")
+        real(path, data, **kwargs)
+
+    monkeypatch.setattr(cli, "write_private", failing)
+    result = invoke(env, "make", uid_of(env), "--no-llm")
+    assert result.exit_code == 1 and "Écriture impossible" in result.output

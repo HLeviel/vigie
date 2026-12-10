@@ -307,3 +307,41 @@ def test_render_error_detail_is_optional() -> None:
         compile_pdf({"data": "{}"}, detail=True)
     with pytest.raises(RenderError, match=r"données invalides\) : "):
         query_marks({"data": "{}"}, detail=True)
+
+
+def test_copied_templates_are_private_and_a_race_is_reported_as_not_overwritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import stat
+
+    from vigie.cv import template as template_module
+
+    written = copy_reference(tmp_path / "templates")
+    assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in written)
+
+    def exists_late(*_: object, **__: object) -> None:
+        raise FileExistsError  # fichier apparu entre le contrôle et l'écriture
+
+    monkeypatch.setattr(template_module, "write_private", exists_late)
+    with pytest.raises(template_module.TemplateError, match="non écrasé"):
+        copy_reference(tmp_path / "other")
+
+
+def test_lines_cache_file_is_private(tmp_path: Path) -> None:
+    import stat
+
+    cache = LinesCache(tmp_path / "out" / "lines-cache.json")
+    cache.entries["k"] = {"v": 1}  # type: ignore[assignment]
+    cache.save()
+    assert stat.S_IMODE((tmp_path / "out" / "lines-cache.json").stat().st_mode) == 0o600
+
+
+def test_template_compilation_failure_names_the_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vigie.cv import template as template_module
+
+    def broken(*_: object, **__: object) -> bytes:
+        raise RenderError("syntaxe")
+
+    monkeypatch.setattr(template_module, "compile_pdf", broken)
+    with pytest.raises(template_module.TemplateError, match="mode page1 : syntaxe"):
+        template_module._pdf({}, "page1", False)
