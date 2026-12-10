@@ -28,7 +28,7 @@ from vigie.match.embedders.base import Embedder
 from vigie.match.embedders.cache import UsageRecorder, embed_cached
 from vigie.match.scoring import normalized_text, semantic_score, skill_in_text
 from vigie.match.store import EmbeddingStore
-from vigie.match.text import offer_owner, offer_text
+from vigie.match.text import max_chars_for, offer_owner, offer_text
 from vigie.radar.models import Offer
 
 
@@ -65,7 +65,7 @@ def relevance_scores(
     vectors, _ = embed_cached(
         embedder,
         store,
-        [(offer_owner(offer), offer_text(offer))],
+        [(offer_owner(offer), offer_text(offer, max_chars_for(embedder)))],
         "document",
         now,
         recorder,

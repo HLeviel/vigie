@@ -112,6 +112,16 @@ def _fail(message: str, code: int = EXIT_CONFIG) -> typer.Exit:
     return typer.Exit(code)
 
 
+LLM_CHECK_IGNORED = "contrôle LLM optionnel non implémenté, option ignorée"
+
+
+def _warn_llm_check(cv_cfg: CvConfig) -> None:
+    """``cv.verify.llm_check`` n'a pas d'effet (spec cv 7, issue à-vérifier) : le dire, sans
+    faire croire à un contrôle qui n'a pas lieu."""
+    if cv_cfg.verify.llm_check:
+        typer.echo(LLM_CHECK_IGNORED, err=True)
+
+
 def _apply_theme(cv_cfg: CvConfig) -> None:
     """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli."""
     try:
@@ -131,6 +141,7 @@ def check(config: ConfigOption = None) -> None:
     if cv_cfg is None:
         raise _fail("section cv absente de la configuration")
     typer.echo("configuration cv valide" + ("" if cv_cfg.enabled else " (désactivée)"))
+    _warn_llm_check(cv_cfg)
     _apply_theme(cv_cfg)
     try:
         source = load_cv_file(cv_cfg.source)
@@ -587,6 +598,7 @@ def make(
     (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
     """
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
+    _warn_llm_check(cv_cfg)
     use_llm = cv_cfg.llm.enabled and not no_llm
     if letter and not use_llm:
         raise _fail("lettre : exige la rédaction par LLM (cv.llm.enabled, sans --no-llm)")
@@ -773,7 +785,7 @@ def _write(
         layout = layout_feedback(
             candidate, source, order=cv_cfg.order, key_max=cv_cfg.key_max, cache=cache
         )
-        if layout.page1_excess:
+        if layout.page1_excess_lines:
             found.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
         elif layout.free_lines is None:
             element = f"{max(1, layout.page2_excess_lines)} ligne(s) en trop"

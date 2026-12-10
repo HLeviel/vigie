@@ -32,6 +32,10 @@ URL = EMBEDDINGS_URL
 # Textes par requête : 96 par défaut (spec), la documentation d'OpenRouter ne donne pas de limite
 # différente ; l'appelant (le cache des embeddings) en envoie 64 à la fois.
 MAX_TEXTS = 96
+# Limite de contexte déclarée pour ce fournisseur : 8 000 jetons (valeur donnée par le
+# propriétaire pour Cohere Embed 5 Pro ; source non vérifiée, issue à-vérifier). Elle s'applique à
+# tout modèle choisi par la configuration.
+MAX_TOKENS = 8_000
 # Paramètres envoyés, nommés dans le message si le modèle ne les accepte pas.
 SENT_PARAMETERS = ("dimensions", "input_type", "provider.data_collection=deny")
 
@@ -49,6 +53,7 @@ class OpenRouterEmbedder:
             raise EmbedderError("dimensions doit être strictement positif")
         self._model = model
         self.dim = dimensions
+        self.max_tokens = MAX_TOKENS
         self.name = f"openrouter:{model}@{dimensions}"
         self._api = OpenRouterClient(api_key, client)
         self.usage = EmbedUsage()  # cumul de ce fournisseur

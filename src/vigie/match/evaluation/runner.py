@@ -26,7 +26,7 @@ from vigie.match.llm_stage import LlmReport, assess_candidates, llm_key, select_
 from vigie.match.profile import Profile
 from vigie.match.scoring import SEMANTIC_CEILING, SEMANTIC_FLOOR, Scorer, ScoreResult
 from vigie.match.store import EmbeddingStore, ScoreStore
-from vigie.match.text import ProfileText, offer_owner, offer_text, profile_texts
+from vigie.match.text import ProfileText, max_chars_for, offer_owner, offer_text, profile_texts
 from vigie.radar.store import Store
 
 # Grille de réglage du score hybride (la valeur par défaut de chaque paramètre est testée en
@@ -44,6 +44,7 @@ class TimedEmbedder:
         self._inner = inner
         self.name = inner.name
         self.dim = inner.dim
+        self.max_tokens = inner.max_tokens
         self.seconds = 0.0
         self.texts = 0
         self.prompt_tokens = (
@@ -158,7 +159,7 @@ def _embed_all(
     offer_vectors, _ = embed_cached(
         embedder,
         store,
-        [(offer_owner(i.offer), offer_text(i.offer)) for i in items],
+        [(offer_owner(i.offer), offer_text(i.offer, max_chars_for(embedder))) for i in items],
         "document",
         now,
     )
@@ -196,9 +197,9 @@ def evaluate(
     tuning_items, measure_items = split(items)
     if not tuning_items or not measure_items:
         raise ValueError("jeu trop petit pour être découpé en réglage et mesure")
-    texts = profile_texts(profile)
     timed = [TimedEmbedder(e) for e in embedders]
-    embedded = {t.name: _embed_all(t, store, texts, items, when) for t in timed}
+    texts = {t.name: profile_texts(profile, max_chars_for(t)) for t in timed}  # limite par modèle
+    embedded = {t.name: _embed_all(t, store, texts[t.name], items, when) for t in timed}
 
     def scorer_for(
         name: str,
@@ -208,7 +209,12 @@ def evaluate(
     ) -> Scorer:
         cfg = config if weights is None else config.model_copy(update={"weights": weights})
         return Scorer(
-            profile, cfg, texts, embedded[name][0], semantic_floor=floor, semantic_ceiling=ceiling
+            profile,
+            cfg,
+            texts[name],
+            embedded[name][0],
+            semantic_floor=floor,
+            semantic_ceiling=ceiling,
         )
 
     # --- réglage, sur la partie de réglage seulement ---------------------------------------

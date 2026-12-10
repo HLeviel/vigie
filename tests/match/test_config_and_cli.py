@@ -110,7 +110,6 @@ def clear_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import importlib.util
 
     monkeypatch.chdir(tmp_path)  # pas de .env du développeur
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     # la bibliothèque (extra « local ») n'est pas installée en CI : on la déclare présente
     real = importlib.util.find_spec
     monkeypatch.setattr(

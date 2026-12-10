@@ -44,7 +44,7 @@ def make_scorer(profile_text: str = PROFILE, cfg: MatchConfig | None = None) -> 
     from vigie.match.text import profile_texts
 
     profile = load_profile_text(profile_text)
-    texts = profile_texts(profile)
+    texts = profile_texts(profile, 2000)
     basis = [unit(1, 0, 0), unit(0, 1, 0), unit(0, 0, 1), unit(1, 1, 0)]
     vectors = {t.owner: basis[i % len(basis)] for i, t in enumerate(texts)}
     return Scorer(profile, cfg or config(), texts, vectors)

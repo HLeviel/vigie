@@ -177,8 +177,22 @@ def test_default_key_name_matches_the_real_embedders_naming() -> None:
     assert key_for(match_config(PROFILE_EXAMPLE)).model == "local:fictif"
     assert (
         LocalEmbedder(
-            "fictif", lambda _m: type("M", (), {"get_sentence_embedding_dimension": lambda s: 3})()
+            "fictif",
+            lambda _m: type(
+                "M",
+                (),
+                {"get_sentence_embedding_dimension": lambda s: 3, "max_seq_length": 512},
+            )(),
         ).name
         == "local:fictif"
     )
     assert BedrockEmbedder("cohere.embed-v4", object()).name == "bedrock:cohere.embed-v4@1536"
+
+
+def test_texts_sent_to_the_provider_are_truncated_to_its_declared_limit() -> None:
+    store, fake = filled_store(), FakeEmbedder(max_tokens=10)
+    run_match(
+        match_config(PROFILE_EXAMPLE), store, embedder_factory=counting_factory(fake), now=NOW
+    )
+    sent = [text for texts, _ in fake.calls for text in texts]
+    assert sent and max(len(text) for text in sent) <= 10 * 4

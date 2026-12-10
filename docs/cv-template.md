@@ -57,7 +57,7 @@ Chaque marque est une `metadata` portant l'étiquette `<m>`. Les hauteurs sont e
 |---|---|---|---|
 | `part` | `measure` | `key` (texte), `height-pt` | hauteur de chaque entrée de `data.parts`, mesurée seule dans la largeur de la page ; une partie qui n'est pas la ligne de titre compte l'espace qui la précède |
 | `budget` | `measure` | `activities-pt`, `body-pt`, `gap-pt`, `part-gap-pt`, `title-pt`, `line-pt` | place des activités (titre compris), hauteur utile d'une page, espace entre deux accomplissements, espace entre deux parties, hauteur d'un titre de section (espaces compris), hauteur d'une ligne de corps |
-| `page1-end` | `full`, `page1`, `draft` | `page` (entier ≥ 1) | page où se termine la page 1 ; `1` si elle tient |
+| `page1-end` | `full`, `page1`, `draft` | `page` (entier ≥ 1) ; `overflow-pt` (facultatif, nombre ≥ 0) | page où se termine la page 1 (`1` si elle tient) ; `overflow-pt` : hauteur en excès, en points (0 si elle tient), dont Vigie déduit le nombre de lignes en trop (`lignes_en_trop.page1` de l'outil de vérification) ; sans lui, une page 1 qui déborde compte pour 1 ligne |
 | `placed` | `draft` | `id`, `page` | page où chaque accomplissement de `data.sections` est placé (une marque par accomplissement) |
 | `end` | `draft` | `pages`, `free-pt` | nombre total de pages et place libre sous le dernier bloc. Elle ne doit jamais créer de page supplémentaire |
 

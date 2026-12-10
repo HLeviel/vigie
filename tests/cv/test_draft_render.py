@@ -291,7 +291,7 @@ def test_empty_selection_still_renders_two_pages() -> None:
     assert result.report["achievements"] == []
 
 
-def test_page1_overflow_falls_back_to_plain_then_to_the_reference() -> None:
+def test_page1_overflow_falls_back_to_the_reference() -> None:
     huge = " ".join(["Ingénieur data et IA."] * 500)
     d = draft(summary=[{"text": huge, "sources": ["sum.1"]}])
     result = render(d, [])  # on force : le vérificateur n'aurait pas accepté cette accroche

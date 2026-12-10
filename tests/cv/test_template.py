@@ -199,11 +199,21 @@ def test_check_refuses_a_template_missing_a_mark(
 
 
 def test_check_refuses_a_template_with_a_malformed_page_mark(tmp_path: Path) -> None:
-    path = variant(
-        tmp_path, 'kind: "page1-end", page: here().page()', 'kind: "page1-end", page: "x"'
-    )
+    path = variant(tmp_path, "page: here().page(),\n    overflow-pt", 'page: "x",\n    overflow-pt')
     with using(RenderSettings(CvTheme(), None, path)):
         with pytest.raises(TemplateError, match="sans numéro de page valide"):
+            check_cv_template(example_cv(), "fr", fictive=True)
+
+
+def test_overflow_pt_is_optional_but_must_be_a_positive_number(tmp_path: Path) -> None:
+    absent = variant(tmp_path, "    overflow-pt: calc.max(", "    autre: calc.max(")
+    with using(RenderSettings(CvTheme(), None, absent)):
+        check_cv_template(example_cv(), "fr", fictive=True)  # facultatif : accepté
+    negative = variant(
+        tmp_path, "    overflow-pt: calc.max(", "    overflow-pt: -1 + calc.max(", name="neg.typ"
+    )
+    with using(RenderSettings(CvTheme(), None, negative)):
+        with pytest.raises(TemplateError, match="`overflow-pt` invalide"):
             check_cv_template(example_cv(), "fr", fictive=True)
 
 

@@ -20,7 +20,7 @@ from vigie.match.llm_stage import LlmReport, llm_key, run_llm_stage
 from vigie.match.profile import Profile, load_profile_file
 from vigie.match.scoring import Scorer, scoring_key
 from vigie.match.store import EmbeddingCallStore, EmbeddingStore, ScoreStore, ScoringKey
-from vigie.match.text import offer_owner, offer_text
+from vigie.match.text import max_chars_for, offer_owner, offer_text
 from vigie.radar.models import SourceReport
 from vigie.radar.store import Store
 from vigie.settings import Settings
@@ -104,17 +104,24 @@ def run_match(
     judge_factory: Callable[[LlmConfig], Judge] | None = None,
     run_id: str = "",
     now: datetime | None = None,
+    all_offers: bool = False,
 ) -> MatchReport:
     """Score les offres en attente qui n'ont pas encore de score pour la clé courante, puis, si
     l'étage LLM est activé, réévalue les meilleures.
 
     Ne lève jamais : une panne (profil, fournisseur, bogue) est rapportée dans ``MatchReport``.
     Une panne de l'étage LLM laisse les scores hybrides intacts.
+
+    ``all_offers`` (``vigie match score --all``) : toutes les offres non filtrées par radar, même
+    notifiées ou déjà scorées pour la clé courante (les scores sont recalculés, les embeddings déjà
+    en cache ne sont pas repayés).
     """
     report = MatchReport()
     when = now or datetime.now(UTC)
     try:
-        profile, hybrid_key = _run(config, store, embedder_factory, when, report, run_id)
+        profile, hybrid_key = _run(
+            config, store, embedder_factory, when, report, run_id, all_offers
+        )
     except Exception as exc:
         report.failed = True
         report.scored = 0
@@ -126,7 +133,9 @@ def run_match(
         "match : à scorer=%d scorées=%d exclues=%d", report.pending, report.scored, report.excluded
     )
     if config.llm.enabled:
-        report.llm = _run_llm(config, profile, hybrid_key, store, judge_factory, run_id, when)
+        report.llm = _run_llm(
+            config, profile, hybrid_key, store, judge_factory, run_id, when, all_offers
+        )
     return report
 
 
@@ -142,10 +151,13 @@ def _run_llm(
     judge_factory: Callable[[LlmConfig], Judge] | None,
     run_id: str,
     now: datetime,
+    all_offers: bool = False,
 ) -> LlmReport:
     try:
         judge = (judge_factory or _default_judge_factory)(config.llm)
-        return run_llm_stage(config.llm, profile, store, judge, hybrid_key, run_id, now)
+        return run_llm_stage(
+            config.llm, profile, store, judge, hybrid_key, run_id, now, all_offers=all_offers
+        )
     except Exception as exc:  # une panne de l'étage LLM n'invalide pas les scores hybrides
         logger.warning("llm : échec (%s)", type(exc).__name__)
         return LlmReport(failed=True, error_message=f"{type(exc).__name__}: {exc}")
@@ -158,6 +170,7 @@ def _run(
     now: datetime,
     report: MatchReport,
     run_id: str = "",
+    all_offers: bool = False,
 ) -> tuple[Profile, ScoringKey]:
     profile = load_profile_file(config.profile)
     embedder = embedder_factory(
@@ -167,8 +180,8 @@ def _run(
     scores = ScoreStore(store)
     embeddings = EmbeddingStore(store)
 
-    offers = store.pending_offers()
-    known = scores.get_many([o.uid for o in offers], key)
+    offers = store.retained_offers() if all_offers else store.pending_offers()
+    known = {} if all_offers else scores.get_many([o.uid for o in offers], key)
     todo = [o for o in offers if o.uid not in known]
     report.pending = len(todo)
     if not todo:
@@ -180,7 +193,7 @@ def _run(
     vectors, _ = embed_cached(
         embedder,
         embeddings,
-        [(offer_owner(o), offer_text(o)) for o in needs],
+        [(offer_owner(o), offer_text(o, max_chars_for(embedder))) for o in needs],
         "document",
         now,
         recorder,

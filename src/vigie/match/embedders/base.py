@@ -25,6 +25,7 @@ class EmbedderError(Exception):
 class Embedder(Protocol):
     name: str  # ex. "local:<modèle>", "bedrock:<modèle>"
     dim: int
+    max_tokens: int  # limite du modèle en jetons : les textes sont tronqués en conséquence
 
     def embed(self, texts: list[str], kind: Kind) -> list[list[float]]: ...
 

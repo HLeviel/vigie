@@ -5,6 +5,8 @@ contenu du profil, ni un secret.
 """
 
 import importlib.util
+import json
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -28,9 +30,11 @@ from vigie.match.evaluation.report import render_markdown, render_svg
 from vigie.match.evaluation.runner import evaluate
 from vigie.match.judge.base import Judge, JudgeError, build_judge
 from vigie.match.judge.prompt import PROMPT_VERSION
+from vigie.match.llm_stage import llm_key
 from vigie.match.profile import Profile, ProfileError, load_profile_file
-from vigie.match.scoring import scoring_key
-from vigie.match.store import EmbeddingStore, LabelStore
+from vigie.match.runner import run_match
+from vigie.match.scoring import ScoreDetails, scoring_key
+from vigie.match.store import EmbeddingStore, LabelStore, ScoreStore
 from vigie.match.text import clean_text, truncate
 from vigie.radar.config import ConfigError, resolve_config
 from vigie.radar.models import Offer
@@ -47,6 +51,7 @@ DbOption = Annotated[Path | None, typer.Option("--db", help="Chemin de radar.db.
 
 EXIT_CONFIG = 1
 EXIT_STATE = 5  # état S3 inaccessible ou non synchronisé (comme `radar run`)
+EXIT_MATCH = 6  # scoring en échec (comme `radar run`)
 
 
 def _fail(message: str) -> typer.Exit:
@@ -183,6 +188,100 @@ def _database(db: Path | None, *, write: bool) -> Iterator[Store]:
             typer.echo(str(exc), err=True)
             raise typer.Exit(EXIT_STATE) from None
         typer.echo("état S3 : synchronisé")
+
+
+@app.command()
+def score(
+    config: ConfigOption = None,
+    db: DbOption = None,
+    all_: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Recalcule toutes les offres non filtrées, même déjà scorées ou notifiées.",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="N'écrit rien (ni scores ni cache) ; les appels payants ont tout de même lieu.",
+        ),
+    ] = False,
+) -> None:
+    """Score les offres non scorées (ou toutes) ; n'affiche que des compteurs."""
+    from vigie.radar.cli import _describe_match  # import tardif : radar.cli importe ce module
+
+    match, _profile = _match_setup(config)
+    with _database(db, write=not dry_run) as store:
+        target = store.memory_copy() if dry_run else store
+        report = run_match(match, target, run_id=uuid.uuid4().hex, all_offers=all_)
+        if dry_run:
+            target.close()
+        else:
+            store.commit()
+    typer.echo(_describe_match(report))
+    if dry_run:
+        typer.echo("dry-run : rien n'a été écrit")
+    if report.any_failure:
+        raise typer.Exit(EXIT_MATCH)
+
+
+def _print_details(label: str, score_: float, details_json: str) -> None:
+    typer.echo(f"\n{label} : {score_:.1f}/100")
+    raw = json.loads(details_json)
+    if "assessment" in raw:  # étage LLM : évaluation (forces, écarts, risques), score hybride
+        assessment = raw["assessment"]
+        typer.echo(f"recommandation : {clean_text(str(assessment.get('recommendation', '')))}")
+        for name in ("strengths", "gaps", "risks"):
+            for sentence in assessment.get(name, []):
+                typer.echo(f"  {name} : {clean_text(str(sentence))}")
+        typer.echo(f"score hybride d'origine : {raw.get('hybrid_score')}")
+        return
+    details = ScoreDetails.model_validate(raw)
+    typer.echo(
+        f"exclue : {'oui' if details.excluded else 'non'} ; confiance : {details.confidence}"
+    )
+    if details.reasons:
+        typer.echo("raisons : " + ", ".join(details.reasons))
+    for code, points in sorted(details.penalties.items()):
+        typer.echo(f"pénalité {code} : -{points:g}")
+    typer.echo(f"sémantique : {details.semantic} ; lexical : {details.lexical}")
+    typer.echo("compétences obligatoires trouvées : " + ", ".join(details.found_must_have))
+    typer.echo("compétences obligatoires manquantes : " + ", ".join(details.missing_must_have))
+    typer.echo("compétences souhaitées trouvées : " + ", ".join(details.found_nice_to_have))
+    if details.closest_profile_text is not None:
+        closest = details.closest_profile_text
+        typer.echo(f"texte du profil le plus proche : {closest.kind} n°{closest.index}")
+
+
+@app.command()
+def explain(
+    uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
+    config: ConfigOption = None,
+    db: DbOption = None,
+) -> None:
+    """Détail du score d'une offre. PRIVÉ : affiche l'offre et des données du profil."""
+    match, profile = _match_setup(config)
+    with _database(db, write=False) as store:
+        found = store.offers_by_uid([uid])
+        if not found:
+            raise _fail("offre inconnue")
+        _show(found[0], 1, 1)
+        hybrid = scoring_key(match, profile, match.embeddings.embedder_name)
+        keys = [("score hybride", hybrid)]
+        if match.llm.enabled and match.llm.model is not None:
+            keys.append(("évaluation LLM", llm_key(match.llm, profile, hybrid.min_score)))
+        shown = 0
+        for label_, key in keys:
+            got = ScoreStore(store).get_many([uid], key).get(uid)
+            if got is not None:
+                _print_details(label_, got[0], got[1])
+                shown += 1
+    if not shown:
+        raise _fail(
+            "aucun score pour cette offre avec la configuration courante : `vigie match score`"
+        )
 
 
 def _show(offer: Offer, position: int, total: int) -> None:

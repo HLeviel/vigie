@@ -32,6 +32,8 @@ ACCEPTED_FORMS = (
 # Textes par appel : limite de Cohere, à confirmer sur Bedrock (en cas d'écart, s'arrêter et
 # demander). L'appelant en envoie 64 à la fois.
 MAX_TEXTS = 96
+# Contexte de Cohere Embed v4 (spec match, section 5) : 128 000 jetons.
+MAX_TOKENS = 128_000
 
 
 def is_supported_model(model: str) -> bool:
@@ -60,6 +62,7 @@ class BedrockEmbedder:
         self._model = model
         self._region = region
         self.dim = dim
+        self.max_tokens = MAX_TOKENS
         # Changer de modèle ou de dimension change le nom : tout est réencodé (cache par nom).
         self.name = f"bedrock:{model}@{dim}"
         self._client = client
@@ -90,8 +93,8 @@ class BedrockEmbedder:
         return vectors
 
     def _embed_batch(self, texts: list[str], kind: Kind) -> list[list[float]]:
-        # ``truncate`` et ``max_tokens`` ne sont pas envoyés : nos textes (2 000 caractères au plus)
-        # sont très en dessous de la limite de contexte (128 000 jetons).
+        # ``truncate`` et ``max_tokens`` ne sont pas envoyés : les textes sont tronqués avant
+        # l'appel à la limite déclarée par ce fournisseur (``MAX_TOKENS``).
         body = {
             "texts": texts,
             "input_type": "search_query" if kind == "query" else "search_document",

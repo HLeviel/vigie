@@ -381,3 +381,18 @@ def test_the_context_gives_the_template_constraints_and_no_fixed_word_limit() ->
     assert constraints["experience_max"] == 3 and constraints["experience_max_words"] == 25
     assert "reformulation_max_words" not in constraints
     assert [e["id"] for e in context["experience"]] == ["xp.prod", "xp.ia"]
+
+
+def test_page_one_ladder_follows_the_spec_without_a_bold_step() -> None:
+    """Spec cv 7 : lignes générées remplacées par le modèle, puis formations et certifications
+    non épinglées retirées. Aucun palier « page 1 sans gras »."""
+    from vigie.cv.draft_render import _page1_candidates
+
+    d = draft(experience=[line("Moteur RAG rapide", RAG)])
+    plan = plan_draft(d, CV, [], key_max=3, letter_max_words=250)
+    ladder = _page1_candidates(plan.page1, CV, (("certifications", "cert.n0"),))
+    names = [name for name, _ in ladder]
+    assert names[:3] == ["brouillon", "modèles", "référence"]
+    assert "sans gras" not in names
+    assert ladder[1][1].experience is None
+    assert ladder[1][1].bold_jobs == plan.page1.bold_jobs  # le gras du brouillon est conservé

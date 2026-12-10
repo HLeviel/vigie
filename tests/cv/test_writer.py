@@ -169,7 +169,7 @@ def test_repair_message_names_controls_and_elements_but_never_text() -> None:
 # --- écrivain ------------------------------------------------------------------------------------
 
 
-LAYOUT = LayoutFeedback(False, 0, 5, {"ach.x": 3})
+LAYOUT = LayoutFeedback(0, 0, 5, {"ach.x": 3})
 
 
 def run_writer(
@@ -237,7 +237,7 @@ def test_verifications_are_answered_without_any_text_then_the_draft_is_submitted
     bad = written(achievements=[pick(SOURCE, summary=INVENTED)])
     route = respx.post(CHAT_URL).mock(side_effect=[check_call(bad), submit(written())])
     rejected = [Rejection("achievements[0].summary", "Chiffres", "73")]
-    layout = LayoutFeedback(False, 2, None, {SOURCE: 4})
+    layout = LayoutFeedback(0, 2, None, {SOURCE: 4})
     result, _ = run_writer([rejected, []], layout=layout)
     assert route.call_count == 2 and result.verifications == 1 and result.first_rejections == 1
     assert result.rejections == [] and result.outcome == "submitted"
@@ -614,13 +614,13 @@ def test_the_verification_tool_reports_a_page_1_overflow(
     from vigie.cv import cli
 
     monkeypatch.setattr(
-        cli, "layout_feedback", lambda *a, **k: LayoutFeedback(True, 0, None, {SOURCE: 3})
+        cli, "layout_feedback", lambda *a, **k: LayoutFeedback(1, 0, None, {SOURCE: 3})
     )
     route = respx.post(CHAT_URL).mock(side_effect=[check_call(written()), submit(written())])
     invoke(env, "draft", uid_of(env))
     answer = next(m for m in sent(route)[1]["messages"] if m["role"] == "tool")
     data = json.loads(answer["content"])
-    assert data["lignes_en_trop"]["page1"] is True and data["ok"] is False
+    assert data["lignes_en_trop"]["page1"] == 1 and data["ok"] is False
     assert any(r["chemin"] == "page1" for r in data["rejets"])
 
 

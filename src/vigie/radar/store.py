@@ -133,6 +133,13 @@ class Store:
                 source.close()
         return cls(memory)
 
+    def memory_copy(self) -> Self:
+        """Copie en mémoire de la base ouverte : ce qu'on y écrit n'atteint jamais le fichier."""
+        self._conn.commit()
+        memory = sqlite3.connect(":memory:")
+        self._conn.backup(memory)
+        return type(self)(memory)
+
     def __enter__(self) -> Self:
         return self
 
