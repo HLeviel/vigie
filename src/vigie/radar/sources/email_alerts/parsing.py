@@ -57,14 +57,34 @@ StructuredParser = Callable[[Tag, Tag], Fields | None]
 
 @dataclass(frozen=True)
 class SenderSpec:
-    """Ce qui identifie les offres d'un expéditeur : une expression sur les liens.
+    """Ce qui identifie les offres d'un expéditeur : ses hôtes et une expression sur le chemin.
+
+    Un lien n'est retenu que s'il est en ``https``, sur un hôte de la liste exacte de l'expéditeur
+    (pas de sous-domaine, pas d'hôte imité dans le chemin), et si son **chemin** commence par le
+    motif.
 
     ``structured`` est un parseur propre au gabarit réel de l'expéditeur, quand on en connaît un.
     """
 
     key: str
-    link_regex: re.Pattern[str]  # groupes nommés facultatifs : ``id``, ``company``
+    hosts: frozenset[str]  # hôtes exacts, en minuscules
+    path_regex: re.Pattern[str]  # appliqué au chemin, ancré au début ; groupes ``id``, ``company``
     structured: StructuredParser | None = None
+
+    def match_link(self, href: str) -> re.Match[str] | None:
+        """Le motif de l'offre si ``href`` est un lien https de cet expéditeur, sinon ``None``."""
+        try:
+            parts = urlsplit(href.strip())
+            hostname = parts.hostname
+        except ValueError:
+            return None
+        if (
+            parts.scheme.lower() != "https"
+            or hostname is None
+            or hostname.lower() not in self.hosts
+        ):
+            return None
+        return self.path_regex.match(parts.path)
 
 
 @dataclass(frozen=True)
@@ -148,7 +168,7 @@ def extract_cards(html: str, spec: SenderSpec) -> list[Card]:
     grouped: dict[str, list[tuple[Tag, str, re.Match[str]]]] = {}
     for anchor in soup.find_all("a", href=True):
         href = str(anchor["href"])
-        match = spec.link_regex.search(href)
+        match = spec.match_link(href)
         if not match:
             continue
         url = normalize_link(href)

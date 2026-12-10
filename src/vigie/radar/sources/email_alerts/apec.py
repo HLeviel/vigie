@@ -6,7 +6,8 @@ from vigie.radar.sources.email_alerts.parsing import SenderSpec
 
 SPEC = SenderSpec(
     key="apec",
-    link_regex=re.compile(
-        r"apec\.fr/candidat/recherche-emploi\.html/emploi/detail-offre/(?P<id>[0-9A-Za-z]+)"
+    hosts=frozenset({"apec.fr", "www.apec.fr"}),
+    path_regex=re.compile(
+        r"/candidat/recherche-emploi\.html/emploi/detail-offre/(?P<id>[0-9A-Za-z]+)"
     ),
 )

@@ -6,7 +6,6 @@ d'offre ni de critère de recherche. Le digest, lui, contient les offres : il va
 """
 
 import logging
-import os
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Annotated
 import typer
 
 from vigie.cv.cli import app as cv_app
+from vigie.files import write_private
 from vigie.match.cli import app as match_app
 from vigie.match.profile import ProfileError
 from vigie.match.runner import MATCH_SOURCE, MatchReport, key_for, run_match
@@ -421,7 +421,7 @@ def digest(
         if target == "-":
             typer.echo(content, nl=False)
         else:
-            _write_private(Path(target), content)
+            write_private(Path(target), content)
         if mark_notified and result.items:
             store.mark_notified([*(item.uid for item in result.items), *result.below_uids], now)
     typer.echo(
@@ -429,15 +429,6 @@ def digest(
         + (" (alerte : une source a échoué)" if result.has_failure else ""),
         err=target == "-",
     )
-
-
-def _write_private(path: Path, content: str) -> None:
-    """Écrit le fichier en mode 0600 : il contient les offres retenues, donc des données privées."""
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):  # un fichier déjà présent garderait ses anciens droits
-        os.fchmod(descriptor, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(content)
 
 
 @root.callback()

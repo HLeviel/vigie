@@ -416,13 +416,13 @@ def test_letter_write_error_exits_one(env: dict[str, Any], monkeypatch: pytest.M
     from vigie.cv import cli
 
     respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
-    real = cli._write_private
+    real = cli.write_private
 
     def failing(path: Path, data: bytes) -> None:
         if path.name.startswith("lettre-"):
             raise OSError(13, "refusé")
         real(path, data)
 
-    monkeypatch.setattr(cli, "_write_private", failing)
+    monkeypatch.setattr(cli, "write_private", failing)
     result = invoke(env, "make", uid_of(env))
     assert result.exit_code == 1 and "Écriture impossible" in result.output

@@ -12,13 +12,13 @@ Règles de sûreté :
 - aucun nom de bucket ni texte d'erreur AWS dans les messages.
 """
 
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+from vigie.files import replace_private
 
 KEY = "radar.db"
 _ABSENT = {"NoSuchKey", "404", "NotFound"}
@@ -63,15 +63,7 @@ class S3State:
             raise StateSyncError("lecture de l'état S3 impossible") from None
         except BotoCoreError:
             raise StateSyncError("lecture de l'état S3 impossible") from None
-        path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".radar-", suffix=".tmp")
-        try:
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(data)
-            os.replace(tmp_name, path)  # remplacement atomique
-        except BaseException:
-            Path(tmp_name).unlink(missing_ok=True)
-            raise
+        replace_private(path, data)  # remplacement atomique, mode 0600
         return RemoteState(etag)
 
     def push(self, path: Path, remote: RemoteState) -> None:

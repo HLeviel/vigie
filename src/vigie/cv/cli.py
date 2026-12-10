@@ -8,7 +8,7 @@ des positions : jamais le contenu du CV, ni un secret.
 import csv
 import io
 import json
-import os
+import re
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -62,7 +62,7 @@ from vigie.cv.template import (
     copy_reference,
     example_cv,
 )
-from vigie.cv.theme import ThemeError, configure
+from vigie.cv.theme import ThemeError, check_template_folder, configure
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import (
     LETTER_PROMPT_VERSION,
@@ -74,12 +74,13 @@ from vigie.cv.writer import (
     write_draft,
     write_letter,
 )
+from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient, Usage
 from vigie.match.cli import _database
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import EmbedderError, build_embedder
 from vigie.match.profile import Profile, ProfileError, load_profile_file
-from vigie.radar.config import ConfigError, RadarConfig, resolve_config
+from vigie.radar.config import DEFAULT_CONFIG_PATH, ConfigError, RadarConfig, resolve_config
 from vigie.radar.store import Store
 from vigie.settings import Settings
 
@@ -122,9 +123,17 @@ def _warn_llm_check(cv_cfg: CvConfig) -> None:
         typer.echo(LLM_CHECK_IGNORED, err=True)
 
 
-def _apply_theme(cv_cfg: CvConfig) -> None:
-    """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli."""
+def _apply_theme(cv_cfg: CvConfig, config: Path | None) -> None:
+    """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli.
+
+    Le dossier d'un gabarit complet ne doit contenir ni la configuration ni ``cv.source`` : Typst y
+    lit tout fichier (racine).
+    """
+    protected = {"le fichier de configuration": config or DEFAULT_CONFIG_PATH}
+    protected["cv.source"] = cv_cfg.source
     try:
+        check_template_folder(cv_cfg.template, "cv.template", protected)
+        check_template_folder(cv_cfg.letter_template, "cv.letter_template", protected)
         configure(cv_cfg.theme, cv_cfg.fonts_dir, cv_cfg.template, cv_cfg.letter_template)
     except ThemeError as exc:
         raise _fail(str(exc)) from None
@@ -142,7 +151,7 @@ def check(config: ConfigOption = None) -> None:
         raise _fail("section cv absente de la configuration")
     typer.echo("configuration cv valide" + ("" if cv_cfg.enabled else " (désactivée)"))
     _warn_llm_check(cv_cfg)
-    _apply_theme(cv_cfg)
+    _apply_theme(cv_cfg, config)
     try:
         source = load_cv_file(cv_cfg.source)
     except CvSourceError as exc:
@@ -239,14 +248,6 @@ def _languages(cv_language: str, requested: Lang | None) -> list[Language]:
     return ["fr", "en"] if cv_language == "auto" else [cv_language]  # type: ignore[list-item]
 
 
-def _write_private(path: Path, data: bytes) -> None:
-    """Fichier en mode 0600 : le CV et ses mesures contiennent des données personnelles."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as stream:
-        stream.write(data)
-
-
 def _check_profile_consistency(profile_path: Path | None, source: CvSource) -> None:
     if profile_path is None:
         typer.echo("cohérence avec profile.yaml : non vérifiée (section match absente)")
@@ -312,7 +313,7 @@ def _load_draft(
     cv_cfg = resolved.cv
     if cv_cfg is None:
         raise _fail("section cv absente de la configuration")
-    _apply_theme(cv_cfg)
+    _apply_theme(cv_cfg, config)
     try:
         source = load_cv_file(cv_cfg.source)
         draft = load_draft_file(brouillon)
@@ -436,10 +437,10 @@ def render(
 
 def _write_outputs(output: Path, stem: str, rendered: RenderedDraft, draft_json: bytes) -> None:
     try:
-        _write_private(output / f"{stem}.pdf", rendered.pdf)
-        _write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
-        _write_private(output / "brouillon.json", draft_json)
-        _write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
+        write_private(output / f"{stem}.pdf", rendered.pdf)
+        write_private(output / f"{stem}.md", rendered.markdown.encode("utf-8"))
+        write_private(output / "brouillon.json", draft_json)
+        write_private(output / "rapport.json", report_json(rendered.report).encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
 
@@ -453,7 +454,7 @@ def _cv_setup(config: Path | None) -> tuple[RadarConfig, CvConfig, MatchConfig, 
         raise _fail("section cv absente de la configuration")
     if resolved.match is None:
         raise _fail("section match absente : les embeddings servent à la pertinence")
-    _apply_theme(resolved.cv)
+    _apply_theme(resolved.cv, config)
     try:
         return resolved, resolved.cv, resolved.match, load_cv_file(resolved.cv.source)
     except CvSourceError as exc:
@@ -506,7 +507,7 @@ def context(
         typer.echo(text, nl=False)
         return
     try:
-        _write_private(output, text.encode("utf-8"))
+        write_private(output, text.encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     typer.echo(
@@ -561,7 +562,7 @@ def draft(
         typer.echo(text, nl=False)
     else:
         try:
-            _write_private(output, text.encode("utf-8"))
+            write_private(output, text.encode("utf-8"))
         except OSError as exc:
             raise _fail(f"Écriture impossible : {exc.strerror}") from None
     remaining = len(written.rejections) + (len(written_letter.rejections) if written_letter else 0)
@@ -576,6 +577,18 @@ def draft(
     )
     if remaining:
         raise typer.Exit(EXIT_REJECTIONS)
+
+
+# Forme d'un `uid` : `source:identifiant` (la source peut contenir « : »), sans espace ni caractère
+# de contrôle, ne commençant pas par « - » (jamais lu comme une option).
+UID_PATTERN = re.compile(r"(?![-])[^\s\x00-\x1f\x7f]+:[^\s\x00-\x1f\x7f]+")
+UID_MAX_LENGTH = 300
+
+
+def _check_uid(uid: str) -> None:
+    """Refuse un `uid` mal formé, sans jamais afficher sa valeur."""
+    if len(uid) > UID_MAX_LENGTH or UID_PATTERN.fullmatch(uid) is None:
+        raise _fail("uid invalide : forme attendue source:identifiant (voir le digest)")
 
 
 @app.command()
@@ -597,6 +610,7 @@ def make(
     `--letter` est refusé. Une ligne est ajoutée à `cv_runs`
     (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
     """
+    _check_uid(uid)
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
     _warn_llm_check(cv_cfg)
     use_llm = cv_cfg.llm.enabled and not no_llm
@@ -645,7 +659,7 @@ def make(
         if written is None:  # sans LLM : exactement ce que le LLM recevrait (CV non tronqué)
             context_text = json.dumps(prepared.context, ensure_ascii=False, indent=2) + "\n"
             try:
-                _write_private(output / "contexte.json", context_text.encode("utf-8"))
+                write_private(output / "contexte.json", context_text.encode("utf-8"))
             except OSError as exc:
                 raise _fail(f"Écriture impossible : {exc.strerror}") from None
             files += 1
@@ -756,8 +770,8 @@ def _write_letter_files(
     stem = letter_stem(company, today)
     markdown = letter_markdown(source, language, rendered.letter, info, today)
     try:
-        _write_private(output / f"{stem}.pdf", pdf)
-        _write_private(output / f"{stem}.md", markdown.encode("utf-8"))
+        write_private(output / f"{stem}.pdf", pdf)
+        write_private(output / f"{stem}.md", markdown.encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     return 2
@@ -817,7 +831,7 @@ def _load_source(config: Path | None) -> tuple[CvSource, str]:
         raise _fail(str(exc)) from None
     if resolved.cv is None:
         raise _fail("section cv absente de la configuration")
-    _apply_theme(resolved.cv)
+    _apply_theme(resolved.cv, config)
     try:
         return load_cv_file(resolved.cv.source), resolved.cv.language
     except CvSourceError as exc:
@@ -886,8 +900,8 @@ def full(
             ]
         )
     try:
-        _write_private(output / f"cv-complet-{language}.pdf", pdf)
-        _write_private(output / f"lignes-{language}.csv", buffer.getvalue().encode("utf-8"))
+        write_private(output / f"cv-complet-{language}.pdf", pdf)
+        write_private(output / f"lignes-{language}.csv", buffer.getvalue().encode("utf-8"))
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     typer.echo(
@@ -975,7 +989,7 @@ def evaluation(
     if resolved.match is None:
         raise _fail("section match absente : les embeddings servent à la pertinence")
     cv_cfg, match_cfg = resolved.cv, resolved.match
-    _apply_theme(cv_cfg)
+    _apply_theme(cv_cfg, config)
     models = cv_cfg.evaluation.models
     api: OpenRouterClient | None = None
     if models:
@@ -1068,13 +1082,11 @@ def import_pdf(
     except OSError as exc:
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
     try:
-        descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        write_private(output, draft_yaml(result.data), exclusive=True)
     except FileExistsError:
         raise _fail("fichier de sortie existant : il n'est jamais écrasé") from None
     except OSError as exc:  # pragma: no cover - dossier créé à l'instant, droits identiques
         raise _fail(f"Écriture impossible : {exc.strerror}") from None
-    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        stream.write(draft_yaml(result.data))
     source = result.source
     typer.echo(
         f"brouillon écrit (à relire) : {len(source.career)} emploi(s), "

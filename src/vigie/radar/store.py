@@ -3,6 +3,7 @@
 La synchronisation avec S3 (lot M2) viendra plus tard ; ce module ne gère que le fichier local.
 """
 
+import contextlib
 import json
 import sqlite3
 from collections.abc import Iterable
@@ -12,6 +13,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from vigie.cv.migration import CV_RUNS_MIGRATION
+from vigie.files import write_private
 from vigie.match.schema import (
     EMBEDDING_CALLS_MIGRATION,
     EMBEDDINGS_MIGRATION,
@@ -118,7 +120,15 @@ class Store:
     @classmethod
     def open(cls, path: Path | str) -> Self:
         if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            target = Path(path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                # Base vide créée en 0600 (les offres retenues sont des données privées) : SQLite
+                # ouvre ensuite ce fichier tel quel, ses journaux reprennent le même mode.
+                with contextlib.suppress(
+                    FileExistsError
+                ):  # créée entre-temps par un autre processus
+                    write_private(target, b"", exclusive=True)
         return cls(sqlite3.connect(str(path)))
 
     @classmethod

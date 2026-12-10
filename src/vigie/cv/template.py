@@ -27,6 +27,7 @@ from vigie.cv.render import (
 from vigie.cv.schema import LetterParagraph
 from vigie.cv.source import CvSource, load_cv_file
 from vigie.cv.verify import OfferInfo
+from vigie.files import write_private
 
 EXAMPLE_CV = Path(__file__).parent / "templates" / "cv.example.yaml"
 REFERENCE_FILES = ("cv.typ", "letter.typ")
@@ -186,8 +187,13 @@ def copy_reference(output: Path) -> list[Path]:
     written = []
     for name in names:
         target = output / name
-        target.write_bytes(
-            (source / ("template-readme.md" if name == "README.md" else name)).read_bytes()
-        )
+        try:
+            write_private(
+                target,
+                (source / ("template-readme.md" if name == "README.md" else name)).read_bytes(),
+                exclusive=True,
+            )
+        except FileExistsError:
+            raise TemplateError(f"fichier déjà présent, non écrasé : {name}") from None
         written.append(target)
     return written

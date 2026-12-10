@@ -17,8 +17,6 @@ changer le texte, la langue ou le gabarit invalide l'entrée.
 import hashlib
 import json
 import math
-import os
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +33,7 @@ from vigie.cv.render import (
     template_version,
 )
 from vigie.cv.source import CvSource
+from vigie.files import replace_private
 
 DEFAULT_CACHE_PATH = Path("out/cv/lines-cache.json")
 CACHE_FORMAT = 4
@@ -149,11 +148,10 @@ class LinesCache:
         if self.path is None:
             return
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            handle, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
-            with os.fdopen(handle, "w", encoding="utf-8") as stream:
-                json.dump({"format": CACHE_FORMAT, "entries": self.entries}, stream, sort_keys=True)
-            os.replace(tmp, self.path)
+            replace_private(
+                self.path,
+                json.dumps({"format": CACHE_FORMAT, "entries": self.entries}, sort_keys=True),
+            )
         except OSError:
             return  # un cache qui ne s'écrit pas n'est pas une erreur
 

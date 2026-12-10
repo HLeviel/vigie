@@ -29,7 +29,7 @@ concurrency:
 
 env:
   # Version de Vigie : un tag du dépôt public, jamais `main` (la même que dans radar.yml).
-  VIGIE_REF: v0.8.11
+  VIGIE_REF: v0.8.12
 
 jobs:
   make:
@@ -50,16 +50,17 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      # L'uid et l'option passent par l'environnement, jamais dans le texte du script. Le code de
+      # L'uid et l'option passent par l'environnement, jamais dans le texte du script ; `--` termine les
+      # options (un uid ne peut pas être lu comme une option). Le code de
       # sortie 6 (CV produit avec au moins une substitution ou un retrait) n'échoue pas le job :
       # les fichiers sont produits, le détail est dans rapport.json (la commande a déjà affiché les compteurs).
       - name: Produire le CV
         run: |
           set +e
           if [ "$NO_LLM" = "true" ]; then
-            vigie cv make "$UID_OFFER" --config config/radar.yaml --output out/cv --no-llm
+            vigie cv make --config config/radar.yaml --output out/cv --no-llm -- "$UID_OFFER"
           else
-            vigie cv make "$UID_OFFER" --config config/radar.yaml --output out/cv
+            vigie cv make --config config/radar.yaml --output out/cv -- "$UID_OFFER"
           fi
           code=$?
           if [ "$code" -eq 6 ]; then exit 0; fi
