@@ -308,7 +308,7 @@ def report(*variants_: VariantResult, not_run: list[str] | None = None) -> str:
         embeddings="local:fictif",
         weights=(0.0, 1.0),
         template="1",
-        prompt="cv_v3",
+        prompt="cv_v4",
         not_run=not_run or [],
     )
 
