@@ -523,8 +523,10 @@ def test_cv_make_script_arguments_and_exit_codes(
     )
     assert done.returncode == expected_exit and not (tmp_path / "pwned").exists()
     args = (tmp_path / "args.txt").read_text().splitlines()
-    assert args[:2] == ["cv", "make"] and args[2] == "adzuna:a b; touch pwned"
-    assert ("--no-llm" in args) is flag and args[-1] != "--output"
+    assert args[:2] == ["cv", "make"]
+    # L'uid est le dernier argument, après `--` : jamais lu comme une option.
+    assert args[-2:] == ["--", "adzuna:a b; touch pwned"]
+    assert ("--no-llm" in args) is flag and args.count("--") == 1
 
 
 def run_import_step(tmp_path: Path, names: list[str]) -> list[str]:

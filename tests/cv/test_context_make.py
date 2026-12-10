@@ -16,6 +16,7 @@ from vigie.cv.context import detect_language, evaluation_block, target_language
 from vigie.cv.render import full_cv_pdf
 from vigie.cv.store import CvRunStore
 from vigie.match.embedders import base
+from vigie.radar.cli import root
 from vigie.radar.store import SCHEMA_VERSION, Store
 
 
@@ -363,3 +364,40 @@ def test_make_no_llm_write_error_of_the_context_file_exits_one(
     monkeypatch.setattr(cli, "write_private", failing)
     result = invoke(env, "make", uid_of(env), "--no-llm")
     assert result.exit_code == 1 and "Écriture impossible" in result.output
+
+
+def _make_after_separator(env: dict[str, Any], uid: str) -> Any:
+    argv = ["cv", "make", "--config", str(env["config"]), "--db", str(env["db"]), "--no-llm"]
+    return runner.invoke(root, [*argv, "--", uid])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "sansdeuxpoints",
+        ":id",
+        "source:",
+        "--output",
+        "-x:1",
+        "a b:1",
+        "a:b c",
+        "a:b\nc",
+        "a:\x00b",
+        "x:" + "1" * 300,
+        "",
+    ],
+)
+def test_make_refuses_a_malformed_uid_without_echoing_it(env: dict[str, Any], bad: str) -> None:
+    result = _make_after_separator(env, bad)
+    assert result.exit_code == 1
+    assert "uid invalide" in result.output and "source:identifiant" in result.output
+
+
+def test_a_rejected_uid_is_never_echoed(env: dict[str, Any]) -> None:
+    result = _make_after_separator(env, "valeur-sensible:avec espace")
+    assert result.exit_code == 1 and "valeur-sensible" not in result.output
+
+
+def test_make_accepts_a_uid_after_the_options_separator(env: dict[str, Any]) -> None:
+    result = _make_after_separator(env, uid_of(env))
+    assert result.exit_code == 0, result.output

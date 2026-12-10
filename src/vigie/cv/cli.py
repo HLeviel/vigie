@@ -8,6 +8,7 @@ des positions : jamais le contenu du CV, ni un secret.
 import csv
 import io
 import json
+import re
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -578,6 +579,18 @@ def draft(
         raise typer.Exit(EXIT_REJECTIONS)
 
 
+# Forme d'un `uid` : `source:identifiant` (la source peut contenir « : »), sans espace ni caractère
+# de contrôle, ne commençant pas par « - » (jamais lu comme une option).
+UID_PATTERN = re.compile(r"(?![-])[^\s\x00-\x1f\x7f]+:[^\s\x00-\x1f\x7f]+")
+UID_MAX_LENGTH = 300
+
+
+def _check_uid(uid: str) -> None:
+    """Refuse un `uid` mal formé, sans jamais afficher sa valeur."""
+    if len(uid) > UID_MAX_LENGTH or UID_PATTERN.fullmatch(uid) is None:
+        raise _fail("uid invalide : forme attendue source:identifiant (voir le digest)")
+
+
 @app.command()
 def make(
     uid: Annotated[str, typer.Argument(help="`uid` de l'offre (voir le digest).")],
@@ -597,6 +610,7 @@ def make(
     `--letter` est refusé. Une ligne est ajoutée à `cv_runs`
     (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
     """
+    _check_uid(uid)
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
     _warn_llm_check(cv_cfg)
     use_llm = cv_cfg.llm.enabled and not no_llm
