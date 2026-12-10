@@ -119,7 +119,7 @@ def test_unexpected_judge_bug_is_reported_by_type_only() -> None:
 
     report = run(filled(), Buggy())
     assert report.llm_failed
-    from vigie.radar.cli import failure_reason
+    from vigie.errors import failure_reason
 
     # un bogue n'est pas un JudgeError : seul son type est affiché
     assert "RuntimeError" in (report.llm.error_message or "")  # type: ignore[union-attr]

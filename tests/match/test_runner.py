@@ -142,7 +142,7 @@ def test_unexpected_bug_is_reported_by_type_only() -> None:
         match_config(PROFILE_EXAMPLE), filled_store(), embedder_factory=counting_factory(Buggy())
     )
     assert report.failed
-    from vigie.radar.cli import failure_reason
+    from vigie.errors import failure_reason
 
     assert failure_reason(report.error_message) == " (RuntimeError)"
 

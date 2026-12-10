@@ -1,7 +1,6 @@
 import importlib
 
-from vigie.errors import SafeMessageError, is_safe_error_name, safe_error_names
-from vigie.radar.cli import failure_reason
+from vigie.errors import SafeMessageError, failure_reason, is_safe_error_name, safe_error_names
 
 # Les exceptions dont le message est affichable : liste de référence avant la classe de base.
 EXPECTED = {

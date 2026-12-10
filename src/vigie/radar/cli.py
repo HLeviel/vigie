@@ -14,12 +14,13 @@ from typing import Annotated
 import typer
 
 from vigie.cv.cli import app as cv_app
-from vigie.errors import is_safe_error_name
+from vigie.errors import failure_reason
 from vigie.exit_codes import EXIT_CONFIG, EXIT_DELIVERY, EXIT_MATCH, EXIT_STATE
 from vigie.files import write_private
 from vigie.match.cli import app as match_app
+from vigie.match.console import describe_match
 from vigie.match.profile import ProfileError
-from vigie.match.runner import MATCH_SOURCE, MatchReport, key_for, run_match
+from vigie.match.runner import MatchReport, key_for, run_match
 from vigie.match.store import ScoringKey
 from vigie.radar.config import ConfigError, RadarConfig, resolve_config
 from vigie.radar.digest import SCORING_UNAVAILABLE, build_digest, render
@@ -268,7 +269,7 @@ def run(
             f"erreurs={report.errors} ({report.duration_ms} ms){flag}"
         )
     if match_report is not None:
-        typer.echo(_describe_match(match_report))
+        typer.echo(describe_match(match_report))
     typer.echo(f"offres à notifier : {pending}")
     typer.echo(_describe_delivery(delivery, dry_run, send_email, bool(email_missing)))
     if dry_run:
@@ -281,44 +282,6 @@ def run(
     if state_failed:
         code = EXIT_STATE
     raise typer.Exit(code)
-
-
-def failure_reason(error_message: str | None) -> str:
-    """Raison affichable d'un échec : type d'exception, plus le message s'il est sûr."""
-    if not error_message:
-        return ""
-    kind, _, detail = error_message.partition(": ")
-    if is_safe_error_name(kind) and detail:
-        return f" ({kind} : {detail})"
-    return f" ({kind})"
-
-
-def _describe_match(report: MatchReport) -> str:
-    if report.failed:
-        return "match : ÉCHEC" + failure_reason(report.error_message) + ", digest trié par date"
-    line = (
-        f"{MATCH_SOURCE} : à scorer={report.pending} scorées={report.scored} "
-        f"exclues={report.excluded} appels LLM={report.llm_calls}"
-    )
-    if report.embedding_calls:
-        line += (
-            f"\nembeddings facturés : appels={report.embedding_calls} "
-            f"textes={report.embedding_texts} jetons={report.embedding_tokens}"
-        )
-    llm = report.llm
-    if llm is None:
-        return line
-    line += (
-        f"\nétage LLM : candidates={llm.candidates} en cache={llm.cached} évaluées={llm.assessed} "
-        f"invalides={llm.invalid} jetons={llm.prompt_tokens}/{llm.completion_tokens}"
-    )
-    if llm.truncated:
-        line += f" (dont {llm.truncated} réponse(s) tronquée(s) : augmenter match.llm.max_tokens)"
-    if llm.budget_reached:
-        line += " (budget atteint : les offres restantes gardent leur score hybride)"
-    if llm.failed:
-        line += " ÉCHEC" + failure_reason(llm.error_message) + ", score hybride conservé"
-    return line
 
 
 def _describe_delivery(delivery: str, dry_run: bool, send_email: bool, not_configured: bool) -> str:

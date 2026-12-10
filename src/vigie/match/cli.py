@@ -15,6 +15,7 @@ import typer
 
 from vigie.exit_codes import EXIT_CONFIG, EXIT_MATCH
 from vigie.match.config import DEFAULT_BEDROCK_DIMENSION, MatchConfig
+from vigie.match.console import describe_match
 from vigie.match.embedders.base import Embedder, EmbedderError, build_embedder
 from vigie.match.embedders.bedrock import ACCEPTED_FORMS, is_supported_model
 from vigie.match.evaluation.csvio import CsvError, export_csv, read_import
@@ -163,8 +164,6 @@ def score(
     ] = False,
 ) -> None:
     """Score les offres non scorées (ou toutes) ; n'affiche que des compteurs."""
-    from vigie.radar.cli import _describe_match  # import tardif : radar.cli importe ce module
-
     match, _profile = _match_setup(config)
     with open_database(db, write=not dry_run) as store:
         target = store.memory_copy() if dry_run else store
@@ -173,7 +172,7 @@ def score(
             target.close()
         else:
             store.commit()
-    typer.echo(_describe_match(report))
+    typer.echo(describe_match(report))
     if dry_run:
         typer.echo("dry-run : rien n'a été écrit")
     if report.any_failure:

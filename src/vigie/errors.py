@@ -33,3 +33,13 @@ def is_safe_error_name(name: str) -> bool:
 
 def safe_error_names() -> frozenset[str]:
     return frozenset(SafeMessageError._safe_names)
+
+
+def failure_reason(error_message: str | None) -> str:
+    """Raison affichable d'un échec : type d'exception, plus le message s'il est sûr."""
+    if not error_message:
+        return ""
+    kind, _, detail = error_message.partition(": ")
+    if is_safe_error_name(kind) and detail:
+        return f" ({kind} : {detail})"
+    return f" ({kind})"
