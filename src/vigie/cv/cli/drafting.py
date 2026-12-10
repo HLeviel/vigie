@@ -25,7 +25,6 @@ from vigie.cv.cli.common import (
 from vigie.cv.config import CvConfig
 from vigie.cv.conversation import WriterError
 from vigie.cv.draft_render import (
-    LAYOUT_CONTROL,
     RenderedDraft,
     check_layout,
     layout_feedback,
@@ -33,6 +32,7 @@ from vigie.cv.draft_render import (
     render_draft,
     report_json,
 )
+from vigie.cv.fail_closed import LAYOUT_CONTROL
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache
 from vigie.cv.pipeline import Prepared

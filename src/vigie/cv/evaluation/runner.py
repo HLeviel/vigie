@@ -12,9 +12,10 @@ from datetime import datetime
 
 from vigie.cv.config import CvConfig
 from vigie.cv.conversation import WriterError
-from vigie.cv.draft_render import LAYOUT_CONTROL, layout_feedback, render_draft
+from vigie.cv.draft_render import layout_feedback, render_draft
 from vigie.cv.evaluation.fixtures import EvalCase
 from vigie.cv.evaluation.metrics import CaseResult, measure_case
+from vigie.cv.fail_closed import LAYOUT_CONTROL
 from vigie.cv.measure import LinesCache
 from vigie.cv.pipeline import Prepared, prepare
 from vigie.cv.render import RenderError
