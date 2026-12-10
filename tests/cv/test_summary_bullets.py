@@ -77,12 +77,12 @@ def test_title_line_shows_title_client_and_dates_in_both_languages() -> None:
         "  - {id: c, job: j, start: 1970-01, end: 2012-01, title: T, summary: x}\n"
     )
     a, b, c = cv.achievements
-    assert title_line(cv, a, "fr") == "T / C (02/2020 à 03/2021)"
-    assert title_line(cv, a, "en") == "T / C (02/2020 to 03/2021)"
-    assert title_line(cv, b, "fr") == "T (02/2020 à aujourd'hui)"
-    assert title_line(cv, b, "en") == "T (02/2020 to present)"
-    assert title_line(cv, c, "fr") == "T (jusqu'en 01/2012)"
-    assert title_line(cv, c, "en") == "T (until 01/2012)"
+    assert title_line(cv, a, "fr") == "T / C (févr. 2020 à mars 2021)"
+    assert title_line(cv, a, "en") == "T / C (Feb 2020 to Mar 2021)"
+    assert title_line(cv, b, "fr") == "T (févr. 2020 à aujourd'hui)"
+    assert title_line(cv, b, "en") == "T (Feb 2020 to present)"
+    assert title_line(cv, c, "fr") == "T (jusqu'en janv. 2012)"
+    assert title_line(cv, c, "en") == "T (until Jan 2012)"
 
 
 # --- vérificateur --------------------------------------------------------------------------------
@@ -155,7 +155,10 @@ def test_bullets_are_rendered_in_source_order_with_the_condensed_text() -> None:
     assert lines.index("- Temps de réponse divisé par 3.") < max(
         i for i, line in enumerate(lines) if line.startswith("- ")
     )
-    assert "### Moteur de recherche documentaire RAG / Alpha Industrie (02/2024 à 09/2024)" in lines
+    assert (
+        "### Moteur de recherche documentaire RAG / Alpha Industrie (févr. 2024 à sept. 2024)"
+        in lines
+    )
 
 
 def test_an_omitted_achievement_with_bullets_is_shown_in_full_when_pinned() -> None:

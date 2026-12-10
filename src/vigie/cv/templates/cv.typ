@@ -12,22 +12,27 @@
 // balisage dans le texte.
 #let data = json(bytes(sys.inputs.data))
 
-#let margin-x = 18mm
-#let margin-y = 14mm
-#let block-gap = 8pt // espace entre deux accomplissements
-#let part-gap = 5.5pt // espace entre deux parties d'un accomplissement (titre, résumé, puces)
-#let section-above = 9pt
-#let section-below = 4pt
+// Thème (niveau 1, spec cv section 8) : les valeurs viennent des données, jamais du code Typst.
+#let theme = data.theme
+#let margin-x = theme.margins_mm.x * 1mm
+#let margin-y = theme.margins_mm.y * 1mm
+#let block-gap = theme.spacing.block_pt * 1pt // espace entre deux accomplissements
+#let part-gap = theme.spacing.part_pt * 1pt // espace entre deux parties d'un accomplissement
+#let section-above = theme.spacing.section_above_pt * 1pt
+#let section-below = theme.spacing.section_below_pt * 1pt
+#let body-size = theme.size_pt * 1pt
+#let accent = rgb(theme.accent)
+#let heading-font = if theme.heading_font != none { theme.heading_font } else { theme.font }
 
 #set page(paper: "a4", margin: (x: margin-x, y: margin-y))
-#set text(font: "Libertinus Serif", size: 10pt, lang: data.lang, hyphenate: false)
+#set text(font: theme.font, size: body-size, lang: data.lang, hyphenate: false)
 #set par(leading: 0.55em, justify: false, spacing: 0.55em)
 #set heading(numbering: none)
 
 #show heading.where(level: 1): it => block(above: section-above, below: section-below, sticky: true)[
-  #text(size: 11pt, weight: "bold")[#upper(it.body)]
+  #text(font: heading-font, size: body-size * 1.1, weight: "bold", fill: accent)[#upper(it.body)]
   #v(-0.2em)
-  #line(length: 100%, stroke: 0.4pt)
+  #line(length: 100%, stroke: 0.4pt + accent)
 ]
 
 #let section(title) = heading(level: 1)[#title]
@@ -90,9 +95,9 @@
 // --- page 1 : parcours figé -------------------------------------------------------------------
 
 #let page1() = {
-  text(size: 20pt, weight: "bold")[#data.identity.name]
+  text(font: heading-font, size: body-size * 2, weight: "bold")[#data.identity.name]
   linebreak()
-  text(size: 12pt)[#data.headline]
+  text(size: body-size * 1.2)[#data.headline]
   if data.identity.contact.len() > 0 {
     linebreak()
     contact-line(data.identity.contact)

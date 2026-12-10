@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # Version de Vigie : un tag du dépôt public, jamais `main`. Pour mettre à jour, changer cette ligne.
-  VIGIE_REF: v0.8.7
+  VIGIE_REF: v0.8.8
 
 jobs:
   collect:

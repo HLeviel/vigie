@@ -13,6 +13,7 @@ from typing import Any
 
 import typst
 
+from vigie.cv import theme
 from vigie.cv.draft_render import _escape, _markdown_contact, slug
 from vigie.cv.render import Language, RenderError, header_items
 from vigie.cv.schema import LetterParagraph
@@ -69,6 +70,7 @@ def _fields(
     texts = TEXTS[language]
     return {
         "lang": language,
+        "font": theme.current().theme.font,
         "name": cv.identity.name,
         "contact": header_items(cv.identity),
         "dateline": _dateline(cv, language, today),
@@ -89,7 +91,12 @@ def letter_pdf(
 ) -> bytes:
     data = json.dumps(_fields(cv, language, paragraphs, offer, today), ensure_ascii=False)
     try:
-        return typst.compile(LETTER_TEMPLATE, sys_inputs={"data": data}, ignore_system_fonts=True)
+        return typst.compile(
+            LETTER_TEMPLATE,
+            sys_inputs={"data": data},
+            ignore_system_fonts=True,
+            font_paths=theme.font_paths(),
+        )
     except (typst.TypstError, RuntimeError):
         raise RenderError("compilation Typst impossible (lettre : gabarit ou données)") from None
 

@@ -73,6 +73,8 @@ def invented_skills(markdown: str, cv: CvSource, absent: frozenset[str]) -> tupl
 def modified_numbers(markdown: str, cv: CvSource) -> tuple[str, ...]:
     """Nombres du rendu dont aucune valeur n'existe dans le CV de référence."""
     known: frozenset[Decimal] = all_values(_source_text(cv))
+    # « sept. » (septembre) se lit comme le nombre « sept » : ce n'est pas un chiffre du CV.
+    markdown = markdown.replace("sept.", "sep.")
     return tuple(
         sorted(
             {

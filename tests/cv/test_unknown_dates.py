@@ -91,9 +91,9 @@ def test_the_unknown_value_is_part_of_the_hash() -> None:
 
 
 def test_period_with_unknown_start_reads_until_in_both_languages() -> None:
-    assert period("1970-01", "2026-10", "fr") == "Jusqu'en 10/2026"
-    assert period("1970-01", "2026-10", "en") == "Until 10/2026"
-    assert period("2020-03", None, "fr") == "mars 2020 – présent"
+    assert period("1970-01", "2026-10", "fr") == "jusqu'en oct. 2026"
+    assert period("1970-01", "2026-10", "en") == "until Oct 2026"
+    assert period("2020-03", None, "fr") == "mars 2020 à aujourd'hui"
 
 
 def test_shown_values_never_expose_the_convention() -> None:
@@ -103,7 +103,10 @@ def test_shown_values_never_expose_the_convention() -> None:
 
 @pytest.mark.parametrize(
     ("language", "job", "item"),
-    [("fr", "Jusqu'en 02/2015", "jusqu'en 01/2012"), ("en", "Until 02/2015", "until 01/2012")],
+    [
+        ("fr", "jusqu'en févr. 2015", "jusqu'en janv. 2012"),
+        ("en", "until Feb 2015", "until Jan 2012"),
+    ],
 )
 def test_full_cv_shows_until_and_no_year_for_the_degree(language: Any, job: str, item: str) -> None:
     text = text_of(full_cv_pdf(CV, language))
@@ -128,15 +131,15 @@ def test_markdown_and_draft_pdf_show_until_without_the_convention() -> None:
         check(draft()),
         cache=LinesCache(None),
     )
-    assert "(Jusqu'en 02/2015)" in result.markdown
-    assert "(jusqu'en 01/2012)" in result.markdown
+    assert "(jusqu'en févr. 2015)" in result.markdown
+    assert "(jusqu'en janv. 2012)" in result.markdown
     assert "- Baccalauréat scientifique — Lycée Exemple\n" in result.markdown
     assert "1970" not in result.markdown and "1970" not in text_of(result.pdf)
 
 
 def test_measure_is_computed_on_the_displayed_text() -> None:
     view = achievement_view(CV, NLP, "fr")
-    assert "jusqu'en 01/2012" in view.dates and "1970" not in view.dates
+    assert "jusqu'en janv. 2012" in view.dates and "1970" not in view.dates
     assert view.title_part().key != achievement_view(CV, NLP, "en").title_part().key
 
 
@@ -180,7 +183,7 @@ def test_lines_and_full_csv_hide_the_convention(
     monkeypatch.chdir(tmp_path)
     config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n", with_match=False)
     shown = runner.invoke(root, ["cv", "lines", "--config", str(config)])
-    assert "ach.modele-nlp | job.modele | Jusqu'en 01/2012 |" in shown.output
+    assert "ach.modele-nlp | job.modele | jusqu'en janv. 2012 |" in shown.output
     assert "1970" not in shown.output
     runner.invoke(root, ["cv", "full", "--config", str(config)])
     table = (tmp_path / "out" / "cv" / "lignes-fr.csv").read_text(encoding="utf-8")

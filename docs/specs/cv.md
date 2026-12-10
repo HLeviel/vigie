@@ -1,6 +1,6 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.6, 9 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Version 1.7, 10 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
 > Prérequis : `docs/specs/radar.md` (1.5) et `docs/specs/match.md` (1.4). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque ou un modèle ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -171,7 +171,7 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 
 | Cas | Règle |
 |---|---|
-| Emploi, `start` = `1970-01` | rendu « Jusqu'en MM/AAAA » (fr) ou « Until MM/YYYY » (en) à la place de « MM/AAAA-MM/AAAA » |
+| Emploi, `start` = `1970-01` | rendu « jusqu'en mars 2025 » (fr) ou « until Mar 2025 » (en) à la place de « janv. 2024 à mars 2025 » |
 | Emploi, `start` = `1970-01` et `end` = `null` | **refusé** par le schéma (incohérent : ni début ni fin) |
 | Accomplissement, `start` = `1970-01` | même règle d'affichage et même refus, avec la fin de l'accomplissement |
 | Contrôle « accomplissement dans les dates de l'emploi » | la comparaison des **débuts** est ignorée quand l'un des deux vaut `1970-01` ; celle des fins s'applique toujours |
@@ -319,16 +319,17 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
 - **PDF** avec **Typst**, par le paquet Python `typst` (pas de dépendance système). Gabarits versionnés : `src/vigie/cv/templates/cv.typ` et `letter.typ`, polices libres embarquées par Typst. Le gabarit fixe la page 1 et la page 2 (saut de page imposé avant les accomplissements).
 - Page 2 : titre de section « Expériences clés pour ce poste » (ou « Key experience for this role ») puis « Autres réalisations », ou un seul titre « Réalisations » en présentation chronologique. **Présentation identique pour chaque accomplissement**, dans les deux sections :
   ```
-  Titre / Client (MM/AAAA à MM/AAAA)
+  Titre / Client (janv. 2024 à mars 2025)
   Résumé
   • puce
   • puce
   ```
-  Titre en gras ; « / Client » seulement si `client` existe (sinon `Titre (MM/AAAA à MM/AAAA)`) ; en anglais `(MM/YYYY to MM/YYYY)`. En cours : « MM/AAAA à aujourd'hui » (« MM/YYYY to present ») ; début non renseigné : « (jusqu'en MM/AAAA) » (« (until MM/YYYY) », section 3). La ligne de titre est insécable ; l'emploi de rattachement n'est plus affiché sur cette ligne (il est dans le parcours, page 1).
+  Titre en gras ; « / Client » seulement si `client` existe (sinon `Titre (janv. 2024 à mars 2025)`) ; en anglais `(Jan 2024 to Mar 2025)`. En cours : « janv. 2024 à aujourd'hui » (« Jan 2024 to present ») ; début non renseigné : « (jusqu'en mars 2025) » (« (until Mar 2025) », section 3).
+  **Format des dates**, partout (parcours, accomplissements) : mois abrégé et année, « janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc. » en français, « Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec » en anglais (libellés dans `render.py`). La ligne de titre est insécable ; l'emploi de rattachement n'est plus affiché sur cette ligne (il est dans le parcours, page 1).
 - Mises en gras de la page 1 appliquées par le gabarit à partir de `highlights`, jamais par du balisage dans le texte.
 - **En-tête** : nom, titre, puis une ligne d'éléments (e-mail, téléphone, lieu, liens). Tous les liens de `identity.links` sont affichés, **dans l'ordre saisi**, sous **forme courte** : sans `https://`, `http://` ni `www.`, sans barre oblique finale (ex. `linkedin.com/in/camille-exemple`). La cible du lien cliquable du PDF reste l'**URL complète**. **Aucune coupure à l'intérieur d'un élément** : chaque élément est insécable ; si l'en-tête dépasse une ligne, le retour à la ligne se fait **entre deux éléments**, jamais au milieu d'un lien ou d'une adresse. La mesure de la page 1 tient compte de ces retours.
 - **Lignes d'expérience** : section « Expérience » (« Experience » en anglais) entre l'accroche et le parcours, une ligne par élément (section 3).
-- **Dates** : affichage selon la section 3 (« Jusqu'en MM/AAAA », année absente pour la formation).
+- **Dates** : affichage selon la section 3 (« jusqu'en mars 2025 », année absente pour la formation).
 - **Activités** : dernière section du CV, en bas de la page 2 (section 3).
 - Mise en page lisible par les ATS : une colonne, texte sélectionnable, pas de tableau de mise en page, pas d'image, titres de section standards.
 - **Markdown** du même contenu, pour relecture et copier-coller dans un formulaire ; il comprend la section « Expérience » et les liens en forme courte, avec l'URL complète comme cible. Le JSON de sortie (`rapport.json`, sortie de `vigie cv full`) comprend aussi les lignes d'expérience.
@@ -338,6 +339,40 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
 - Codes de sortie de `render` (et de `make`, qui finit par `render`) : `0` CV produit sans aucune substitution, `6` CV produit mais avec au moins une substitution par le texte source ou un retrait pour débordement (détail dans `rapport.json`), `1` brouillon invalide (aucun fichier produit), `7` échec de composition Typst (aucun fichier produit). Les fichiers sont produits pour `0` et `6`, jamais pour `1` et `7`.
 - Fichiers produits dans `--output` (défaut `out/cv/`) : `cv-<entreprise>-<date>.pdf`, `.md`, `lettre-<entreprise>-<date>.pdf`, `.md`, `brouillon.json`, `rapport.json` (présentation choisie, `rationale`, accomplissements retenus avec leurs lignes, lignes libres en page 2, rejets, jetons). Nom de l'entreprise réduit à `[a-z0-9-]`.
 - `out/` est dans `.gitignore`.
+
+### Gabarit personnalisable
+Deux niveaux, réglés dans la configuration de `vigie-run`. Sans réglage, le gabarit livré avec le paquet s'applique.
+
+**Niveau 1 : thème** (`cv.theme`). Variables passées au gabarit livré, dans les données JSON (jamais par concaténation) :
+```yaml
+cv:
+  theme:
+    font: "Libertinus Serif"     # police du corps ; doit être disponible (livrée par Typst ou dans fonts_dir)
+    heading_font: null           # null = même police que le corps
+    size_pt: 10                  # 9 à 11
+    accent: "#1D5C6E"            # couleur des titres de section et des filets (hexadécimal)
+    margins_mm: { x: 18, y: 14 }
+    spacing: { block_pt: 8, part_pt: 5.5, section_above_pt: 9, section_below_pt: 4 }
+    section_titles: { fr: { career: "Parcours" }, en: {} }   # surcharge de libellés, facultative
+  fonts_dir: templates/fonts     # facultatif, relatif à la configuration : polices .ttf/.otf
+```
+- Schéma strict, bornes vérifiées (taille, marges, couleur) ; une clé inconnue est refusée.
+- Les libellés surchargés ne touchent que les titres de section ; les formats de date restent ceux du code.
+
+**Niveau 2 : gabarit complet** (`cv.template`, `cv.letter_template`) : chemins vers des fichiers `.typ` du dépôt `vigie-run`, relatifs à la configuration. Le gabarit livré est l'**implémentation de référence** : pour commencer, `vigie cv template --output templates/` le copie dans `vigie-run`, avec `templates/README.md` qui rappelle le contrat.
+
+**Contrat d'un gabarit** (documenté dans `docs/cv-template.md` du dépôt public, versionné) :
+- déclarer `#let vigie-template-contract = "1"` ; une autre valeur est refusée avec un message qui nomme la version attendue ;
+- lire toutes les données dans `sys.inputs.data` (JSON), thème compris, et ne contenir aucun texte du CV ;
+- gérer les quatre modes `full`, `page1`, `measure`, `draft` ;
+- émettre, sous l'étiquette `<m>`, les mêmes marques que le gabarit de référence : `part` (hauteur de chaque partie), `budget` (hauteurs disponibles, espacements, titre de section, activités, ligne de corps), `placed` (page de chaque accomplissement), `page1-end`, `end` (nombre de pages, place libre) ;
+- garder chaque accomplissement insécable et la page 2 commencée par un saut de page.
+
+**Contrôles** :
+- `vigie cv check` compile le gabarit choisi sur le CV fictif et sur le vrai `cv.yaml`, dans les quatre modes, et vérifie la présence et la forme de chaque marque. Un gabarit non conforme est **refusé** : pas de repli silencieux sur le gabarit livré.
+- La **version du gabarit** (clé du cache de mesure) devient l'empreinte du gabarit choisi, du thème et des polices de `fonts_dir` : changer l'un d'eux recalcule les mesures.
+- Compilation avec `ignore_system_fonts=True` et `font_paths` limité à `fonts_dir` : rendu identique en local et dans GitHub Actions. Racine Typst limitée au dossier du gabarit : un gabarit ne peut lire aucun autre fichier de `vigie-run`.
+- La lisibilité par les ATS (une colonne, texte sélectionnable) relève de l'auteur d'un gabarit complet ; `check` signale seulement un PDF dont le texte extrait est vide ou désordonné par rapport aux données.
 
 ## 9. Fournisseur LLM
 
@@ -378,6 +413,10 @@ cv:
     max_tokens: 3000
     max_tool_calls: 4          # appels de verifier_brouillon au plus (remplace max_repairs)
     max_total_tokens: 40000    # jetons cumulés au plus sur toute la boucle
+  theme: {}                    # niveau 1 du gabarit (section 8), facultatif
+  template: null               # niveau 2 : chemin d'un gabarit .typ, facultatif
+  letter_template: null
+  fonts_dir: null
   verify:
     llm_check: false
 ```
@@ -428,6 +467,7 @@ Table `cv_runs` dans la base SQLite existante : `uid`, `cv_hash`, `mode` (`no-ll
 ```
 vigie cv check   [--config PATH]                                  # cv.yaml, cohérence avec profile.yaml, page 1, gabarits, secrets
 vigie cv lines   [--config PATH] [--lang fr|en]                   # lignes mesurées par accomplissement, budget de la page 2
+vigie cv template --output DIR                                   # copie les gabarits de référence et le rappel du contrat
 vigie cv full    [--lang fr|en] [--output DIR]                    # CV complet (tous les accomplissements) et CSV des lignes
 vigie cv schema  [--output PATH]                                  # schéma JSON du brouillon
 vigie cv context UID [--config PATH] [--db PATH] [--output PATH]  # contexte de rédaction (privé : contient l'offre)
@@ -458,7 +498,7 @@ src/vigie/cv/
 ├── writer.py           # C2 : rédaction, boucle de correction
 ├── prompts/            # cv_v1.md, letter_v1.md, phrases interdites
 ├── render.py           # Typst et Markdown, CV complet, contrôle de mise en page
-├── templates/          # cv.typ, letter.typ
+├── templates/          # cv.typ, letter.typ (gabarits de référence, contrat 1)
 ├── store.py            # table cv_runs
 ├── evaluation/         # C3
 └── cli.py
@@ -482,6 +522,7 @@ tests/cv/
 - **Puces et présentation** : schéma (`summary` obligatoire, puces sans compétences, refus de l'ancien `text` avec message de renommage), mesure par partie additive, brouillon qui garde une partie des puces, puce d'un autre accomplissement rejetée, rendu « Titre / Client (dates) » en fr et en en, avec et sans client, en cours et début non renseigné.
 - **Contexte complet** : la requête envoyée au LLM (faux serveur) contient **tous** les accomplissements de `cv.yaml`, avec toutes leurs puces.
 - **Limite de page** : un brouillon soumis qui déborde est vérifié en boucle puis réduit par l'échec fermé ; aucun CV de trois pages, avec ou sans LLM.
+- **Gabarit** : thème appliqué (police, taille, couleur, marges, espacements, libellés) et pris en compte par la mesure ; gabarit complet conforme (copie du gabarit de référence modifiée en style) ; refus d'un gabarit sans déclaration de contrat, avec une mauvaise version, sans un mode ou sans une marque ; aucun repli silencieux ; cache invalidé quand le gabarit, le thème ou une police change ; gabarit qui tente de lire un fichier hors de son dossier refusé par Typst ; dates « janv. 2024 à mars 2025 » en fr et en en.
 - **Épingles** : schéma (booléen, refus de `"true"` en chaîne), présence dans la sélection sans LLM, rejet d'un brouillon qui omet un épinglé, échec fermé qui ne retire jamais un épinglé, refus par `check` d'épinglés qui ne tiennent pas.
 - **Activités** : schéma, rendu fr et en en fin de page 2, retour à la ligne entre deux éléments, budget de la page 2 réduit d'autant, absence du contexte LLM.
 - **Modèles** : brouillon avec accroche, lignes d'expérience, formation et certifications choisies ; rejets (ligne sans source, trop de lignes, groupe inconnu) ; repli sur le modèle sans LLM et quand la page 1 déborde.
@@ -519,11 +560,14 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 7. Lettre, workflow `cv-make.yml`, `uid` dans le digest. Fin de C2.
 7 bis. Spec 1.4, en trois PR : (a) `pin` sur accomplissements, formation et certifications, et section `activities` (schéma, sélection sans LLM, rendu, `check`, échec fermé) ; (b) modèles de la page 1 rédigés par le LLM, formation et certifications choisies (brouillon, vérificateur, rendu, prompt `cv_v2.md`) ; (c) boucle d'outil (section 9) à la place de la boucle de correction.
 7 ter. Spec 1.5, en une PR (avant 7 bis c) : `summary` et `bullets` des accomplissements, mesure par partie, brouillon, vérificateur, présentation « Titre / Client (dates) », test du contexte complet.
+7 quater. Spec 1.7, en deux PR : (a) thème (`cv.theme`, `fonts_dir`) dans le gabarit livré ; (b) gabarit complet (`cv.template`, `cv.letter_template`), contrat 1, `docs/cv-template.md`, `vigie cv template`, contrôles de `check`.
 8. (Retirée en 1.6 : Agent Skill.)
 9. Fixtures adverses, `vigie cv eval`, premier rapport. Fin de C3.
 10. (Optionnel) Import PDF.
 
 ## Journal des modifications
+
+- **1.7** (10 décembre 2026) : dates affichées en mois abrégé et année (« janv. 2024 à mars 2025 »), comme le code ; gabarit personnalisable en deux niveaux : thème dans la configuration, ou gabarit complet dans `vigie-run` respectant un contrat versionné, vérifié par `check`.
 
 - **1.6** (9 décembre 2026) : mode Agent Skill retiré (section 10, étape 8, variante `skill` de l'évaluation, contrôles CI et critères associés) ; génération uniquement par OpenRouter, en CLI et dans GitHub Actions.
 

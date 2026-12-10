@@ -29,7 +29,6 @@ from typing import Any, Literal
 
 from vigie.cv.measure import LinesCache, Measures, measure_views
 from vigie.cv.render import (
-    LABELS,
     AchievementView,
     BulletView,
     Language,
@@ -43,6 +42,7 @@ from vigie.cv.render import (
     compile_pdf,
     experience_text,
     header_items,
+    labels_for,
     page1_certifications,
     page1_education,
     page1_experience,
@@ -366,7 +366,7 @@ def _sections(
     others: list[Placed],
     views: Mapping[str, AchievementView],
 ) -> list[Section]:
-    labels = LABELS[language]
+    labels = labels_for(language)
 
     def part(title: str, items: list[Placed]) -> Section:
         return Section(title, tuple(views[p.id] for p in items))
@@ -452,7 +452,7 @@ def _markdown_description(text: str, terms: tuple[str, ...]) -> str:
 
 def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[Section]) -> str:
     """Même contenu que le PDF, pour relecture et copier-coller dans un formulaire."""
-    labels = LABELS[language]
+    labels = labels_for(language)
     identity = cv.identity
     contact = [_markdown_contact(item) for item in header_items(identity)]
     out = [f"# {_escape(identity.name)}", "", _escape(page1.headline)]

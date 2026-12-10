@@ -84,7 +84,7 @@ def test_key_section_titles_and_split_in_french_and_english() -> None:
     )
     text = flat(pages(render(english).pdf)[1])
     assert "KEY EXPERIENCE FOR THIS ROLE" in text and "OTHER ACHIEVEMENTS" in text
-    assert "02/2024 to 09/2024" in text  # dates dans la langue du brouillon
+    assert "Feb 2024 to Sep 2024" in text  # dates dans la langue du brouillon
 
 
 def test_key_first_without_other_achievements_has_a_single_section() -> None:
@@ -396,7 +396,7 @@ def test_markdown_has_the_same_content_as_the_pdf() -> None:
         "## Expérience",
         "- 12 ans en développement d'applications de données",
         "## Parcours",
-        "**Consultant data et IA indépendant** — **Indépendant**, Lyon (janv. 2019 – présent)",
+        "**Consultant data et IA indépendant** — **Indépendant**, Lyon (janv. 2019 à aujourd'hui)",
         "de la **santé**",
         "## Compétences",
         "- **IA** : rag, embeddings",

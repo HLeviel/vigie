@@ -207,8 +207,8 @@ def test_full_cv_has_page_1_then_all_achievements() -> None:
 def test_english_labels_and_months() -> None:
     page1 = "\n".join(pdf_pages(full_cv_pdf(CV, "en"))[0])
     assert "EXPERIENCE" in page1 and "present" in page1 and "Jan 2019" in page1
-    assert month_label("2024-02", "fr") == "févr. 2024" and month_label(None, "fr") == "présent"
-    assert period("2015-03", "2018-12", "fr") == "mars 2015 – déc. 2018"
+    assert month_label("2024-02", "fr") == "févr. 2024" and month_label(None, "fr") == "aujourd'hui"
+    assert period("2015-03", "2018-12", "fr") == "mars 2015 à déc. 2018"
 
 
 def test_special_characters_are_rendered_as_is_and_cannot_alter_the_template() -> None:

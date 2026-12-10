@@ -84,5 +84,14 @@ digest:
 #     max_tool_calls: 4              # appels de verifier_brouillon au plus
 #     max_total_tokens: 40000        # jetons cumulés au plus sur toute la boucle
 #   verify: { llm_check: false }
+#   theme:                           # niveau 1 du gabarit livré (tout est facultatif ; défauts ci-dessous)
+#     font: "Libertinus Serif"       # police du corps : livrée par Typst ou présente dans fonts_dir
+#     heading_font: null             # null = même police que le corps
+#     size_pt: 10                    # 9 à 11
+#     accent: "#000000"              # couleur des titres de section et des filets (hexadécimal)
+#     margins_mm: { x: 18, y: 14 }
+#     spacing: { block_pt: 8, part_pt: 5.5, section_above_pt: 9, section_below_pt: 4 }
+#     section_titles: { fr: {}, en: {} }   # ex. { fr: { career: "Parcours" } }
+#   fonts_dir: null                  # dossier de polices .ttf/.otf (relatif au dossier courant)
 #   evaluation:                      # `vigie cv eval` : modèles comparés à la sélection sans LLM
 #     models: []                     # au moins deux, ex. [fournisseur/modele-a, fournisseur/modele-b]
