@@ -28,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
+from vigie.cv.markdown import escape, markdown_contact
 from vigie.cv.measure import LinesCache, Measures, measure_views
 from vigie.cv.render import (
     AchievementView,
@@ -424,19 +425,6 @@ def output_stem(company: str, today: date) -> str:
     return f"cv-{slug(company)}-{today.isoformat()}"
 
 
-def _escape(text: str) -> str:
-    return re.sub(r"([\\`*_\[\]<>|#])", r"\\\1", text)
-
-
-def _markdown_contact(item: dict[str, str | None]) -> str:
-    """Élément d'en-tête : texte seul, ou lien court dont la cible est l'URL complète."""
-    text = _escape(item["text"] or "")
-    if item["url"] is None:
-        return text
-    target = re.sub(r"[ ()<>]", lambda m: f"%{ord(m.group()):02X}", item["url"])
-    return f"[{text}]({target})"
-
-
 def _year_suffix(year: int) -> str:
     shown = shown_year(year)
     return "" if shown is None else f", {shown}"
@@ -445,7 +433,7 @@ def _year_suffix(year: int) -> str:
 def _markdown_description(text: str, terms: tuple[str, ...]) -> str:
     parts = bold_segments(text, terms)
     return "".join(
-        f"**{_escape(part['text'])}**" if part["bold"] else _escape(part["text"]) for part in parts
+        f"**{escape(part['text'])}**" if part["bold"] else escape(part["text"]) for part in parts
     )
 
 
@@ -453,23 +441,23 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
     """Même contenu que le PDF, pour relecture et copier-coller dans un formulaire."""
     labels = labels_for(language)
     identity = cv.identity
-    contact = [_markdown_contact(item) for item in header_items(identity)]
-    out = [f"# {_escape(identity.name)}", "", _escape(page1.headline)]
+    contact = [markdown_contact(item) for item in header_items(identity)]
+    out = [f"# {escape(identity.name)}", "", escape(page1.headline)]
     if contact:
         out += ["", " · ".join(contact)]
     if page1.summary:
-        out += ["", _escape(" ".join(page1.summary))]
+        out += ["", escape(" ".join(page1.summary))]
     experience = page1_experience(cv, page1, language)
     if experience:
         out += ["", f"## {labels['experience']}", ""]
-        out += [f"- {_escape(text)}" for text in experience]
+        out += [f"- {escape(text)}" for text in experience]
     out += ["", f"## {labels['career']}", ""]
     for job in cv.career:
-        employer = _escape(job.employer)
+        employer = escape(job.employer)
         employer = f"**{employer}**" if job.id in page1.bold_jobs else employer
-        place = f", {_escape(job.location)}" if job.location else ""
+        place = f", {escape(job.location)}" if job.location else ""
         out.append(
-            f"**{_escape(job.title)}** — {employer}{place} ({period(job.start, job.end, language)})"
+            f"**{escape(job.title)}** — {employer}{place} ({period(job.start, job.end, language)})"
         )
         if job.description:
             out.append(_markdown_description(job.description, page1.bold_terms))
@@ -477,36 +465,36 @@ def to_markdown(cv: CvSource, language: Language, page1: Page1, sections: list[S
     if page1.skills:
         out += [f"## {labels['skills']}", ""]
         out += [
-            f"- **{_escape(name)}** : {_escape(', '.join(items))}" for name, items in page1.skills
+            f"- **{escape(name)}** : {escape(', '.join(items))}" for name, items in page1.skills
         ]
         out.append("")
     education = page1_education(cv, page1)
     if education:
         out += [f"## {labels['education']}", ""]
         out += [
-            f"- {_escape(e.degree)} — {_escape(e.school)}{_year_suffix(e.year)}" for e in education
+            f"- {escape(e.degree)} — {escape(e.school)}{_year_suffix(e.year)}" for e in education
         ]
         out.append("")
     certifications = page1_certifications(cv, page1)
     if certifications:
         out += [f"## {labels['certifications']}", ""]
-        out += [f"- {_escape(c.name)}{_year_suffix(c.year)}" for c in certifications]
+        out += [f"- {escape(c.name)}{_year_suffix(c.year)}" for c in certifications]
         out.append("")
     if cv.languages:
         out += [f"## {labels['languages']}", ""]
-        out += [f"- {_escape(item.name)} ({_escape(item.level)})" for item in cv.languages]
+        out += [f"- {escape(item.name)} ({escape(item.level)})" for item in cv.languages]
         out.append("")
     for section in sections:
         out += [f"## {section.title}", ""]
         for view in section.items:
-            client = f" / {_escape(view.client)}" if view.client else ""
-            out += [f"### {_escape(view.title)}{client} ({view.dates})", "", _escape(view.summary)]
+            client = f" / {escape(view.client)}" if view.client else ""
+            out += [f"### {escape(view.title)}{client} ({view.dates})", "", escape(view.summary)]
             if view.bullets:
-                out += ["", *(f"- {_escape(bullet.text)}" for bullet in view.bullets)]
+                out += ["", *(f"- {escape(bullet.text)}" for bullet in view.bullets)]
             out.append("")
     if cv.activities:
         out += [f"## {labels['activities']}", ""]
-        out.append(" · ".join(_escape(text) for text in activities_texts(cv, language)))
+        out.append(" · ".join(escape(text) for text in activities_texts(cv, language)))
     return "\n".join(out).rstrip() + "\n"
 
 
