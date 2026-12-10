@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from vigie.errors import SafeMessageError
 from vigie.radar.models import ContractType, RemoteMode
 from vigie.radar.normalize import normalize_spaces, strip_accents
 
@@ -48,7 +49,7 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
 SYNONYMS: dict[str, str] = {variant: group[0] for group in _SYNONYM_GROUPS for variant in group}
 
 
-class ProfileError(Exception):
+class ProfileError(SafeMessageError):
     """Profil absent ou invalide. Le message ne contient jamais de valeur saisie."""
 
 

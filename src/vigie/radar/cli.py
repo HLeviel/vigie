@@ -14,6 +14,7 @@ from typing import Annotated
 import typer
 
 from vigie.cv.cli import app as cv_app
+from vigie.errors import is_safe_error_name
 from vigie.exit_codes import EXIT_CONFIG, EXIT_DELIVERY, EXIT_MATCH, EXIT_STATE
 from vigie.files import write_private
 from vigie.match.cli import app as match_app
@@ -282,28 +283,12 @@ def run(
     raise typer.Exit(code)
 
 
-# Exceptions au message fixe, sans donnée sensible (ni critère, ni hôte, ni identifiant) : seul leur
-# message peut être affiché. Pour toute autre exception, on n'affiche que son type.
-SAFE_ERROR_TYPES = frozenset(
-    {
-        "MailboxError",
-        "NotifyError",
-        "StateSyncError",
-        "MissingSettingsError",
-        "EmbedderError",  # messages fixes, sans texte d'offre ni message du fournisseur
-        "JudgeUnavailable",  # messages fixes : code HTTP et noms de paramètres seulement
-        "JudgeError",
-        "ProfileError",  # chemins de champs seulement, jamais une valeur
-    }
-)
-
-
 def failure_reason(error_message: str | None) -> str:
     """Raison affichable d'un échec : type d'exception, plus le message s'il est sûr."""
     if not error_message:
         return ""
     kind, _, detail = error_message.partition(": ")
-    if kind in SAFE_ERROR_TYPES and detail:
+    if is_safe_error_name(kind) and detail:
         return f" ({kind} : {detail})"
     return f" ({kind})"
 

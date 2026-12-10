@@ -18,6 +18,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from vigie.errors import SafeMessageError
 from vigie.files import replace_private
 
 KEY = "radar.db"
@@ -25,7 +26,7 @@ _ABSENT = {"NoSuchKey", "404", "NotFound"}
 _CONFLICT = {"PreconditionFailed", "ConditionalRequestConflict", "412", "409"}
 
 
-class StateSyncError(Exception):
+class StateSyncError(SafeMessageError):
     """Échec de synchronisation de l'état. Le message est générique."""
 
 

@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vigie.errors import SafeMessageError
 from vigie.llm.openrouter import Usage as Usage  # noqa: PLC0414  (ré-export historique)
 from vigie.llm.openrouter import strict_schema
 from vigie.match.config import LlmConfig
@@ -46,7 +47,7 @@ def assessment_schema() -> dict[str, Any]:
     return strict_schema(Assessment.model_json_schema())
 
 
-class JudgeError(Exception):
+class JudgeError(SafeMessageError):
     """Échec du juge. Le message est fixe : jamais un texte d'offre, de profil ni de réponse."""
 
 
@@ -55,13 +56,13 @@ class JudgeUnavailable(JudgeError):
     crédits, réseau) : l'étage LLM est ignoré, le score hybride est conservé."""
 
 
-class JudgeInvalidResponse(JudgeError):
+class JudgeInvalidResponse(JudgeError, safe=False):
     """Réponse invalide pour une offre : elle garde son score hybride."""
 
     retryable = True  # une nouvelle tentative au plus (section 4)
 
 
-class JudgeTruncatedResponse(JudgeInvalidResponse):
+class JudgeTruncatedResponse(JudgeInvalidResponse, safe=False):
     """Réponse coupée par ``max_tokens`` : un nouvel essai donnerait la même chose."""
 
     retryable = False

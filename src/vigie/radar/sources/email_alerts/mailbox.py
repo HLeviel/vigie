@@ -1,4 +1,5 @@
 """Lecture IMAP **en lecture seule** d'un dossier dédié.
+from vigie.errors import SafeMessageError
 
 Garanties : ``select(readonly=True)``, ``BODY.PEEK`` (ne marque rien comme lu), aucune commande
 d'écriture (``STORE``, ``COPY``, ``EXPUNGE``, ``DELETE``…). Les en-têtes seuls sont lus d'abord : le
@@ -22,7 +23,10 @@ from typing import Any, Protocol
 
 from pydantic import SecretStr
 
+from vigie.errors import SafeMessageError
+
 logger = logging.getLogger(__name__)
+
 
 PORT = 993
 HEADER_BATCH = 100
@@ -31,7 +35,7 @@ MAX_MESSAGES = 300  # corps téléchargés par exécution ; le reste attend l'ex
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-class MailboxError(Exception):
+class MailboxError(SafeMessageError):
     """Échec de lecture de la boîte. Le message ne contient aucun identifiant ni texte serveur."""
 
 

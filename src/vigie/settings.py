@@ -11,6 +11,8 @@ from pathlib import Path
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from vigie.errors import SafeMessageError
+
 # Variables requises par source ou fonctionnalité activée (noms d'environnement).
 REQUIRED_BY_FEATURE: dict[str, tuple[str, ...]] = {
     "france_travail": ("FT_CLIENT_ID", "FT_CLIENT_SECRET"),
@@ -24,7 +26,7 @@ REQUIRED_BY_FEATURE: dict[str, tuple[str, ...]] = {
 }
 
 
-class MissingSettingsError(Exception):
+class MissingSettingsError(SafeMessageError):
     """Une variable requise est absente. Le message ne contient que des noms."""
 
     def __init__(self, names: list[str]) -> None:
