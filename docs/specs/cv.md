@@ -1,6 +1,6 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.9, 10 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Version 1.10, 10 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
 > Prérequis : `docs/specs/radar.md` (1.7) et `docs/specs/match.md` (1.5). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque ou un modèle ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
@@ -92,7 +92,14 @@ achievements:                     # accomplissements, page 2 ; tous figurent dan
     client: "Alpha Industrie"     # optionnel, doit figurer dans la description de l'emploi
     start: 2024-02
     end: 2024-09
-    title: "Moteur de recherche documentaire RAG"
+    title: "Moteur de recherche documentaire RAG"   # intitulé par défaut
+    title_en: "RAG document search engine"           # optionnel
+    alt_titles:                   # optionnel : autres intitulés, choisis par le LLM selon l'offre
+      - id: ach.alpha-rag.t-assistant
+        text: "Assistant IA pour la documentation technique"
+        text_en: "AI assistant for technical documentation"   # optionnel
+      - id: ach.alpha-rag.t-search
+        text: "Recherche sémantique sur 40 000 documents"
     summary: "Conception d'un moteur RAG sur 40 000 documents techniques."
     summary_en: "Built a RAG engine over 40,000 technical documents."   # optionnel
     skills: [rag, python, aws]    # optionnel : sert à la pertinence et au vérificateur
@@ -129,6 +136,7 @@ Un accomplissement accepte aussi `pin: true` (toujours présent en page 2, secti
 Règles :
 - Schéma strict (pydantic, `extra=forbid`), mêmes règles d'erreur que `radar` (jamais la valeur saisie dans un message).
 - `id` uniques, stables, de la forme `[a-z0-9.-]+`. Un `id` ne change pas quand le texte change : c'est lui que citent les brouillons.
+- Un accomplissement a un **intitulé par défaut** (`title`, obligatoire, `title_en` facultatif) et des **intitulés alternatifs** facultatifs (`alt_titles`, chacun `{ id, text, text_en }`). Ce sont des façons différentes, **toutes vraies**, de nommer le même accomplissement (le README le rappelle) : le LLM en choisit une selon l'offre, il n'en écrit jamais. Sans LLM, dans le CV complet, `vigie cv lines` et la sélection de base, l'intitulé par défaut s'applique. Tous les intitulés font partie des faits de l'accomplissement pour le vérificateur. `vigie cv import` ne produit que l'intitulé par défaut. Les `id` d'intitulés sont uniques avec tous les autres `id` du fichier ; l'usage est de les préfixer par l'`id` de l'accomplissement.
 - Un accomplissement a un **résumé** (`summary`, obligatoire, `summary_en` facultatif) et des **puces** facultatives (`bullets`, chacune `{ id, text, text_en }`, sans compétences). Les `id` de puces sont uniques avec tous les autres `id` du fichier ; l'usage est de les préfixer par l'`id` de l'accomplissement. `text` et `text_en` de la 1.4 sont renommés `summary` et `summary_en` : un ancien fichier est refusé avec un message qui nomme le renommage.
 - Chaque accomplissement est rattaché à un emploi existant ; ses dates sont comprises dans celles de l'emploi ; son `client`, s'il existe, apparaît dans la `description` de l'emploi.
 - Les projets personnels (comme Vigie) sont des accomplissements rattachés à un emploi de type « Projets personnels » ou à l'emploi en cours.
@@ -144,7 +152,7 @@ Deux catégories de contenu dans `cv.yaml` :
 | Catégorie | Champs | Traitement |
 |---|---|---|
 | **Modèles** | `identity.headline`, `summary`, `experience`, `skills_groups` | Le LLM rédige la version adaptée à l'offre en s'en inspirant ; chaque ligne générée cite ses sources (ces modèles, des accomplissements, des emplois) et passe le vérificateur. Sans LLM, les modèles sont rendus tels quels |
-| **Recopiés** | `career`, titres, dates et clients des accomplissements, `education`, `certifications`, `languages`, `activities` | Jamais réécrits ; le LLM peut seulement choisir (formation, certifications, accomplissements) ou mettre en gras (parcours) |
+| **Recopiés** | `career`, intitulés (par défaut et alternatifs), dates et clients des accomplissements, `education`, `certifications`, `languages`, `activities` | Jamais réécrits ; le LLM peut seulement choisir (formation, certifications, accomplissements, intitulé de chaque accomplissement) ou mettre en gras (parcours) |
 
 ### Lignes d'expérience (`experience`)
 - Section **facultative** de `cv.yaml` : liste d'éléments `{ id, text, text_en }`, `text_en` facultatif. Exemple : « 15 ans en développement d'applications Web, mobiles, natives et SaaS testées et monitorées ».
@@ -184,7 +192,7 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 | Mesure des lignes et du budget | calculée sur le texte **réellement affiché** (« Jusqu'en 10/2026 »), pas sur la valeur brute |
 
 ### Mesure des lignes
-- Le nombre de lignes de chaque accomplissement **n'est pas saisi à la main** : il est **mesuré** par le gabarit Typst, dans la largeur réelle de la page 2, **par partie** : ligne de titre (titre, client, dates), résumé, puis chaque puce. La hauteur d'un accomplissement est la somme de ses parties affichées (calcul en points, additif), ce qui permet de chiffrer un accomplissement sans certaines puces.
+- Le nombre de lignes de chaque accomplissement **n'est pas saisi à la main** : il est **mesuré** par le gabarit Typst, dans la largeur réelle de la page 2, **par partie** : ligne de titre (titre, client, dates), résumé, puis chaque puce. La ligne de titre est mesurée **pour chaque intitulé** (par défaut et alternatifs), puisque sa hauteur dépend de l'intitulé choisi. La hauteur d'un accomplissement est la somme de ses parties affichées (calcul en points, additif), ce qui permet de chiffrer un accomplissement sans certaines puces.
 - Méthode : le gabarit mesure chaque bloc (`measure` dans un `layout`) et l'expose par `metadata` ; Python le lit avec `typst.query`. Si le paquet Python `typst` ne permet pas cette requête, s'arrêter et demander.
 - **Deux unités** : la hauteur en **points** (hauteur du bloc, sans l'espacement qui le suit) sert à **tous les calculs** de place ; les **lignes** (hauteur divisée par la hauteur d'une ligne de corps, arrondie au supérieur) servent seulement à l'affichage et au LLM, qui raisonne mieux en lignes. Arrondir chaque bloc puis additionner ferait perdre jusqu'à une ligne par bloc : on additionne donc les points, jamais les lignes arrondies.
 - **Place occupée** par une sélection = somme des hauteurs des blocs + espacement entre blocs × (nombre de blocs − 1) + titres de section ; elle tient si elle ne dépasse pas la hauteur disponible de la page 2. L'espacement et la hauteur d'un titre sont lus dans le gabarit, pas recopiés dans le code Python. Ce calcul est prudent : il compte un titre de section que Typst supprime en haut de page (#79) ; le PDF fait foi pour le contrôle « Mise en page ».
@@ -203,7 +211,7 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 - les **modèles** (`headline`, `summary`, `experience`, `skills_groups`) avec leurs `id`, pour la rédaction de la page 1 ;
 - la **formation** et les **certifications**, avec leur `id` et leur épingle ;
 - les dates non renseignées remplacées par « début non renseigné » ou « année non renseignée » (section 3) ;
-- **tous les accomplissements**, sans filtre ni troncature, chacun avec : `id`, emploi, client, dates, titre, résumé et puces avec leurs `id` (dans la langue cible si disponible), compétences, lignes de chaque partie (ligne de titre, résumé, chaque puce), **épingle**, **nombre de lignes mesuré**, **rang de pertinence** et score (section 5) ;
+- **tous les accomplissements**, sans filtre ni troncature, chacun avec : `id`, emploi, client, dates, **intitulés** (par défaut puis alternatifs, chacun avec son `id` et les lignes de sa ligne de titre ; l'intitulé par défaut a pour `id` celui de l'accomplissement), résumé et puces avec leurs `id` (dans la langue cible si disponible), compétences, lignes de chaque partie (ligne de titre, résumé, chaque puce), **épingle**, **nombre de lignes mesuré**, **rang de pertinence** et score (section 5) ;
 - le **budget** : lignes disponibles en page 2, coût d'un titre de section, et la sélection de base proposée par l'algorithme sans LLM (section 5), à titre indicatif ;
 - les sources de l'accroche et des compétences ;
 - les contraintes de la lettre.
@@ -214,7 +222,7 @@ Le bloc `identity` n'y figure pas, liens compris : ni le nom, ni les coordonnée
 
 ### Pertinence (C1, sans LLM)
 Chaque accomplissement reçoit un score de pertinence pour l'offre :
-- similarité cosinus entre l'embedding de l'accomplissement (titre et texte) et celui de l'offre, avec le fournisseur d'embeddings configuré dans `match` (réutilisation de `vigie.match.embedders` et de leur cache) ;
+- similarité cosinus entre l'embedding de l'accomplissement (tous ses intitulés, résumé et puces) et celui de l'offre, avec le fournisseur d'embeddings configuré dans `match` (réutilisation de `vigie.match.embedders` et de leur cache) ;
 - recouvrement lexical entre ses compétences et celles de l'offre (même calcul que l'étage 1 de `match`) ;
 - poids configurables, mêmes valeurs par défaut que `match` (`semantic: 0.7, lexical: 0.3`).
 
@@ -233,6 +241,7 @@ Le LLM reçoit le contexte et rend un **brouillon** (section 6). C'est **lui qui
 - **choix** des accomplissements, en tenant compte de leur nombre de lignes et du budget ; un accomplissement apparaît au plus une fois (pas à la fois dans la section clé et dans la suite) ;
 - **ordre** : dans la section clé, ordre libre (le plus pertinent d'abord) ; dans la suite, l'ordre chronologique est **imposé par le rendu**, quel que soit l'ordre du brouillon ;
 - **puces et condensation** d'un accomplissement : le LLM choisit les puces à garder (de zéro à toutes, dans l'ordre saisi), et peut condenser le résumé ou une puce pour la raccourcir, reprendre le vocabulaire de l'offre pour une compétence déjà présente, ou traduire (avec `summary_en` et `text_en` en priorité). Le résumé condensé cite son accomplissement (son résumé et ses puces peuvent servir de sources) ; une puce condensée cite sa seule puce source. Pas de fusion entre accomplissements, pour que dates et client restent exacts. Le titre, les dates et le client ne sont jamais réécrits ;
+- **intitulé** d'un accomplissement : le LLM choisit, par son `id`, l'intitulé par défaut ou un intitulé alternatif, celui qui parle le mieux à l'offre (vocabulaire du poste, domaine) en tenant compte de sa ligne de titre mesurée ; il n'écrit jamais d'intitulé ;
 - **épingles** : les accomplissements, formations et certifications épinglés sont toujours présents ;
 - **page 1** : titre (`headline`, uniquement avec des mots d'un intitulé de `career` ou du modèle), accroche et lignes d'expérience rédigées à partir des modèles et des accomplissements (sources citées), groupes et compétences choisis et ordonnés dans `skills_groups` (noms de groupes recopiés), formation et certifications choisies par `id`, et **mises en gras** : `id` d'emplois et termes pris dans `sectors` ou dans le `client` d'un accomplissement.
 
@@ -267,19 +276,20 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
   "skills": [{"group": "IA", "items": ["rag", "embeddings"]}],
   "layout": "key_first",
   "key_achievements": [
-    {"source": "ach.alpha-rag", "summary": null,
+    {"source": "ach.alpha-rag", "title": "ach.alpha-rag.t-assistant", "summary": null,
      "bullets": [{"source": "ach.alpha-rag.1", "text": null}]}
   ],
-  "achievements": [{"source": "ach.exemple-team", "summary": "…condensation…", "bullets": []}],
+  "achievements": [{"source": "ach.exemple-team", "title": null, "summary": "…condensation…", "bullets": []}],
   "letter": [{"text": "…", "sources": ["offer", "ach.alpha-rag"]}],
   "gaps": ["kubernetes"],
   "rationale": "Deux phrases au plus : pourquoi cette présentation et ce choix."
 }
 ```
+- `title` : `null` = intitulé par défaut ; sinon l'`id` d'un intitulé alternatif de **cet** accomplissement (ou l'`id` de l'accomplissement, équivalent à `null`). Sans LLM, l'intitulé par défaut.
 - `summary: null` ou `text: null` = texte source recopié tel quel (cas recommandé quand la condensation n'apporte rien). `bullets` liste les puces gardées ; une puce absente n'est pas affichée. Sans LLM, toutes les puces sont gardées.
 - `experience`, `education`, `certifications` : en l'absence de LLM, le rendu prend le modèle complet et toute la formation et les certifications.
 - `key_achievements` est vide si `layout` vaut `chronological`.
-- Le brouillon ne contient ni identité, ni parcours, ni titres, dates ou clients d'accomplissements, ni formation ou certification autrement que par `id`, ni activités : le rendu les recopie depuis `cv.yaml` à partir des `id`.
+- Le brouillon ne contient ni identité, ni parcours, ni texte d'intitulé (seulement un `id`), ni dates ou clients d'accomplissements, ni formation ou certification autrement que par `id`, ni activités : le rendu les recopie depuis `cv.yaml` à partir des `id`.
 - `rationale` est affiché à l'utilisateur dans le rapport, jamais dans le CV.
 - Un brouillon dont le `cv_hash` ne correspond pas au CV de référence courant est refusé.
 
@@ -292,6 +302,7 @@ JSON validé par pydantic (`extra=forbid`), schéma publié dans `src/vigie/cv/s
 | Sources | chaque `source` et chaque `id` cité existe ; un accomplissement apparaît au plus une fois ; `offer` n'est autorisé que dans la lettre ; l'accroche et les lignes d'expérience citent des modèles (`summary`, `experience`), des accomplissements ou des emplois ; une réalisation cite son seul accomplissement ; la lettre cite accroche, accomplissements et `offer` |
 | Titre | chaque mot de `headline` (hors mots-outils) figure dans un intitulé de `career` ou dans `identity.headline` |
 | Puces | chaque `source` de puce appartient à l'accomplissement qui la contient ; une puce apparaît au plus une fois |
+| Intitulés | `title` vaut `null`, l'`id` de l'accomplissement ou l'`id` d'un de **ses** intitulés alternatifs |
 | Chiffres | chaque nombre d'un texte reformulé (entiers, décimaux, pourcentages, montants, « x3 », « divisé par 3 », nombres simples en lettres) existe dans sa source, après normalisation (`40 000` = `40000` = `40k` = `40,000` ; `1,5` = `1.5`). Le texte de l'offre n'est **jamais** source de chiffres, de durées, d'années ni de compétences : il ne fournit que des noms propres (intitulé, entreprise, lieu) à la lettre |
 | Compétences | chaque compétence reconnue dans un texte (vocabulaire : `cv.yaml`, offre, synonymes) figure dans les compétences ou le texte de sa source ; chaque compétence de `skills` existe dans `skills_groups` |
 | Entités | chaque organisation, produit ou école reconnu vient de la source ; un mot en majuscule inconnu de `cv.yaml` et de l'offre est rejeté (sauf en tête de phrase, s'il n'est ni en majuscules ni en casse mixte) ; les formes courtes ambiguës (`AI`, `CI`, `ML`, `TS`, `JS`) ne sont lues qu'en majuscules ; un nom de langue doit figurer dans `languages` ou dans la source |
@@ -312,7 +323,7 @@ Résultat : liste de rejets `{chemin, contrôle, élément}` (l'élément est le
 
 Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouillon invalide (schéma, `cv_hash` différent, offre d'une lettre introuvable), `7` échec de composition Typst. Un `id` d'accomplissement inconnu est un rejet « Sources » (code 6) : le contrôle de mise en page l'ignore au lieu d'échouer (#78). `verify --db` ouvre la base (état S3 compris) seulement si le brouillon contient une lettre, pour les noms propres de l'offre.
 
-**Échec fermé** : au rendu, une reformulation rejetée est remplacée par le **texte source** ; une phrase de lettre rejetée est supprimée. Si la page 2 déborde après la boucle d'outil (section 9), les accomplissements **non épinglés** de la suite chronologique sont retirés **par pertinence croissante** jusqu'à tenir, puis ceux de la section clé si nécessaire ; les épinglés ne sont jamais retirés (leur place est garantie par `check`, section 3). Si la page 1 déborde, les lignes d'expérience générées sont remplacées par le modèle, puis le titre et l'accroche par ceux du CV de référence, puis les formations et certifications non épinglées sont retirées une à une, la dernière citée par le brouillon en premier (certifications avant formations : il n'existe pas de score de pertinence pour elles) ; erreur si les épinglées seules ne tiennent pas. Le remplacement se fait par section, pas par ligne. Un accomplissement épinglé omis par le brouillon est rajouté avec son texte source. Un CV rendu ne contient donc jamais de phrase non vérifiée et ne dépasse jamais deux pages.
+**Échec fermé** : au rendu, une reformulation rejetée est remplacée par le **texte source** ; un intitulé rejeté est remplacé par l'intitulé par défaut ; une phrase de lettre rejetée est supprimée. Si la page 2 déborde après la boucle d'outil (section 9), les accomplissements **non épinglés** de la suite chronologique sont retirés **par pertinence croissante** jusqu'à tenir, puis ceux de la section clé si nécessaire ; les épinglés ne sont jamais retirés (leur place est garantie par `check`, section 3). Si la page 1 déborde, les lignes d'expérience générées sont remplacées par le modèle, puis le titre et l'accroche par ceux du CV de référence, puis les formations et certifications non épinglées sont retirées une à une, la dernière citée par le brouillon en premier (certifications avant formations : il n'existe pas de score de pertinence pour elles) ; erreur si les épinglées seules ne tiennent pas. Le remplacement se fait par section, pas par ligne. Un accomplissement épinglé omis par le brouillon est rajouté avec son texte source. Un CV rendu ne contient donc jamais de phrase non vérifiée et ne dépasse jamais deux pages.
 
 **Contrôle LLM optionnel** (`cv.verify.llm_check`, C2) : un appel OpenRouter par reformulation demanderait si elle est entièrement soutenue par sa source (oui ou non, sortie structurée), et ne pourrait qu'ajouter des rejets. **Non implémenté** (#62) : l'option est acceptée par la configuration ; si elle vaut `true`, `vigie cv check` et `vigie cv make` affichent « contrôle LLM optionnel non implémenté, option ignorée ».
 
@@ -328,7 +339,7 @@ Codes de sortie de `verify` : `0` aucun rejet, `6` au moins un rejet, `1` brouil
   • puce
   • puce
   ```
-  Titre en gras ; « / Client » seulement si `client` existe (sinon `Titre (janv. 2024 à mars 2025)`) ; en anglais `(Jan 2024 to Mar 2025)`. En cours : « janv. 2024 à aujourd'hui » (« Jan 2024 to present ») ; début non renseigné : « (jusqu'en mars 2025) » (« (until Mar 2025) », section 3).
+  Titre en gras : l'intitulé choisi, en anglais son `text_en` (ou `title_en` pour l'intitulé par défaut) s'il existe, sinon le texte français ; « / Client » seulement si `client` existe (sinon `Titre (janv. 2024 à mars 2025)`) ; en anglais `(Jan 2024 to Mar 2025)`. En cours : « janv. 2024 à aujourd'hui » (« Jan 2024 to present ») ; début non renseigné : « (jusqu'en mars 2025) » (« (until Mar 2025) », section 3).
   **Format des dates**, partout (parcours, accomplissements) : mois abrégé et année, « janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc. » en français, « Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec » en anglais (libellés dans `render.py`). La ligne de titre est insécable ; l'emploi de rattachement n'est plus affiché sur cette ligne (il est dans le parcours, page 1).
 - Mises en gras de la page 1 appliquées par le gabarit à partir de `highlights`, jamais par du balisage dans le texte.
 - **En-tête** : nom, titre, puis une ligne d'éléments (e-mail, téléphone, lieu, liens). Tous les liens de `identity.links` sont affichés, **dans l'ordre saisi**, sous **forme courte** : sans `https://`, `http://` ni `www.`, sans barre oblique finale (ex. `linkedin.com/in/camille-exemple`). La cible du lien cliquable du PDF reste l'**URL complète**. **Aucune coupure à l'intérieur d'un élément** : chaque élément est insécable ; si l'en-tête dépasse une ligne, le retour à la ligne se fait **entre deux éléments**, jamais au milieu d'un lien ou d'une adresse. La mesure de la page 1 tient compte de ces retours.
@@ -400,7 +411,7 @@ cv:
 - **Lettre** : seconde requête, en `response_format` strict, avec une boucle de correction (rejets du vérificateur, « Structure », « Formules ») de `cv.llm.max_tool_calls` tours au plus ; elle reçoit le contexte et les `id` retenus par le CV.
 - **Limite de page à deux moments** : pendant la boucle, chaque vérification compose le brouillon (contrôle « Mise en page ») et renvoie les lignes en trop ; à la fin, `render` recompose le CV et applique l'échec fermé (retrait des non-épinglés) avant d'écrire le moindre fichier. Un CV produit ne dépasse donc jamais deux pages, même si le LLM soumet un brouillon qui déborde.
 - L'usage de chaque appel est enregistré ; le rapport donne le nombre de vérifications, les jetons et le coût estimé (repris de `usage.cost` si OpenRouter le fournit, sinon absent : aucun tarif n'est codé).
-- Prompts versionnés dans `src/vigie/cv/prompts/`, sans donnée personnelle : `cv_v3.md` (CV), `letter_v1.md` et `letter_v1.phrases.txt` (lettre et formules interdites, à valider : #84), `import_v1.md` (import PDF). Le nom du fichier porte la version : un prompt modifié change de nom. La version est enregistrée dans le rapport et dans `cv_runs` (`cv_v3+letter_v1` quand la lettre est rédigée). `cv_v3` décrit encore `lignes_en_trop.page1` comme un booléen : à corriger à la prochaine version du prompt (#88).
+- Prompts versionnés dans `src/vigie/cv/prompts/`, sans donnée personnelle : `cv_v4.md` (CV), `letter_v1.md` et `letter_v1.phrases.txt` (lettre et formules interdites, à valider : #84), `import_v1.md` (import PDF). Le nom du fichier porte la version : un prompt modifié change de nom. La version est enregistrée dans le rapport et dans `cv_runs` (`cv_v4+letter_v1` quand la lettre est rédigée). `cv_v4` décrit le choix des intitulés et `lignes_en_trop.page1` en lignes (#88).
 
 ## 10. Mode Agent Skill (retiré)
 
@@ -523,7 +534,7 @@ src/vigie/cv/
 ├── letter.py           # rendu de la lettre, formules fixes
 ├── pipeline.py         # de l'uid au contexte et au brouillon de base
 ├── importer.py         # C4 : import PDF
-├── prompts/            # cv_v3.md, letter_v1.md, letter_v1.phrases.txt, import_v1.md
+├── prompts/            # cv_v4.md, letter_v1.md, letter_v1.phrases.txt, import_v1.md
 ├── render.py           # données du gabarit, dates, CV complet
 ├── draft_render.py     # rendu d'un brouillon, contrôle de mise en page, échec fermé
 ├── theme.py            # thème et polices (niveau 1)
@@ -549,6 +560,7 @@ tests/cv/
 - **Dates non renseignées** : rendu des trois cas (emploi, accomplissement, formation) en fr et en en ; refus de `end: null` avec `start: 1970-01` ; aucune année pour la formation ; ordre chronologique avec des dates `1970-01` ; avertissement de `check` sous forme de compteur ; `1970` absent du contexte ; mesure sur le texte affiché.
 - **Lignes d'expérience** : schéma (id uniques, `text_en` facultatif), rendu fr et en, présence dans le Markdown et le JSON, page 1 qui déborde refusée par `check`, effet sur `cv_hash`, mise en page en points.
 - **En-tête** : forme courte des liens, URL complète comme cible cliquable (lue dans le PDF), ordre saisi, retour à la ligne entre deux éléments et jamais dans un lien, en fr et en en ; liens absents du contexte et des requêtes LLM.
+- **Intitulés** : schéma (`alt_titles` facultatif, `id` uniques dans tout le fichier, `title_en` et `text_en` facultatifs) ; mesure de la ligne de titre pour chaque intitulé ; contexte avec tous les intitulés et leurs lignes ; brouillon avec un intitulé alternatif rendu en fr et en en ; intitulé d'un autre accomplissement ou inconnu rejeté et remplacé par le défaut ; sans LLM, intitulé par défaut ; un intitulé plus long qui fait déborder la page 2 est vu par le contrôle « Mise en page » ; `cv_hash` modifié par un intitulé alternatif ; les intitulés alternatifs servent de faits de l'accomplissement au vérificateur et de texte pour la pertinence.
 - **Puces et présentation** : schéma (`summary` obligatoire, puces sans compétences, refus de l'ancien `text` avec message de renommage), mesure par partie additive, brouillon qui garde une partie des puces, puce d'un autre accomplissement rejetée, rendu « Titre / Client (dates) » en fr et en en, avec et sans client, en cours et début non renseigné.
 - **Contexte complet** : la requête envoyée au LLM (faux serveur) contient **tous** les accomplissements de `cv.yaml`, avec toutes leurs puces.
 - **Limite de page** : un brouillon soumis qui déborde est vérifié en boucle puis réduit par l'échec fermé ; aucun CV de trois pages, avec ou sans LLM.
@@ -591,6 +603,7 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 7. Lettre, workflow `cv-make.yml`, `uid` dans le digest. Fin de C2.
 7 bis. Spec 1.4, en trois PR : (a) `pin` sur accomplissements, formation et certifications, et section `activities` (schéma, sélection sans LLM, rendu, `check`, échec fermé) ; (b) modèles de la page 1 rédigés par le LLM, formation et certifications choisies (brouillon, vérificateur, rendu, prompt `cv_v2.md`) ; (c) boucle d'outil (section 9) à la place de la boucle de correction.
 7 ter. Spec 1.5, en une PR (avant 7 bis c) : `summary` et `bullets` des accomplissements, mesure par partie, brouillon, vérificateur, présentation « Titre / Client (dates) », test du contexte complet.
+7 quinquies. Spec 1.10, en une PR : intitulés alternatifs des accomplissements (`title_en`, `alt_titles`), mesure par intitulé, contexte, brouillon, vérificateur, rendu, pertinence ; prompt `cv_v4.md` (qui décrit aussi `lignes_en_trop.page1` en lignes, #88).
 7 quater. Spec 1.7, en deux PR : (a) thème (`cv.theme`, `fonts_dir`) dans le gabarit livré ; (b) gabarit complet (`cv.template`, `cv.letter_template`), contrat 1, `docs/cv-template.md`, `vigie cv template`, contrôles de `check`.
 8. (Retirée en 1.6 : Agent Skill.)
 9. Fixtures adverses, `vigie cv eval`, premier rapport. Fin de C3. Code fait (0.8.5) ; évaluation réelle sur deux modèles à faire.
@@ -600,6 +613,7 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 
 ## Journal des modifications
 
+- **1.10** (10 décembre 2026) : intitulés multiples par accomplissement : `title_en` facultatif, `alt_titles` (`id`, `text`, `text_en`), choisis par `id` par le LLM selon l'offre, jamais écrits ; mesure de la ligne de titre par intitulé ; contrôle « Intitulés » ; échec fermé vers l'intitulé par défaut ; prompt `cv_v4.md`.
 - **1.9** (10 décembre 2026) : durcissement de sécurité (0.8.12, PR #96) : gabarit complet refusé si son dossier contient la configuration ou `cv.source` ; gabarits copiés en 0600 et sans écrasement ; forme de l'`uid` contrôlée par `context`, `draft` et `make` ; `uid` après `--` dans `cv-make.yml`. Correction : « paramètres non gérés » vaut aussi pour un 5xx final (#91).
 - **1.8** (10 décembre 2026) : mise à jour sur le code existant (0.8.10), sans changement de comportement voulu. Contrôle LLM optionnel déclaré non implémenté, avec avertissement (#62) ; `max_tokens` 8000 par défaut et valeurs de `vigie-run`, `cv.evaluation.models`, `contexte.json` (#64) ; noms réels des prompts (#65) ; jeu d'évaluation et CV fictif livrés dans le paquet (#66) ; `rapport.json` limité à `render` et `make` (#68) ; formations et certifications retirées dans l'ordre inverse de citation (#69) ; options `--config` et `--db` réelles de la CLI (#70) ; thème de la lettre limité à la police (#72) ; contrat du gabarit de lettre (#73) ; contrôle des quatre modes limité aux gabarits complets (#74) ; tous les chemins relatifs au dossier courant (#75) ; `id` inconnu en code 6 (#78) ; `cv_runs` non conservé dans `vigie-run` (#80) ; `overflow-pt` de `page1-end` (#89). Report des décisions des PR cv : contrôle « Titre », règles des sources, de l'offre et des entités du vérificateur, contrôles de la lettre par l'écrivain, échec fermé de la page 1, formules fixes de la lettre, limites de la boucle d'outil, détails de l'import, de l'évaluation, du thème et du cache des mesures. Critères C2 (contrôle LLM) et C3 (deux modèles) signalés non atteints.
 
