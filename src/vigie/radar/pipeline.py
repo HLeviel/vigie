@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from vigie.exit_codes import EXIT_ALL_FAILED, EXIT_OK, EXIT_SOME_FAILED
 from vigie.radar import sources as source_registry
 from vigie.radar.config import RadarConfig
 from vigie.radar.dedup import Outcome, classify
@@ -24,14 +25,6 @@ logger = logging.getLogger(__name__)
 
 # Source du registre -> fonctionnalité de ``settings`` dont elle dépend.
 SOURCE_FEATURE = {"adzuna": "adzuna", "france_travail": "france_travail", "email_alerts": "imap"}
-
-EXIT_OK = 0
-EXIT_CONFIG = 1
-EXIT_ALL_FAILED = 2
-EXIT_SOME_FAILED = 3
-EXIT_DELIVERY = 4  # envoi du digest échoué (les offres restent à notifier)
-EXIT_STATE = 5  # état S3 inaccessible ou non synchronisé
-EXIT_MATCH = 6  # scoring en échec (le digest part quand même) ; priorité 5 > 4 > 6 > 3 > 2
 
 
 @dataclass

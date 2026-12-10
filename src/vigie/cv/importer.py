@@ -18,10 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from vigie.cv.conversation import converse, defang
 from vigie.cv.source import CvSource
 from vigie.cv.verify import Rejection
 from vigie.cv.verify.numbers import all_values, number_tokens
-from vigie.cv.writer import _converse, _defang
 from vigie.llm.openrouter import OpenRouterClient, Usage, inline_refs, strict_schema
 
 IMPORT_PROMPT_VERSION = "import_v1"
@@ -264,9 +264,9 @@ def import_cv(
     et ``ImportFailed`` si le résultat reste invalide (aucun repli)."""
     messages = [
         {"role": "system", "content": system_prompt()},
-        {"role": "user", "content": f"<document>\n{_defang(document)}\n</document>"},
+        {"role": "user", "content": f"<document>\n{defang(document)}\n</document>"},
     ]
-    outcome = _converse(
+    outcome = converse(
         messages,
         api=api,
         model=model,

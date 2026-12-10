@@ -14,18 +14,15 @@ from pypdf import PdfReader
 from tests.cv.make_helpers import invoke, prepare_environment
 from tests.cv.test_writer import KEY, MODEL, client, reply, sent, submit, written
 from tests.cv.verify_helpers import CV
+from vigie.cv.conversation import INVALID_MESSAGE, WriterNoDraft, WriterTruncated, WriterUnavailable
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem, long_date
 from vigie.cv.schema import LetterParagraph, llm_letter_response_schema
 from vigie.cv.store import CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection
 from vigie.cv.writer import (
-    INVALID_MESSAGE,
     LETTER_PROMPT_VERSION,
     PHRASES_CONTROL,
     STRUCTURE_CONTROL,
-    WriterNoDraft,
-    WriterTruncated,
-    WriterUnavailable,
     forbidden_phrases,
     letter_structure_rejections,
     letter_system_prompt,
@@ -398,7 +395,7 @@ def test_letter_typst_failure_is_a_render_error(monkeypatch: pytest.MonkeyPatch)
 def test_letter_typst_failure_exits_seven(
     env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
     from vigie.cv.render import RenderError
 
     respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
@@ -413,7 +410,7 @@ def test_letter_typst_failure_exits_seven(
 
 @respx.mock
 def test_letter_write_error_exits_one(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
 
     respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
     real = cli.write_private

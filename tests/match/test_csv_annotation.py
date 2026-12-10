@@ -19,6 +19,7 @@ from vigie.match.evaluation.csvio import (
     parse_label,
     read_import,
 )
+from vigie.radar import database
 from vigie.radar.store import Store
 
 
@@ -350,13 +351,12 @@ def test_incompatible_options(setup: dict[str, Path]) -> None:
 
 def with_remote_state(setup: dict[str, Path], monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
     from tests.radar.test_state import BUCKET, FakeS3
-    from vigie.match import cli
     from vigie.radar.state import S3State
 
     fill_offers(setup)
     fake = FakeS3(setup["db"].read_bytes())
     setup["db"].unlink()  # le poste de travail n'a plus la base : elle vient de S3
-    monkeypatch.setattr(cli, "_state", lambda settings: S3State(BUCKET, client=fake))
+    monkeypatch.setattr(database, "state_for", lambda settings: S3State(BUCKET, client=fake))
     return fake
 
 
@@ -421,9 +421,8 @@ def test_s3_absent_state_means_no_database(
     setup: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tests.radar.test_state import BUCKET, FakeS3
-    from vigie.match import cli
     from vigie.radar.state import S3State
 
-    monkeypatch.setattr(cli, "_state", lambda settings: S3State(BUCKET, client=FakeS3()))
+    monkeypatch.setattr(database, "state_for", lambda settings: S3State(BUCKET, client=FakeS3()))
     result = invoke(setup, "label", "--export", str(setup["tmp"] / "out.csv"))
     assert result.exit_code == 1 and "aucune base" in result.output

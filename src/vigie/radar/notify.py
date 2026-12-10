@@ -13,6 +13,7 @@ from collections.abc import Callable
 from email.message import EmailMessage
 from typing import Any, Protocol
 
+from vigie.errors import SafeMessageError
 from vigie.radar.digest import Digest, render_html, render_text
 from vigie.settings import MissingSettingsError, Settings
 
@@ -21,7 +22,7 @@ SSL_PORT = 465
 _ADDRESS = re.compile(r"^[^@\s,;<>\"]+@[^@\s,;<>\"]+$")
 
 
-class NotifyError(Exception):
+class NotifyError(SafeMessageError):
     """Échec de l'envoi. Le message ne contient ni hôte, ni identifiant, ni adresse."""
 
 

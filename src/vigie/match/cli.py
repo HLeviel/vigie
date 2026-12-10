@@ -7,15 +7,15 @@ contenu du profil, ni un secret.
 import importlib.util
 import json
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from vigie.exit_codes import EXIT_CONFIG, EXIT_MATCH
 from vigie.match.config import DEFAULT_BEDROCK_DIMENSION, MatchConfig
+from vigie.match.console import describe_match
 from vigie.match.embedders.base import Embedder, EmbedderError, build_embedder
 from vigie.match.embedders.bedrock import ACCEPTED_FORMS, is_supported_model
 from vigie.match.evaluation.csvio import CsvError, export_csv, read_import
@@ -37,9 +37,8 @@ from vigie.match.scoring import ScoreDetails, scoring_key
 from vigie.match.store import EmbeddingStore, LabelStore, ScoreStore
 from vigie.match.text import clean_text, truncate
 from vigie.radar.config import ConfigError, resolve_config
+from vigie.radar.database import open_database
 from vigie.radar.models import Offer
-from vigie.radar.state import S3State, StateSyncError
-from vigie.radar.store import DEFAULT_DB_PATH, Store, StoreError
 from vigie.settings import Settings
 
 app = typer.Typer(help="match : score d'adéquation offre / profil.", no_args_is_help=True)
@@ -48,10 +47,6 @@ ConfigOption = Annotated[
     Path | None, typer.Option("--config", help="Fichier de configuration YAML.")
 ]
 DbOption = Annotated[Path | None, typer.Option("--db", help="Chemin de radar.db.")]
-
-EXIT_CONFIG = 1
-EXIT_STATE = 5  # état S3 inaccessible ou non synchronisé (comme `radar run`)
-EXIT_MATCH = 6  # scoring en échec (comme `radar run`)
 
 
 def _fail(message: str) -> typer.Exit:
@@ -149,47 +144,6 @@ def _match_setup(config: Path | None) -> tuple[MatchConfig, Profile]:
         raise _fail(str(exc)) from None
 
 
-def _state(settings: Settings) -> S3State | None:
-    return S3State(settings.vigie_state_bucket) if settings.vigie_state_bucket else None
-
-
-@contextmanager
-def _database(db: Path | None, *, write: bool) -> Iterator[Store]:
-    """Ouvre la base ; avec ``VIGIE_STATE_BUCKET``, l'état est lu depuis S3 d'abord et, si
-    ``write``, réécrit après une commande réussie (écriture conditionnelle, comme ``radar run``).
-    Une commande qui échoue ne renvoie rien."""
-    settings = Settings()
-    path = db or settings.vigie_db_path or DEFAULT_DB_PATH
-    state = _state(settings)
-    remote = None
-    if state is not None:
-        try:
-            remote = state.pull(path)
-        except StateSyncError as exc:
-            typer.echo(str(exc), err=True)
-            raise typer.Exit(EXIT_STATE) from None
-        typer.echo("état S3 : " + ("téléchargé" if remote.etag else "aucun état"))
-    if not path.exists():
-        raise _fail("aucune base : lancer d'abord `vigie radar run`")
-    try:
-        store = Store.open(path)
-    except StoreError as exc:
-        raise _fail(str(exc)) from None
-    try:
-        yield store
-    except BaseException:
-        store.close()
-        raise
-    store.close()
-    if state is not None and remote is not None and write:
-        try:
-            state.push(path, remote)
-        except StateSyncError as exc:
-            typer.echo(str(exc), err=True)
-            raise typer.Exit(EXIT_STATE) from None
-        typer.echo("état S3 : synchronisé")
-
-
 @app.command()
 def score(
     config: ConfigOption = None,
@@ -210,17 +164,15 @@ def score(
     ] = False,
 ) -> None:
     """Score les offres non scorées (ou toutes) ; n'affiche que des compteurs."""
-    from vigie.radar.cli import _describe_match  # import tardif : radar.cli importe ce module
-
     match, _profile = _match_setup(config)
-    with _database(db, write=not dry_run) as store:
+    with open_database(db, write=not dry_run) as store:
         target = store.memory_copy() if dry_run else store
         report = run_match(match, target, run_id=uuid.uuid4().hex, all_offers=all_)
         if dry_run:
             target.close()
         else:
             store.commit()
-    typer.echo(_describe_match(report))
+    typer.echo(describe_match(report))
     if dry_run:
         typer.echo("dry-run : rien n'a été écrit")
     if report.any_failure:
@@ -263,7 +215,7 @@ def explain(
 ) -> None:
     """Détail du score d'une offre. PRIVÉ : affiche l'offre et des données du profil."""
     match, profile = _match_setup(config)
-    with _database(db, write=False) as store:
+    with open_database(db, write=False) as store:
         found = store.offers_by_uid([uid])
         if not found:
             raise _fail("offre inconnue")
@@ -339,7 +291,7 @@ def label(
     if import_:
         _import_labels(db, profile, import_, dry_run)
         return
-    with _database(db, write=False) as store:
+    with open_database(db, write=False) as store:
         labels = LabelStore(store)
         done = set(labels.latest())
         count = n if n is not None else (50 if export is not None else 20)
@@ -359,7 +311,7 @@ def label(
 
 
 def _label_interactively(db: Path | None, sample: list[Offer], profile: Profile) -> None:
-    with _database(db, write=True) as store:
+    with open_database(db, write=True) as store:
         labels = LabelStore(store)
         added = 0
         for position, offer in enumerate(sample, start=1):
@@ -391,7 +343,7 @@ def _summary_line(added: int, total: int, relevant: int) -> str:
 def _import_labels(db: Path | None, profile: Profile, files: list[Path], dry_run: bool) -> None:
     """Importe un ou plusieurs CSV annotés ; les erreurs sont signalées par ligne et motif, jamais
     par contenu, et n'empêchent pas l'import des autres lignes."""
-    with _database(db, write=not dry_run) as store:
+    with open_database(db, write=not dry_run) as store:
         labels = LabelStore(store)
         now = datetime.now(UTC)
         read = annotated = skipped = failed = 0
@@ -473,7 +425,7 @@ def eval_(
 ) -> None:
     """Évalue les variantes de classement sur le jeu annoté et écrit un rapport publiable."""
     match, profile = _match_setup(config)
-    with _database(db, write=True) as store:
+    with open_database(db, write=True) as store:
         items = load_from_store(store)
         other = LabelStore(store).count_other_profiles(profile.profile_hash)
         if other:

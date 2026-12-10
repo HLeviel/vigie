@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from vigie.cv.draft_render import Order
+from vigie.cv.fail_closed import Order
 from vigie.cv.measure import Measures, Page2Budget
 from vigie.cv.render import Language, achievement_summary, bullet_text, experience_text
 from vigie.cv.schema import Draft

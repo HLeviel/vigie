@@ -294,7 +294,7 @@ def test_make_exit_code_seven_when_typst_fails(
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise RenderError("compilation Typst impossible (gabarit ou données invalides)")
 
-    monkeypatch.setattr("vigie.cv.cli.check_layout", broken)
+    monkeypatch.setattr("vigie.cv.cli.drafting.check_layout", broken)
     assert invoke(env, "make", uid_of(env), "--no-llm").exit_code == 7
 
 
@@ -304,7 +304,7 @@ def test_make_exit_code_six_when_the_renderer_had_to_substitute(
     from vigie.cv.verify import Rejection
 
     monkeypatch.setattr(
-        "vigie.cv.cli._verify", lambda *a, **k: [Rejection("headline", "Titre", "mot")]
+        "vigie.cv.cli.drafting._verify", lambda *a, **k: [Rejection("headline", "Titre", "mot")]
     )
     result = invoke(env, "make", uid_of(env), "--no-llm")
     assert result.exit_code == 6 and "1 rejet(s) ou retrait(s)" in result.output
@@ -352,7 +352,7 @@ def test_embedder_calls_are_only_for_the_offer_and_the_achievements(env: dict[st
 def test_make_no_llm_write_error_of_the_context_file_exits_one(
     env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
 
     real = cli.write_private
 

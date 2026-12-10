@@ -11,16 +11,18 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from vigie.cv.config import CvConfig
-from vigie.cv.draft_render import LAYOUT_CONTROL, layout_feedback, render_draft
+from vigie.cv.conversation import WriterError
+from vigie.cv.draft_render import layout_feedback, render_draft
 from vigie.cv.evaluation.fixtures import EvalCase
 from vigie.cv.evaluation.metrics import CaseResult, measure_case
+from vigie.cv.fail_closed import LAYOUT_CONTROL
 from vigie.cv.measure import LinesCache
 from vigie.cv.pipeline import Prepared, prepare
 from vigie.cv.render import RenderError
 from vigie.cv.schema import Draft
 from vigie.cv.source import CvSource
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
-from vigie.cv.writer import PROMPT_VERSION, Verification, WriterError, write_draft
+from vigie.cv.writer import PROMPT_VERSION, Verification, write_draft
 from vigie.llm.openrouter import OpenRouterClient
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import Embedder

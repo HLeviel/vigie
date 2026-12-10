@@ -5,6 +5,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+from vigie.errors import SafeMessageError
+
 Kind = Literal["query", "document"]
 
 
@@ -17,7 +19,7 @@ class EmbedUsage:
     prompt_tokens: int = 0
 
 
-class EmbedderError(Exception):
+class EmbedderError(SafeMessageError):
     """Échec d'un fournisseur. Le message est fixe : il ne contient aucun texte d'offre ni de
     profil, aucun secret, aucun texte renvoyé par le fournisseur."""
 

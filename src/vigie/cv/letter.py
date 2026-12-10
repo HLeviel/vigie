@@ -14,7 +14,8 @@ from typing import Any
 import typst
 
 from vigie.cv import theme
-from vigie.cv.draft_render import _escape, _markdown_contact, slug
+from vigie.cv.draft_render import slug
+from vigie.cv.markdown import escape, markdown_contact
 from vigie.cv.render import Language, RenderError, header_items
 from vigie.cv.schema import LetterParagraph
 from vigie.cv.source import CvSource
@@ -122,15 +123,15 @@ def letter_markdown(
     today: date,
 ) -> str:
     fields = _fields(cv, language, paragraphs, offer, today)
-    contact = " · ".join(_markdown_contact(item) for item in fields["contact"])
-    out = [f"**{_escape(fields['name'])}**"]
+    contact = " · ".join(markdown_contact(item) for item in fields["contact"])
+    out = [f"**{escape(fields['name'])}**"]
     if contact:
         out += ["", contact]
-    out += ["", _escape(fields["dateline"])]
+    out += ["", escape(fields["dateline"])]
     if fields["company"]:
-        out += ["", _escape(fields["company"])]
-    out += ["", f"**{_escape(fields['subject'])}**", "", fields["salutation"], ""]
+        out += ["", escape(fields["company"])]
+    out += ["", f"**{escape(fields['subject'])}**", "", fields["salutation"], ""]
     for text in fields["paragraphs"]:
-        out += [_escape(text), ""]
-    out += [fields["closing"], "", _escape(fields["name"])]
+        out += [escape(text), ""]
+    out += [fields["closing"], "", escape(fields["name"])]
     return "\n".join(out) + "\n"

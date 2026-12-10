@@ -10,6 +10,7 @@ import hashlib
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -92,15 +93,16 @@ class RenderSettings:
     letter_template: Path | None = None  # gabarit complet de la lettre ; None : gabarit livré
 
 
-_current = RenderSettings(CvTheme())
+_current: ContextVar[RenderSettings] = ContextVar("vigie_cv_render_settings")
+_DEFAULT = RenderSettings(CvTheme())
 
 
 def current() -> RenderSettings:
-    return _current
+    return _current.get(_DEFAULT)
 
 
 def font_paths(settings: RenderSettings | None = None) -> list[Path]:
-    fonts_dir = (settings or _current).fonts_dir
+    fonts_dir = (settings or current()).fonts_dir
     return [fonts_dir] if fonts_dir is not None else []
 
 
@@ -180,19 +182,17 @@ def configure(
     letter_template: Path | None = None,
 ) -> None:
     """Fixe le réglage actif (vérifié) ; ``ThemeError`` si une police ou un gabarit est refusé."""
-    global _current
-    _current = validate(theme, fonts_dir, template, letter_template)
+    _current.set(validate(theme, fonts_dir, template, letter_template))
 
 
 @contextmanager
 def using(settings: RenderSettings) -> Iterator[None]:
     """Réglage actif le temps d'un bloc (tests)."""
-    global _current
-    previous, _current = _current, settings
+    token = _current.set(settings)
     try:
         yield
     finally:
-        _current = previous
+        _current.reset(token)
 
 
 def fonts_fingerprint(fonts_dir: Path | None) -> str:
@@ -207,7 +207,7 @@ def fonts_fingerprint(fonts_dir: Path | None) -> str:
 
 def fingerprint(template: bytes, settings: RenderSettings | None = None) -> str:
     """Empreinte du gabarit, du thème et des polices : clé du cache de mesure (section 8)."""
-    settings = settings or _current
+    settings = settings or current()
     digest = hashlib.sha256(template)
     digest.update(settings.theme.model_dump_json().encode())
     digest.update(fonts_fingerprint(settings.fonts_dir).encode())

@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, pick
 from tests.radar.factories import NOW, make_offer
-from vigie.cv import cli as cv_cli
+from vigie.cv.cli import drafting as cv_cli
 from vigie.cv.render import RenderError
 from vigie.radar.cli import root
 from vigie.radar.store import Store

@@ -103,18 +103,18 @@ def test_full_reports_unwritable_output(config: Path, tmp_path: Path) -> None:
 def test_typst_failures_are_reported_without_traceback(
     config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from vigie.cv import cli  # noqa: PLC0415
+    from vigie.cv.cli import checking, common, layout  # noqa: PLC0415
     from vigie.cv.render import RenderError  # noqa: PLC0415
 
     def broken(*_args: object, **_kwargs: object) -> object:
         raise RenderError("compilation Typst impossible (gabarit ou données invalides)")
 
-    monkeypatch.setattr(cli, "measure", broken)
+    monkeypatch.setattr(common, "measure", broken)
     result = runner.invoke(root, ["cv", "lines", "--config", str(config)])
     assert result.exit_code == 1 and "compilation Typst impossible" in result.output
-    monkeypatch.setattr(cli, "full_cv_pdf", broken)
+    monkeypatch.setattr(layout, "full_cv_pdf", broken)
     result = runner.invoke(root, ["cv", "full", "--config", str(config)])
     assert result.exit_code == 1 and "compilation Typst impossible" in result.output
-    monkeypatch.setattr(cli, "page1_fits", broken)
+    monkeypatch.setattr(checking, "page1_fits", broken)
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
     assert result.exit_code == 1 and "compilation Typst impossible" in result.output
