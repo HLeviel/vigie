@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vigie.cv.theme import CvTheme
 from vigie.match.config import WeightsConfig
 
 DEFAULT_CV_PATH = Path("profile/cv.yaml")
@@ -72,6 +73,8 @@ class CvConfig(_Strict):
     llm: CvLlmConfig = Field(default_factory=CvLlmConfig)
     verify: CvVerifyConfig = Field(default_factory=CvVerifyConfig)
     evaluation: CvEvaluationConfig = Field(default_factory=CvEvaluationConfig)
+    theme: CvTheme = Field(default_factory=CvTheme)  # niveau 1 du gabarit (section 8)
+    fonts_dir: Path | None = None  # polices .ttf/.otf, relatif au dossier courant comme `source`
 
     @model_validator(mode="after")
     def _llm_check_needs_llm(self) -> Self:

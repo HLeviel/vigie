@@ -55,6 +55,7 @@ from vigie.cv.source import (
     load_cv_file,
 )
 from vigie.cv.store import CvRun, CvRunStore
+from vigie.cv.theme import ThemeError, configure
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import (
     LETTER_PROMPT_VERSION,
@@ -104,6 +105,14 @@ def _fail(message: str, code: int = EXIT_CONFIG) -> typer.Exit:
     return typer.Exit(code)
 
 
+def _apply_theme(cv_cfg: CvConfig) -> None:
+    """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli."""
+    try:
+        configure(cv_cfg.theme, cv_cfg.fonts_dir)
+    except ThemeError as exc:
+        raise _fail(str(exc)) from None
+
+
 @app.command()
 def check(config: ConfigOption = None) -> None:
     """Vérifie ``cv.yaml``, sa cohérence avec ``profile.yaml`` et les secrets, sans réseau."""
@@ -115,6 +124,7 @@ def check(config: ConfigOption = None) -> None:
     if cv_cfg is None:
         raise _fail("section cv absente de la configuration")
     typer.echo("configuration cv valide" + ("" if cv_cfg.enabled else " (désactivée)"))
+    _apply_theme(cv_cfg)
     try:
         source = load_cv_file(cv_cfg.source)
     except CvSourceError as exc:
@@ -245,6 +255,7 @@ def _load_draft(
     cv_cfg = resolved.cv
     if cv_cfg is None:
         raise _fail("section cv absente de la configuration")
+    _apply_theme(cv_cfg)
     try:
         source = load_cv_file(cv_cfg.source)
         draft = load_draft_file(brouillon)
@@ -385,6 +396,7 @@ def _cv_setup(config: Path | None) -> tuple[RadarConfig, CvConfig, MatchConfig, 
         raise _fail("section cv absente de la configuration")
     if resolved.match is None:
         raise _fail("section match absente : les embeddings servent à la pertinence")
+    _apply_theme(resolved.cv)
     try:
         return resolved, resolved.cv, resolved.match, load_cv_file(resolved.cv.source)
     except CvSourceError as exc:
@@ -747,6 +759,7 @@ def _load_source(config: Path | None) -> tuple[CvSource, str]:
         raise _fail(str(exc)) from None
     if resolved.cv is None:
         raise _fail("section cv absente de la configuration")
+    _apply_theme(resolved.cv)
     try:
         return load_cv_file(resolved.cv.source), resolved.cv.language
     except CvSourceError as exc:
@@ -904,6 +917,7 @@ def evaluation(
     if resolved.match is None:
         raise _fail("section match absente : les embeddings servent à la pertinence")
     cv_cfg, match_cfg = resolved.cv, resolved.match
+    _apply_theme(cv_cfg)
     models = cv_cfg.evaluation.models
     api: OpenRouterClient | None = None
     if models:

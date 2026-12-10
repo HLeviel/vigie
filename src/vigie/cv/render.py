@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 import typst
 
+from vigie.cv import theme as theme_module
 from vigie.cv.source import (
     UNKNOWN_MONTH,
     UNKNOWN_YEAR,
@@ -45,11 +46,9 @@ LABELS: dict[str, dict[str, str]] = {
         "key": "Expériences clés pour ce poste",
         "others": "Autres réalisations",
         "activities": "Activités",
-        "present": "présent",
-        "until": "Jusqu'en",
-        "ach_until": "jusqu'en",
-        "ach_to": "à",
-        "ach_present": "aujourd'hui",
+        "present": "aujourd'hui",
+        "until": "jusqu'en",
+        "to": "à",
     },
     "en": {
         "experience": "Experience",
@@ -63,10 +62,8 @@ LABELS: dict[str, dict[str, str]] = {
         "others": "Other achievements",
         "activities": "Interests",
         "present": "present",
-        "until": "Until",
-        "ach_until": "until",
-        "ach_to": "to",
-        "ach_present": "present",
+        "until": "until",
+        "to": "to",
     },
 }
 _MONTHS = {
@@ -80,23 +77,31 @@ class RenderError(Exception):
 
 
 def template_version() -> str:
-    """Empreinte du gabarit : change dès que le fichier change (clé du cache de mesure)."""
-    return hashlib.sha256(TEMPLATE.read_bytes()).hexdigest()[:12]
+    """Empreinte du gabarit, du thème et des polices (clé du cache de mesure, section 8)."""
+    return theme_module.fingerprint(TEMPLATE.read_bytes())
+
+
+def labels_for(language: Language) -> dict[str, str]:
+    """Libellés de la langue, titres de section surchargés par ``cv.theme.section_titles``."""
+    titles = theme_module.current().theme.section_titles
+    return {**LABELS[language], **(titles.fr if language == "fr" else titles.en)}
 
 
 def month_label(month: str | None, language: Language) -> str:
     if month is None:
-        return LABELS[language]["present"]
+        return labels_for(language)["present"]
     year, number = month.split("-")
     return f"{_MONTHS[language][int(number) - 1]} {year}"
 
 
 def period(start: str, end: str | None, language: Language) -> str:
-    """Période affichée. Un début non renseigné donne « Jusqu'en MM/AAAA » (jamais 1970)."""
+    """Période affichée, partout (section 8) : « janv. 2024 à mars 2025 », « … à aujourd'hui »,
+    « jusqu'en mars 2025 » (début non renseigné, jamais 1970) ; en anglais « to », « present »,
+    « until »."""
+    labels = labels_for(language)
     if start == UNKNOWN_MONTH and end is not None:
-        year, number = end.split("-")
-        return f"{LABELS[language]['until']} {number}/{year}"
-    return f"{month_label(start, language)} – {month_label(end, language)}"
+        return f"{labels['until']} {month_label(end, language)}"
+    return f"{month_label(start, language)} {labels['to']} {month_label(end, language)}"
 
 
 UNKNOWN_START = "début non renseigné"  # ce que voient le contexte et le LLM
@@ -172,19 +177,9 @@ def bullet_text(item: Bullet, language: Language) -> str:
     return item.text_en if language == "en" and item.text_en else item.text
 
 
-def _slash(month: str) -> str:
-    year, number = month.split("-")
-    return f"{number}/{year}"
-
-
 def achievement_dates(start: str, end: str | None, language: Language) -> str:
-    """Dates de la ligne de titre : « MM/AAAA à MM/AAAA », « … à aujourd'hui », « jusqu'en
-    MM/AAAA » (début non renseigné, jamais 1970) ; en anglais « to », « present », « until »."""
-    labels = LABELS[language]
-    if start == UNKNOWN_MONTH and end is not None:
-        return f"{labels['ach_until']} {_slash(end)}"
-    stop = _slash(end) if end else labels["ach_present"]
-    return f"{_slash(start)} {labels['ach_to']} {stop}"
+    """Dates de la ligne de titre d'un accomplissement : même format que le parcours."""
+    return period(start, end, language)
 
 
 @dataclass(frozen=True)
@@ -373,7 +368,8 @@ def build_inputs(
     data = {
         "mode": mode,
         "lang": language,
-        "labels": LABELS[language],
+        "labels": labels_for(language),
+        "theme": theme_module.current().theme.model_dump(),
         "identity": {"name": identity.name, "contact": header_items(identity)},
         "headline": page1.headline,
         "summary": list(page1.summary),
@@ -401,7 +397,12 @@ def build_inputs(
 
 def compile_pdf(inputs: dict[str, str]) -> bytes:
     try:
-        return typst.compile(TEMPLATE, sys_inputs=inputs, ignore_system_fonts=True)
+        return typst.compile(
+            TEMPLATE,
+            sys_inputs=inputs,
+            ignore_system_fonts=True,
+            font_paths=theme_module.font_paths(),
+        )
     except (typst.TypstError, RuntimeError):
         raise RenderError("compilation Typst impossible (gabarit ou données invalides)") from None
 
@@ -410,7 +411,12 @@ def query_marks(inputs: dict[str, str]) -> list[dict[str, Any]]:
     """Valeurs des marques ``<m>`` posées par le gabarit (mesures, fin de la page 1)."""
     try:
         raw = typst.query(
-            TEMPLATE, "<m>", field="value", sys_inputs=inputs, ignore_system_fonts=True
+            TEMPLATE,
+            "<m>",
+            field="value",
+            sys_inputs=inputs,
+            ignore_system_fonts=True,
+            font_paths=theme_module.font_paths(),
         )
     except (typst.TypstError, RuntimeError):
         raise RenderError("requête Typst impossible (gabarit ou données invalides)") from None

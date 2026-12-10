@@ -7,7 +7,7 @@
 #let data = json(bytes(sys.inputs.data))
 
 #set page(paper: "a4", margin: (x: 22mm, y: 20mm))
-#set text(font: "Libertinus Serif", size: 11pt, lang: data.lang, hyphenate: false)
+#set text(font: data.font, size: 11pt, lang: data.lang, hyphenate: false)
 #set par(leading: 0.6em, justify: false, spacing: 1em)
 
 // Un élément des coordonnées ne se coupe jamais ; le retour à la ligne se fait entre deux éléments.

@@ -27,7 +27,7 @@ def test_lines_prints_budget_table_and_cache_counters(config: Path, tmp_path: Pa
     assert "page 2 : " in first.output and "lignes disponibles" in first.output
     assert "espacement entre blocs : 8.0 pt" in first.output
     assert "id | emploi | dates | lignes" in first.output
-    assert "ach.alpha-rag | job.freelance | févr. 2024 – sept. 2024 | 4" in first.output
+    assert "ach.alpha-rag | job.freelance | févr. 2024 à sept. 2024 | 4" in first.output
     assert "17 accomplissement(s) (mesurés : 17, en cache : 0)" in first.output
     assert "Moteur de recherche documentaire" not in first.output  # pas de titre
     assert (tmp_path / "out" / "cv" / "lines-cache.json").exists()
@@ -37,7 +37,7 @@ def test_lines_prints_budget_table_and_cache_counters(config: Path, tmp_path: Pa
 
 def test_lines_language_option(config: Path) -> None:
     result = runner.invoke(root, ["cv", "lines", "--config", str(config), "--lang", "en"])
-    assert result.exit_code == 0 and "Feb 2024 – Sep 2024" in result.output
+    assert result.exit_code == 0 and "Feb 2024 to Sep 2024" in result.output
     bad = runner.invoke(root, ["cv", "lines", "--config", str(config), "--lang", "de"])
     assert bad.exit_code == 2
 
