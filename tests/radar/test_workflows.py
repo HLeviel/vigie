@@ -54,7 +54,11 @@ def test_the_public_repository_has_no_scheduled_run_workflow() -> None:
     assert not (PUBLIC / "radar.yml").exists(), (
         "l'exécution planifiée vit dans le dépôt privé vigie-run"
     )
-    assert sorted(p.name for p in PUBLIC.glob("*.yml")) == ["ci.yml", "release.yml"]
+    assert sorted(p.name for p in PUBLIC.glob("*.yml")) == [
+        "ci.yml",
+        "cleanup-releases.yml",
+        "release.yml",
+    ]
 
 
 def test_public_workflows_use_no_secret_but_the_builtin_token() -> None:
@@ -689,3 +693,18 @@ def test_model_readme_explains_truncated_llm_answers() -> None:
         "max_tokens: 3000",
     ):
         assert needle in text, needle
+
+
+def test_cleanup_workflow_uses_no_third_party_action_and_keeps_two_releases() -> None:
+    workflow = load(PUBLIC / "cleanup-releases.yml")
+    assert set(triggers(workflow)) == {"release", "workflow_dispatch"}
+    assert triggers(workflow)["release"] == {"types": ["published"]}
+    assert workflow["permissions"] == {"contents": "write"}
+    [step] = all_steps(workflow)
+    assert "uses" not in step  # seulement `gh`, aucune action tierce
+    assert step["env"] == {
+        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+        "REPO": "${{ github.repository }}",
+    }
+    assert "${{" not in step["run"] and "tail -n +3" in step["run"]
+    assert "--cleanup-tag" in step["run"]
