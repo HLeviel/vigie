@@ -10,6 +10,8 @@
 // (CV adapté : page 1, saut de page, page 2 en sections ; marque la page de chaque accomplissement).
 // Les mises en gras de la page 1 arrivent en données (`job.bold`, `job.segments`), jamais en
 // balisage dans le texte.
+// Contrat de gabarit (docs/cv-template.md) : version déclarée, vérifiée avant toute compilation.
+#let vigie-template-contract = "1"
 #let data = json(bytes(sys.inputs.data))
 
 // Thème (niveau 1, spec cv section 8) : les valeurs viennent des données, jamais du code Typst.

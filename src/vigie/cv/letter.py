@@ -22,6 +22,12 @@ from vigie.cv.verify import OfferInfo
 
 LETTER_TEMPLATE = Path(__file__).parent / "templates" / "letter.typ"
 
+
+def active_letter_template() -> Path:
+    """Gabarit de la lettre : ``cv.letter_template`` s'il est réglé, sinon le gabarit livré."""
+    return theme.current().letter_template or LETTER_TEMPLATE
+
+
 TEXTS: dict[str, dict[str, str]] = {
     "fr": {
         "subject": "Objet : candidature au poste de {title}",
@@ -88,17 +94,24 @@ def letter_pdf(
     paragraphs: Sequence[LetterParagraph],
     offer: OfferInfo,
     today: date,
+    *,
+    detail: bool = False,
 ) -> bytes:
     data = json.dumps(_fields(cv, language, paragraphs, offer, today), ensure_ascii=False)
+    template = active_letter_template()
     try:
         return typst.compile(
-            LETTER_TEMPLATE,
+            template,
+            root=template.parent,
             sys_inputs={"data": data},
             ignore_system_fonts=True,
             font_paths=theme.font_paths(),
         )
-    except (typst.TypstError, RuntimeError):
-        raise RenderError("compilation Typst impossible (lettre : gabarit ou données)") from None
+    except (typst.TypstError, RuntimeError) as exc:
+        message = "compilation Typst impossible (lettre : gabarit ou données)"
+        raise RenderError(
+            f"{message} : {' '.join(str(exc).split())[:300]}" if detail else message
+        ) from None
 
 
 def letter_markdown(
