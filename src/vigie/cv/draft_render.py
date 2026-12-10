@@ -11,8 +11,9 @@ remplaçant** l'élément fautif, jamais en le réparant :
   ou un emploi en gras rejetés sont retirés ;
 - si la page 2 déborde (constaté sur le PDF, pas sur le budget en lignes, qui est prudent),
   les accomplissements sont retirés par pertinence croissante (ceux de la suite chronologique
-  d'abord, puis ceux de la section clé) jusqu'à tenir ; si la page 1 déborde,
-  le rendu revient à une page 1 sans gras, puis à celle du CV de référence.
+  d'abord, puis ceux de la section clé) jusqu'à tenir ; si la page 1 déborde, les lignes
+  d'expérience générées sont remplacées par les modèles, puis l'accroche par celle du CV de
+  référence, puis les formations et certifications non épinglées sont retirées une à une.
 
 L'ordre de présentation est imposé ici (chronologique selon ``cv.order``), quel que soit l'ordre
 du brouillon. Un CV rendu ne contient donc aucune phrase non vérifiée et tient sur deux pages.
@@ -382,17 +383,15 @@ def _sections(
 def _page1_candidates(
     page1: Page1, cv: CvSource, droppable: tuple[tuple[str, str], ...]
 ) -> list[tuple[str, Page1]]:
-    """Page 1 de plus en plus prudentes : brouillon, sans gras, lignes d'expérience du modèle,
+    """Page 1 de plus en plus prudentes (spec cv 7) : brouillon, lignes d'expérience du modèle,
     modèles complets, puis formation et certifications non épinglées retirées une à une (la moins
-    pertinente d'abord)."""
-    plain = replace(page1, bold_jobs=frozenset(), bold_terms=())
-    templates = replace(plain, experience=None)
+    pertinente d'abord). Le gras ne fait pas l'objet d'un palier."""
+    templates = replace(page1, experience=None)
     reference = replace(
         reference_page1(cv), education=page1.education, certifications=page1.certifications
     )
     candidates = [
         ("brouillon", page1),
-        ("sans gras", plain),
         ("modèles", templates),
         ("référence", reference),
     ]
