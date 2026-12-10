@@ -785,7 +785,7 @@ def _write(
         layout = layout_feedback(
             candidate, source, order=cv_cfg.order, key_max=cv_cfg.key_max, cache=cache
         )
-        if layout.page1_excess:
+        if layout.page1_excess_lines:
             found.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
         elif layout.free_lines is None:
             element = f"{max(1, layout.page2_excess_lines)} ligne(s) en trop"

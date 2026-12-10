@@ -206,7 +206,19 @@
   measure-all()
 } else {
   page1()
-  context [#metadata((kind: "page1-end", page: here().page())) <m>]
+  // `overflow-pt` (facultatif, contrat 1) : hauteur de la page 1 en excès, en points (0 si elle
+  // tient). Mesurée sur le contenu entier, sans saut de page : un bloc insécable repoussé ne gonfle
+  // pas l'excès.
+  context [#metadata((
+    kind: "page1-end",
+    page: here().page(),
+    overflow-pt: calc.max(
+      0,
+      (
+        measure(page1(), width: page.width - 2 * margin-x).height - (page.height - 2 * margin-y)
+      ) / 1pt,
+    ),
+  )) <m>]
   if data.mode == "full" {
     pagebreak()
     page2()

@@ -528,6 +528,7 @@ class _Composition:
 
     inputs: dict[str, str]
     page1_ok: bool
+    page1_overflow_pt: float | None  # points en excès en page 1 (``None`` : gabarit sans mesure)
     late: tuple[Placed, ...]  # accomplissements qui ne sont pas sur la page 2
     pages: int | None
     free_pt: float | None  # place libre sous le dernier bloc de la page 2, en points
@@ -544,13 +545,17 @@ def _compose(
     sections = _sections(cv, language, key, others, views)
     inputs = build_inputs(cv, language, "draft", [], page1=page1, sections=sections)
     marks = query_marks(inputs)
-    page1_ok = [m.get("page") for m in marks if m.get("kind") == "page1-end"] == [1]
+    page1_marks = [m for m in marks if m.get("kind") == "page1-end"]
+    page1_ok = [m.get("page") for m in page1_marks] == [1]
+    overflow = page1_marks[0].get("overflow-pt") if len(page1_marks) == 1 else None
+    page1_overflow = float(overflow) if isinstance(overflow, int | float) else None
     placed = {m["id"]: m["page"] for m in marks if m.get("kind") == "placed"}
     end = next((m for m in marks if m.get("kind") == "end"), None)
     late = tuple(p for p in [*key, *others] if placed.get(p.id) != 2)
     return _Composition(
         inputs,
         page1_ok,
+        page1_overflow,
         late,
         int(end["pages"]) if end is not None else None,
         float(end["free-pt"]) if end is not None else None,
@@ -594,7 +599,9 @@ def _selection(
 class LayoutFeedback:
     """Ce que la composition d'un brouillon apprend au LLM (outil de vérification, section 9)."""
 
-    page1_excess: bool  # la page 1 déborde
+    page1_excess_lines: (
+        int  # lignes en trop en page 1 (0 si elle tient ; au moins 1 si elle déborde)
+    )
     page2_excess_lines: int  # lignes en trop en page 2 (0 si elle tient)
     free_lines: int | None  # lignes entières libres en page 2 (``None`` si elle déborde)
     lines: dict[str, int]  # lignes mesurées de chaque accomplissement choisi, par ``id``
@@ -614,11 +621,15 @@ def layout_feedback(
     composition = _compose(cv, draft.language, plan.page1, key, others, views)
     lines = {p.id: measures.lines[p.id] for p in [*key, *others]}
     if not composition.page1_ok:
-        return LayoutFeedback(True, 0, None, lines)
+        line_pt = measures.budget.line_pt
+        overflow = composition.page1_overflow_pt
+        # Sans mesure du gabarit (`overflow-pt` facultatif), une ligne au moins : elle déborde.
+        excess = max(1, math.ceil(overflow / line_pt)) if overflow is not None and line_pt else 1
+        return LayoutFeedback(excess, 0, None, lines)
     if composition.late or composition.pages != 2 or composition.free_pt is None:
-        return LayoutFeedback(False, _excess(measures, key, others), None, lines)
+        return LayoutFeedback(0, _excess(measures, key, others), None, lines)
     free = math.floor(composition.free_pt / measures.budget.line_pt)
-    return LayoutFeedback(False, 0, free, lines)
+    return LayoutFeedback(0, 0, free, lines)
 
 
 def check_layout(
@@ -632,7 +643,7 @@ def check_layout(
     """Contrôle « Mise en page » de ``verify`` : compose le brouillon tel qu'il est écrit, en
     mémoire, sans rien retirer. Un accomplissement inconnu est ignoré (rejeté par « Sources »)."""
     feedback = layout_feedback(draft, cv, order=order, key_max=key_max, cache=cache)
-    if feedback.page1_excess:
+    if feedback.page1_excess_lines:
         return [Rejection("page1", LAYOUT_CONTROL, "déborde")]
     if feedback.page2_excess_lines or feedback.free_lines is None:
         element = f"{max(1, feedback.page2_excess_lines)} ligne(s) en trop"

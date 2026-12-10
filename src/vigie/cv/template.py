@@ -84,9 +84,18 @@ def _check_measure(
             raise TemplateError(f"mode measure : marque 'budget' sans `{key}`")
 
 
+def _check_overflow(mark: dict[str, object], mode: str) -> None:
+    """``overflow-pt`` est facultatif ; s'il est présent, c'est un nombre positif ou nul."""
+    overflow = mark.get("overflow-pt")
+    if overflow is not None and not (_is_number(overflow) and float(overflow) >= 0):  # type: ignore[arg-type]
+        raise TemplateError(f"mode {mode} : marque 'page1-end' avec un `overflow-pt` invalide")
+
+
 def _check_page1(cv: CvSource, language: Language, mode: str, detail: bool) -> None:
     marks = _marks(build_inputs(cv, language, "page1", []), mode, detail)
-    _page(_one(marks, "page1-end", mode), mode, "page1-end")
+    mark = _one(marks, "page1-end", mode)
+    _page(mark, mode, "page1-end")
+    _check_overflow(mark, mode)
 
 
 def _check_draft(

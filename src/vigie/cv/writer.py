@@ -306,7 +306,7 @@ def verification_result(result: Verification) -> dict[str, Any]:
             {"chemin": r.path, "contrôle": r.control, "élément": r.element}
             for r in result.rejections
         ],
-        "lignes_en_trop": {"page1": layout.page1_excess, "page2": layout.page2_excess_lines},
+        "lignes_en_trop": {"page1": layout.page1_excess_lines, "page2": layout.page2_excess_lines},
         "free_lines": layout.free_lines,
         "lignes": dict(sorted(layout.lines.items())),
     }
