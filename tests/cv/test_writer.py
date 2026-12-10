@@ -628,3 +628,14 @@ def test_a_model_without_tool_support_is_refused_with_a_clear_error(env: dict[st
     result = make_ok(env)
     assert result.exit_code == 1 and "tool_choice=required" in result.output
     assert not produced(env)
+
+
+def test_tool_schemas_declare_the_title_choice_of_each_achievement() -> None:
+    from vigie.cv.writer import tool_definitions
+
+    for tool in tool_definitions():
+        draft = tool["parameters"]["properties"]["brouillon"]
+        for section in ("key_achievements", "achievements"):
+            choice = draft["properties"][section]["items"]
+            assert "title" in choice["properties"] and "title" in choice["required"]
+        assert "$ref" not in str(tool["parameters"])

@@ -1,9 +1,10 @@
 """Brouillon de CV et de lettre (section 6 de la spec ``cv``) : schéma pydantic et export JSON.
 
-Le brouillon est ce que rédige le LLM (OpenRouter). Il ne contient ni identité, ni
-parcours, ni titres, dates ou clients d'accomplissements : le rendu les recopie depuis ``cv.yaml``
-à partir des ``id``. Ce module ne fait que valider la **structure** ; les contrôles de contenu
-(sources, chiffres, compétences, présentation, longueur…) appartiennent au vérificateur (étape 3).
+Le brouillon est ce que rédige le LLM (OpenRouter). Il ne contient ni identité, ni parcours, ni
+texte d'intitulé (seulement un ``id``), ni dates ou clients d'accomplissements : le rendu les
+recopie depuis ``cv.yaml`` à partir des ``id``. Ce module ne fait que valider la **structure** ;
+les contrôles de contenu (sources, chiffres, compétences, présentation, longueur…) appartiennent
+au vérificateur (étape 3).
 
 Tous les champs sont obligatoires (aucune valeur par défaut) : le schéma reste ainsi utilisable
 comme ``response_format`` strict d'OpenRouter pour la rédaction par LLM. Les messages d'erreur ne
@@ -75,6 +76,12 @@ class BulletChoice(_Strict):
 
 class AchievementChoice(_Strict):
     source: Source = Field(description="`id` de l'accomplissement choisi.")
+    title: Source | None = Field(
+        description=(
+            "`id` de l'intitulé choisi : un des `titles` de cet accomplissement ; "
+            "null : intitulé par défaut."
+        )
+    )
     summary: Reformulation
     bullets: list[BulletChoice] = Field(
         description="Puces gardées (de zéro à toutes, dans l'ordre saisi) ; les autres sont omises."

@@ -186,6 +186,7 @@ def test_the_verification_tool_is_answered_by_the_real_verifier_and_layout(
         achievements=[
             {
                 "source": a.id,
+                "title": None,
                 "summary": None,
                 "bullets": [{"source": b.id, "text": None} for b in a.bullets],
             }

@@ -192,6 +192,7 @@ def _source_choice(item: Achievement) -> dict[str, object]:
     """Choix sans condensation : résumé source et toutes les puces, recopiés tels quels."""
     return {
         "source": item.id,
+        "title": None,
         "summary": None,
         "bullets": [{"source": bullet.id, "text": None} for bullet in item.bullets],
     }

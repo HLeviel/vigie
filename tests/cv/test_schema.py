@@ -44,12 +44,18 @@ def valid_draft(cv_hash: str | None = None) -> dict[str, Any]:
         "key_achievements": [
             {
                 "source": "ach.alpha-rag",
+                "title": "ach.alpha-rag.t-assistant",
                 "summary": None,
                 "bullets": [{"source": "ach.alpha-rag.1", "text": None}],
             }
         ],
         "achievements": [
-            {"source": "ach.exemple-team", "summary": "Encadrement d'une équipe.", "bullets": []}
+            {
+                "source": "ach.exemple-team",
+                "title": None,
+                "summary": "Encadrement d'une équipe.",
+                "bullets": [],
+            }
         ],
         "letter": [{"text": "Madame, Monsieur,", "sources": ["offer", "ach.alpha-rag"]}],
         "gaps": ["kubernetes"],
@@ -172,3 +178,28 @@ def test_schema_command_prints_and_writes(tmp_path: Path) -> None:
     assert target.read_text(encoding="utf-8") == draft_json_schema_text()
     result = runner.invoke(root, ["cv", "schema", "--output", str(tmp_path / "no" / "x.json")])
     assert result.exit_code == 1 and "Écriture impossible" in result.output
+
+
+def test_title_is_required_and_is_null_or_an_id() -> None:
+    data = valid_draft()
+    del data["key_achievements"][0]["title"]
+    with pytest.raises(DraftError):
+        load_draft_text(dump(data))
+    for bad in (3, "", "Pas un id", ["x"]):
+        data = valid_draft()
+        data["key_achievements"][0]["title"] = bad
+        with pytest.raises(DraftError):
+            load_draft_text(dump(data))
+    data = valid_draft()
+    data["achievements"][0]["title"] = "ach.exemple-team"
+    assert load_draft_text(dump(data)).achievements[0].title == "ach.exemple-team"
+
+
+def test_llm_response_schema_has_title_without_refs() -> None:
+    from vigie.cv.schema import llm_draft_response_schema
+
+    schema = llm_draft_response_schema()
+    assert "$ref" not in json.dumps(schema) and "$defs" not in schema
+    choice = schema["properties"]["achievements"]["items"]
+    assert "title" in choice["properties"] and "title" in choice["required"]
+    assert choice["additionalProperties"] is False

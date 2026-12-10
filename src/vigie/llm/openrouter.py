@@ -268,7 +268,11 @@ _UNSUPPORTED = {
 
 def _strictify(node: Any) -> Any:
     if isinstance(node, dict):
-        cleaned = {k: _strictify(v) for k, v in node.items() if k not in _UNSUPPORTED}
+        cleaned = {
+            k: _strictify_properties(v) if k == "properties" else _strictify(v)
+            for k, v in node.items()
+            if k not in _UNSUPPORTED
+        }
         if cleaned.get("type") == "object" and "properties" in cleaned:
             cleaned["required"] = list(cleaned["properties"])
             cleaned["additionalProperties"] = False
@@ -276,6 +280,11 @@ def _strictify(node: Any) -> Any:
     if isinstance(node, list):
         return [_strictify(item) for item in node]
     return node
+
+
+def _strictify_properties(properties: Any) -> Any:
+    """Noms de propriétés jamais filtrés : une propriété ``title`` n'est pas le mot-clé."""
+    return {name: _strictify(definition) for name, definition in properties.items()}
 
 
 def inline_refs(json_schema: dict[str, Any]) -> dict[str, Any]:

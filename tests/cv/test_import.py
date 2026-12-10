@@ -336,3 +336,13 @@ def test_import_fails_without_writing_when_the_model_fails(
     result = run(config, pdf, output)
     assert result.exit_code == 1 and "cv.llm.max_tokens" in result.output
     assert not output.exists()
+
+
+def test_import_response_schema_keeps_title_and_description_properties() -> None:
+    from vigie.cv.importer import response_schema
+
+    schema = response_schema()
+    job = schema["properties"]["career"]["items"]
+    assert {"title", "description"} <= set(job["properties"]) <= set(job["required"])
+    achievement = schema["properties"]["achievements"]["items"]
+    assert "title" in achievement["required"]
