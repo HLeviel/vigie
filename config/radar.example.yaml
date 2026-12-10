@@ -92,6 +92,8 @@ digest:
 #     margins_mm: { x: 18, y: 14 }
 #     spacing: { block_pt: 8, part_pt: 5.5, section_above_pt: 9, section_below_pt: 4 }
 #     section_titles: { fr: {}, en: {} }   # ex. { fr: { career: "Parcours" } }
+#   template: null                   # niveau 2 : gabarit complet .typ (docs/cv-template.md, `vigie cv template`)
+#   letter_template: null            # niveau 2 : gabarit .typ de la lettre
 #   fonts_dir: null                  # dossier de polices .ttf/.otf (relatif au dossier courant)
 #   evaluation:                      # `vigie cv eval` : modèles comparés à la sélection sans LLM
 #     models: []                     # au moins deux, ex. [fournisseur/modele-a, fournisseur/modele-b]

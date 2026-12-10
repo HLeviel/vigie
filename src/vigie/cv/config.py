@@ -74,6 +74,8 @@ class CvConfig(_Strict):
     verify: CvVerifyConfig = Field(default_factory=CvVerifyConfig)
     evaluation: CvEvaluationConfig = Field(default_factory=CvEvaluationConfig)
     theme: CvTheme = Field(default_factory=CvTheme)  # niveau 1 du gabarit (section 8)
+    template: Path | None = None  # niveau 2 : gabarit .typ du CV (section 8), contrat 1
+    letter_template: Path | None = None  # niveau 2 : gabarit .typ de la lettre
     fonts_dir: Path | None = None  # polices .ttf/.otf, relatif au dossier courant comme `source`
 
     @model_validator(mode="after")

@@ -4,6 +4,8 @@
 // code Typst. Une colonne, texte sélectionnable, ni tableau ni image. Le nom, les coordonnées, la
 // date, l'objet, la formule d'appel et de politesse sont posés par Vigie, jamais par le LLM ; les
 // paragraphes sont ceux que le vérificateur a acceptés.
+// Contrat de gabarit (docs/cv-template.md) : version déclarée, vérifiée avant toute compilation.
+#let vigie-template-contract = "1"
 #let data = json(bytes(sys.inputs.data))
 
 #set page(paper: "a4", margin: (x: 22mm, y: 20mm))

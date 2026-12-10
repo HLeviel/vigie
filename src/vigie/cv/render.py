@@ -76,9 +76,14 @@ class RenderError(Exception):
     """Compilation Typst impossible. Le message ne contient aucune donnée du CV."""
 
 
+def active_template() -> Path:
+    """Gabarit du CV : celui de ``cv.template`` s'il est réglé, sinon le gabarit livré."""
+    return theme_module.current().template or TEMPLATE
+
+
 def template_version() -> str:
-    """Empreinte du gabarit, du thème et des polices (clé du cache de mesure, section 8)."""
-    return theme_module.fingerprint(TEMPLATE.read_bytes())
+    """Empreinte du gabarit choisi, du thème et des polices (clé du cache de mesure, section 8)."""
+    return theme_module.fingerprint(active_template().read_bytes())
 
 
 def labels_for(language: Language) -> dict[str, str]:
@@ -395,31 +400,44 @@ def build_inputs(
     return {"data": json.dumps(data, ensure_ascii=False)}
 
 
-def compile_pdf(inputs: dict[str, str]) -> bytes:
+def _detail(exc: Exception) -> str:
+    return " ".join(str(exc).split())[:300]
+
+
+def compile_pdf(inputs: dict[str, str], *, detail: bool = False) -> bytes:
+    """PDF du gabarit actif. La racine Typst est le dossier du gabarit : il ne peut lire aucun
+    autre fichier. ``detail`` ajoute le message de Typst (données fictives seulement : il peut
+    citer le contenu des données)."""
+    template = active_template()
     try:
         return typst.compile(
-            TEMPLATE,
+            template,
+            root=template.parent,
             sys_inputs=inputs,
             ignore_system_fonts=True,
             font_paths=theme_module.font_paths(),
         )
-    except (typst.TypstError, RuntimeError):
-        raise RenderError("compilation Typst impossible (gabarit ou données invalides)") from None
+    except (typst.TypstError, RuntimeError) as exc:
+        message = "compilation Typst impossible (gabarit ou données invalides)"
+        raise RenderError(f"{message} : {_detail(exc)}" if detail else message) from None
 
 
-def query_marks(inputs: dict[str, str]) -> list[dict[str, Any]]:
+def query_marks(inputs: dict[str, str], *, detail: bool = False) -> list[dict[str, Any]]:
     """Valeurs des marques ``<m>`` posées par le gabarit (mesures, fin de la page 1)."""
+    template = active_template()
     try:
         raw = typst.query(
-            TEMPLATE,
+            template,
             "<m>",
+            root=template.parent,
             field="value",
             sys_inputs=inputs,
             ignore_system_fonts=True,
             font_paths=theme_module.font_paths(),
         )
-    except (typst.TypstError, RuntimeError):
-        raise RenderError("requête Typst impossible (gabarit ou données invalides)") from None
+    except (typst.TypstError, RuntimeError) as exc:
+        message = "requête Typst impossible (gabarit ou données invalides)"
+        raise RenderError(f"{message} : {_detail(exc)}" if detail else message) from None
     marks = json.loads(raw)
     if not isinstance(marks, list):  # pragma: no cover - `query` renvoie toujours une liste
         raise RenderError("réponse Typst inattendue")

@@ -7,6 +7,7 @@ cache de mesure le lisent. Sans réglage, le thème par défaut reproduit exacte
 """
 
 import hashlib
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,6 +35,12 @@ Hex = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 class ThemeError(Exception):
     """Thème ou polices invalides. Le message ne contient aucune donnée du CV."""
+
+
+CONTRACT_VERSION = "1"
+_CONTRACT_DECLARATION = re.compile(
+    r'^[ \t]*#let[ \t]+vigie-template-contract[ \t]*=[ \t]*"([^"\n]*)"', re.MULTILINE
+)
 
 
 class _Strict(BaseModel):
@@ -81,6 +88,8 @@ class CvTheme(_Strict):
 class RenderSettings:
     theme: CvTheme
     fonts_dir: Path | None = None
+    template: Path | None = None  # gabarit complet du CV (niveau 2) ; None : gabarit livré
+    letter_template: Path | None = None  # gabarit complet de la lettre ; None : gabarit livré
 
 
 _current = RenderSettings(CvTheme())
@@ -101,8 +110,39 @@ def available_families(fonts_dir: Path | None) -> set[str]:
     return set(typst.Fonts(include_system_fonts=False, font_paths=paths).families())
 
 
-def validate(theme: CvTheme, fonts_dir: Path | None) -> RenderSettings:
-    """Refuse un dossier de polices absent et une police introuvable (pas de repli silencieux)."""
+def check_contract(path: Path, option: str) -> None:
+    """Refuse un gabarit absent, illisible ou qui ne déclare pas la version 1 du contrat."""
+    if path.suffix != ".typ" or not path.is_file():
+        raise ThemeError(f"{option} : fichier .typ introuvable")
+    try:
+        source = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise ThemeError(f"{option} : fichier illisible (UTF-8 attendu)") from None
+    found = _CONTRACT_DECLARATION.search(source)
+    if found is None:
+        raise ThemeError(
+            f'{option} : déclaration absente ; ajouter `#let vigie-template-contract = "'
+            f'{CONTRACT_VERSION}"` (contrat attendu : {CONTRACT_VERSION})'
+        )
+    if found.group(1) != CONTRACT_VERSION:
+        raise ThemeError(
+            f"{option} : contrat {found.group(1)!r} non pris en charge ; "
+            f"contrat attendu : {CONTRACT_VERSION!r}"
+        )
+
+
+def validate(
+    theme: CvTheme,
+    fonts_dir: Path | None,
+    template: Path | None = None,
+    letter_template: Path | None = None,
+) -> RenderSettings:
+    """Refuse un dossier de polices absent, une police introuvable et un gabarit qui ne respecte
+    pas le contrat (pas de repli silencieux sur le gabarit livré)."""
+    if template is not None:
+        check_contract(template, "cv.template")
+    if letter_template is not None:
+        check_contract(letter_template, "cv.letter_template")
     if fonts_dir is not None and not fonts_dir.is_dir():
         raise ThemeError("cv.fonts_dir : dossier introuvable")
     families = available_families(fonts_dir)
@@ -113,13 +153,18 @@ def validate(theme: CvTheme, fonts_dir: Path | None) -> RenderSettings:
                 f"{', '.join(sorted(available_families(None)))}, ou ajouter le fichier "
                 "à cv.fonts_dir"
             )
-    return RenderSettings(theme, fonts_dir)
+    return RenderSettings(theme, fonts_dir, template, letter_template)
 
 
-def configure(theme: CvTheme, fonts_dir: Path | None) -> None:
-    """Fixe le réglage actif (vérifié) ; ``ThemeError`` si une police manque."""
+def configure(
+    theme: CvTheme,
+    fonts_dir: Path | None,
+    template: Path | None = None,
+    letter_template: Path | None = None,
+) -> None:
+    """Fixe le réglage actif (vérifié) ; ``ThemeError`` si une police ou un gabarit est refusé."""
     global _current
-    _current = validate(theme, fonts_dir)
+    _current = validate(theme, fonts_dir, template, letter_template)
 
 
 @contextmanager

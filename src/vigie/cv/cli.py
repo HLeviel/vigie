@@ -55,6 +55,13 @@ from vigie.cv.source import (
     load_cv_file,
 )
 from vigie.cv.store import CvRun, CvRunStore
+from vigie.cv.template import (
+    TemplateError,
+    check_cv_template,
+    check_letter_template,
+    copy_reference,
+    example_cv,
+)
 from vigie.cv.theme import ThemeError, configure
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import (
@@ -108,7 +115,7 @@ def _fail(message: str, code: int = EXIT_CONFIG) -> typer.Exit:
 def _apply_theme(cv_cfg: CvConfig) -> None:
     """Thème et polices de la configuration ; une police introuvable est une erreur, sans repli."""
     try:
-        configure(cv_cfg.theme, cv_cfg.fonts_dir)
+        configure(cv_cfg.theme, cv_cfg.fonts_dir, cv_cfg.template, cv_cfg.letter_template)
     except ThemeError as exc:
         raise _fail(str(exc)) from None
 
@@ -155,6 +162,7 @@ def check(config: ConfigOption = None) -> None:
     typer.echo(f"gabarit : version {template_version()}")
     try:
         for language in _languages(cv_cfg.language, None):
+            _check_custom_templates(cv_cfg, source, language)
             if not page1_fits(source, language):
                 raise _fail(
                     f"page 1 ({language}) : déborde sur une deuxième page ; raccourcir l'accroche, "
@@ -171,6 +179,30 @@ def check(config: ConfigOption = None) -> None:
         typer.echo("rédaction LLM : activée (OpenRouter), secrets : présents")
     else:
         typer.echo("rédaction LLM : désactivée")
+
+
+def _check_custom_templates(cv_cfg: CvConfig, source: CvSource, language: Language) -> None:
+    """Gabarit complet (niveau 2) : contrat vérifié sur le CV fictif puis sur le vrai CV.
+
+    Un gabarit non conforme est refusé, sans repli sur le gabarit livré.
+    """
+    if cv_cfg.template is None and cv_cfg.letter_template is None:
+        return
+    try:
+        fictive = example_cv()
+        if cv_cfg.template is not None:
+            check_cv_template(fictive, language, fictive=True)
+            if not check_cv_template(source, language, fictive=False):
+                typer.echo(
+                    f"avertissement : texte du PDF ({language}) vide ou désordonné ; "
+                    "lisibilité par les ATS à vérifier"
+                )
+            typer.echo(f"gabarit complet ({language}) : contrat 1, quatre modes conformes")
+        if cv_cfg.letter_template is not None:
+            check_letter_template(fictive, language)
+            typer.echo(f"gabarit de lettre ({language}) : conforme")
+    except TemplateError as exc:
+        raise _fail(f"gabarit refusé : {exc}") from None
 
 
 def _check_pinned_fit(source: CvSource, language: Language) -> None:
@@ -220,6 +252,20 @@ def _check_profile_consistency(profile_path: Path | None, source: CvSource) -> N
     typer.echo(f"cohérence avec profile.yaml : {len(divergences)} divergence(s)")
     for line in divergences:
         typer.echo(f"  - {line}")
+
+
+@app.command()
+def template(
+    output: Annotated[
+        Path, typer.Option("--output", help="Dossier de destination (ex. templates/).")
+    ],
+) -> None:
+    """Copie les gabarits de référence (CV, lettre) et le rappel du contrat."""
+    try:
+        written = copy_reference(output)
+    except (TemplateError, OSError) as exc:
+        raise _fail(str(exc)) from None
+    typer.echo(f"{len(written)} fichier(s) écrit(s) dans {output}")
 
 
 @app.command()
