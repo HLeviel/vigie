@@ -192,6 +192,19 @@ def test_strict_schema_of_a_pydantic_model_has_no_bounds() -> None:
     assert schema["required"] == ["items", "score"]
 
 
+def test_strict_schema_keeps_properties_named_like_keywords() -> None:
+    class Titled(BaseModel):
+        title: str | None
+        description: str = Field(description="texte")
+        format: str
+
+    schema = strict_schema(Titled.model_json_schema())
+    assert list(schema["properties"]) == ["title", "description", "format"]
+    assert schema["required"] == ["title", "description", "format"]
+    assert "texte" not in str(schema)  # le mot-clé `description`, lui, est retiré
+    assert schema["properties"]["title"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+
+
 # --- inline_refs ---------------------------------------------------------------------------------
 
 

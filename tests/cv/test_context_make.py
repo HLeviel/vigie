@@ -111,13 +111,25 @@ def test_context_contains_what_the_spec_lists_and_never_the_identity(env: dict[s
         "client",
         "start",
         "end",
-        "title",
+        "titles",
         "summary",
         "bullets",
         "skills",
         "lines",
     } <= set(first)
     assert {r["relevance"]["rank"] for r in ctx["achievements"]} == set(range(1, 18))
+    assert all("title" not in a and "title_lines" not in a for a in ctx["achievements"])
+    rag = next(a for a in ctx["achievements"] if a["id"] == "ach.alpha-rag")
+    # le défaut d'abord (son `id` est celui de l'accomplissement), puis les alternatifs
+    assert [t["id"] for t in rag["titles"]] == [
+        "ach.alpha-rag",
+        "ach.alpha-rag.t-assistant",
+        "ach.alpha-rag.t-search",
+    ]
+    assert rag["titles"][0]["text"] == "Moteur de recherche documentaire RAG"
+    assert all(isinstance(t["lines"], int) and t["lines"] >= 1 for t in rag["titles"])
+    plain = next(a for a in ctx["achievements"] if a["id"] == "ach.gamma-forecast")
+    assert [t["id"] for t in plain["titles"]] == ["ach.gamma-forecast"]
     budget = ctx["budget"]
     assert budget["lines"] == 59 and budget["section_cost_lines"] == 3  # activités déduites
     shown = budget["base_selection"]["key_achievements"] + budget["base_selection"]["achievements"]
@@ -407,3 +419,9 @@ def test_a_rejected_uid_is_never_echoed(env: dict[str, Any], command: str) -> No
 def test_make_accepts_a_uid_after_the_options_separator(env: dict[str, Any]) -> None:
     result = _make_after_separator(env, uid_of(env))
     assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("command", ["make", "context"])
+def test_a_well_formed_but_unknown_uid_is_not_found(env: dict[str, Any], command: str) -> None:
+    result = _make_after_separator(env, "adzuna:inconnu", command)
+    assert result.exit_code == 1 and "offre introuvable dans la base" in result.output

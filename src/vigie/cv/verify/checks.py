@@ -47,6 +47,7 @@ HEADLINE = "Titre"
 LENGTH = "Longueur"
 PINS = "Épingles"
 BULLETS = "Puces"
+TITLES = "Intitulés"
 
 OFFER_SOURCE = "offer"
 MAX_EXPERIENCE_WORDS = 25
@@ -166,10 +167,16 @@ class _Verifier:
         start = "" if item.start == UNKNOWN_MONTH else item.start[:4]
         years = f"{start} {item.end[:4] if item.end else ''}"
         bullets = [part for bullet in item.bullets for part in (bullet.text, bullet.text_en or "")]
+        # Tous les intitulés (par défaut et alternatifs) sont des faits de l'accomplissement.
+        titles = [
+            item.title,
+            item.title_en or "",
+            *(part for alt in item.alt_titles for part in (alt.text, alt.text_en or "")),
+        ]
         text = " ".join(
             part
             for part in (
-                item.title,
+                *titles,
                 item.summary,
                 item.summary_en or "",
                 *bullets,
@@ -364,6 +371,10 @@ class _Verifier:
             if words > longest:  # condensation libre, mais jamais plus longue que sa source
                 self.reject(f"{path}.summary", LENGTH, f"{words} mots > {longest}")
             self.check_text(f"{path}.summary", summary, self.achievement_facts(item))
+        allowed = {item.id, *(alt.id for alt in item.alt_titles)}
+        if choice.title is not None and choice.title not in allowed:
+            # `null` ou un `id` de cet accomplissement ; jamais celui d'un autre, ni un inconnu
+            self.reject(f"{path}.title", TITLES, choice.title)
         self.check_bullets(path, choice, item)
 
     def check_bullets(self, path: str, choice: AchievementChoice, item: Achievement) -> None:

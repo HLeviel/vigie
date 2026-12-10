@@ -283,7 +283,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.14
+  VIGIE_REF: v0.8.15
 ```
 
 Seules les deux dernières releases restent installables : `cleanup-releases.yml` du dépôt public supprime les autres avec leur tag (spec radar 1.6, section 14). Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -402,6 +402,22 @@ la cause (code HTTP et paramètres exigés), jamais une offre. Avec un autre mod
 4. Télécharger l'artefact `cv` (PDF, Markdown, `brouillon.json`, `rapport.json`, et sans LLM `contexte.json` : le contexte complet,
    non tronqué, que le LLM recevrait), conservé 1 jour,
    visible des seuls collaborateurs du dépôt privé. Les journaux ne montrent que des compteurs.
+
+Intitulés multiples (spec cv 1.10) : dans `profile/cv.yaml`, un accomplissement peut avoir, en plus de
+son `title` (par défaut, obligatoire) et de `title_en` (facultatif), des `alt_titles` facultatifs :
+
+```yaml
+    title: "Moteur de recherche documentaire RAG"
+    title_en: "RAG document search engine"
+    alt_titles:
+      - id: ach.alpha-rag.t-assistant        # unique dans tout le fichier ; préfixer par l'id de l'accomplissement
+        text: "Assistant IA pour la documentation technique"
+        text_en: "AI assistant for technical documentation"   # facultatif
+```
+
+Le LLM choisit l'un de ces intitulés selon l'offre ; il n'en écrit jamais. **Chaque intitulé doit être
+vrai** : ce sont des façons différentes de nommer le même accomplissement, pas des variantes
+embellies. Sans LLM, c'est l'intitulé par défaut qui s'applique.
 
 Évaluation (spec cv, section 13) : copier aussi `cv-eval.yml`, puis Actions > `cv-eval` > Run workflow.
 Il exécute `vigie cv eval` (sans entrée : les variantes et les modèles viennent de `config/radar.yaml`)

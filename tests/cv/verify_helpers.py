@@ -43,7 +43,7 @@ def pick(source: str, summary: str | None = None) -> dict[str, Any]:
     """Choix d'un accomplissement : résumé (condensé ou source) et toutes ses puces, sources."""
     item = next((a for a in CV.achievements if a.id == source), None)
     bullets = [{"source": b.id, "text": None} for b in item.bullets] if item else []
-    return {"source": source, "summary": summary, "bullets": bullets}
+    return {"source": source, "title": None, "summary": summary, "bullets": bullets}
 
 
 def with_text(source: str, text: str, key: bool = False) -> Draft:

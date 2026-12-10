@@ -89,7 +89,7 @@ def test_title_line_shows_title_client_and_dates_in_both_languages() -> None:
 
 
 def with_bullets(*bullets: dict[str, Any], summary: str | None = None) -> Any:
-    choice = {"source": RAG, "summary": summary, "bullets": list(bullets)}
+    choice = {"source": RAG, "title": None, "summary": summary, "bullets": list(bullets)}
     return draft(achievements=[choice])
 
 

@@ -202,7 +202,7 @@ def _placed_view(
     cv: CvSource, item: Achievement, placed: Placed, language: Language
 ) -> AchievementView:
     """Ce qui est affiché : résumé (condensé ou source) et puces gardées, dans l'ordre saisi."""
-    view = achievement_view(cv, item, language)
+    view = achievement_view(cv, item, language, placed.title)
     sources = {bullet.id: bullet for bullet in view.bullets}
     bullets = tuple(
         BulletView(bullet_id, text if text is not None else sources[bullet_id].text)

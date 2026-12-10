@@ -8,6 +8,7 @@ from vigie.match.profile import load_profile_file
 ROOT = Path(__file__).parents[2]
 EXAMPLE_CV = ROOT / "config" / "cv.example.yaml"
 EXAMPLE_PROFILE = ROOT / "config" / "profile.example.yaml"
+OLD_FORMAT_HASH = "cd3a095bc0e7ee6b342f068d0ed1f46674c9d6a46597ab44ebbc1b36a1139558"
 
 MINIMAL = """
 identity: {name: "A B", headline: "Dév"}
@@ -221,3 +222,73 @@ def test_hash_ignores_the_spelling_of_skills() -> None:
 def test_skill_group_items_must_be_a_list() -> None:
     with pytest.raises(CvSourceError, match="skills_groups"):
         load_cv_text(MINIMAL.replace("items: [Python, RAG]", "items: Python"))
+
+
+# --- intitulés multiples (spec 1.10) --------------------------------------------------------------
+
+
+def _with_alt(extra: str = "") -> str:
+    alt = f'    alt_titles:\n      - id: ach.alpha-eval.t-x\n        text: "Autre"\n{extra}'
+    marker = "    summary: \"Mise en place d'un jeu d'évaluation"
+    return EXAMPLE_CV.read_text().replace(marker, alt + marker, 1)
+
+
+def test_example_has_alternative_titles_and_english_titles() -> None:
+    cv = load_cv_file(EXAMPLE_CV)
+    with_alt = [item for item in cv.achievements if item.alt_titles]
+    assert 3 <= len(with_alt) <= 4
+    assert all(item.title_en for item in with_alt)
+    assert any(alt.text_en for item in with_alt for alt in item.alt_titles)
+
+
+def test_title_ids_are_unique_in_the_whole_file() -> None:
+    text = EXAMPLE_CV.read_text().replace("ach.alpha-rag.t-search", "ach.alpha-agent")
+    with pytest.raises(CvSourceError, match="identifiants non uniques"):
+        load_cv_text(text)
+    with pytest.raises(CvSourceError, match="identifiants non uniques"):
+        load_cv_text(
+            EXAMPLE_CV.read_text().replace("ach.alpha-rag.t-search", "ach.alpha-rag.t-assistant")
+        )
+
+
+def test_title_texts_are_cleaned_and_must_not_be_empty() -> None:
+    cv = load_cv_text(
+        EXAMPLE_CV.read_text().replace(
+            '"Recherche sémantique sur 40 000 documents"', '"  Recherche   sémantique "'
+        )
+    )
+    rag = next(item for item in cv.achievements if item.id == "ach.alpha-rag")
+    assert rag.alt_titles[1].text == "Recherche sémantique"
+    for bad in (
+        '"Recherche sémantique sur 40 000 documents"',
+        '"Moteur de recherche documentaire RAG"',
+    ):
+        with pytest.raises(CvSourceError):
+            load_cv_text(EXAMPLE_CV.read_text().replace(bad, '"   "', 1))
+
+
+def test_alt_title_rejects_unknown_fields_and_bad_ids() -> None:
+    with pytest.raises(CvSourceError):
+        load_cv_text(_with_alt(extra="        texte: x\n"))
+    with pytest.raises(CvSourceError):
+        load_cv_text(_with_alt().replace("ach.alpha-eval.t-x", "Mauvais Id"))
+
+
+def test_titles_change_the_hash() -> None:
+    base = load_cv_text(EXAMPLE_CV.read_text())
+    text = EXAMPLE_CV.read_text()
+    for old, new in (
+        ("Recherche sémantique sur 40 000", "Recherche sur 40 000"),
+        ('"RAG document search engine"', '"RAG search"'),
+    ):
+        assert load_cv_text(text.replace(old, new)).cv_hash != base.cv_hash
+
+
+def test_absent_or_empty_titles_keep_the_hash_of_the_old_format() -> None:
+    plain = load_cv_text(EXAMPLE_CV.read_text())
+    for item in plain.achievements:
+        item.alt_titles, item.title_en = [], None
+    data = plain.normalized_content()
+    assert all("alt_titles" not in a and "title_en" not in a for a in data["achievements"])
+    # Empreinte d'un CV sans intitulé supplémentaire (valeur calculée avant la spec 1.10).
+    assert plain.cv_hash == OLD_FORMAT_HASH
