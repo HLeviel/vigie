@@ -177,6 +177,22 @@ def achievement_summary(item: Achievement, language: Language) -> str:
     return item.summary_en if language == "en" and item.summary_en else item.summary
 
 
+def title_choices(item: Achievement, language: Language) -> list[tuple[str, str]]:
+    """Intitulés d'un accomplissement (``id``, texte affiché), le défaut d'abord (son ``id`` est
+    celui de l'accomplissement) ; l'anglais utilise ``title_en`` / ``text_en`` s'ils existent."""
+    default = item.title_en if language == "en" and item.title_en else item.title
+    return [
+        (item.id, default),
+        *((a.id, a.text_en if language == "en" and a.text_en else a.text) for a in item.alt_titles),
+    ]
+
+
+def title_text(item: Achievement, title_id: str | None, language: Language) -> str:
+    """Intitulé affiché pour ``title_id`` (``None`` : le défaut) ; ``KeyError`` s'il est inconnu."""
+    wanted = item.id if title_id is None else title_id
+    return dict(title_choices(item, language))[wanted]
+
+
 def bullet_text(item: Bullet, language: Language) -> str:
     """Puce dans la langue demandée : ``text_en`` en priorité pour l'anglais."""
     return item.text_en if language == "en" and item.text_en else item.text
@@ -212,6 +228,7 @@ def _part(kind: Literal["title", "summary", "bullet"], **data: str | None) -> Pa
             "key": key,
             "kind": kind,
             "title": None,
+            "title_id": None,
             "client": None,
             "dates": None,
             "body": None,
@@ -231,6 +248,7 @@ class AchievementView:
     dates: str
     summary: str
     bullets: tuple[BulletView, ...] = ()
+    title_id: str | None = None  # intitulé affiché : ``None`` ou ``id`` : le défaut
 
     def as_data(self) -> dict[str, Any]:
         return {
@@ -243,7 +261,13 @@ class AchievementView:
         }
 
     def title_part(self) -> Part:
-        return _part("title", title=self.title, client=self.client, dates=self.dates)
+        return _part(
+            "title",
+            title=self.title,
+            title_id=self.title_id or self.id,
+            client=self.client,
+            dates=self.dates,
+        )
 
     def parts(self) -> list[Part]:
         """Parties affichées, dans l'ordre : la hauteur de l'accomplissement est leur somme."""
@@ -254,14 +278,18 @@ class AchievementView:
         ]
 
 
-def achievement_view(cv: CvSource, item: Achievement, language: Language) -> AchievementView:
+def achievement_view(
+    cv: CvSource, item: Achievement, language: Language, title_id: str | None = None
+) -> AchievementView:
+    """Vue d'un accomplissement ; ``title_id`` choisit un intitulé (``None`` : le défaut)."""
     return AchievementView(
         item.id,
-        item.title,
+        title_text(item, title_id, language),
         item.client,
         achievement_dates(item.start, item.end, language),
         achievement_summary(item, language),
         tuple(BulletView(b.id, bullet_text(b, language)) for b in item.bullets),
+        None if title_id in (None, item.id) else title_id,
     )
 
 

@@ -6,9 +6,10 @@ import pytest
 from pypdf import PdfReader
 
 from vigie.cv import measure as measure_module
-from vigie.cv.measure import LinesCache, measure
+from vigie.cv.measure import LinesCache, measure, measure_views
 from vigie.cv.render import (
     RenderError,
+    achievement_view,
     all_views,
     build_inputs,
     compile_pdf,
@@ -272,3 +273,58 @@ def test_unreadable_budget_or_height_entries_are_measured_again(tmp_path: Path) 
     again = measure(CV, "fr", LinesCache(path))
     assert again.measured == 17 and again.heights == first.heights
     assert again.budget == first.budget
+
+
+# --- intitulés multiples (spec 1.10) --------------------------------------------------------------
+
+LONG_ALT = " ".join(["intitulé"] * 40)
+TITLES_CV = load_cv_text(
+    "identity: {name: A, headline: B}\n"
+    "career: [{id: j, title: T, employer: E, start: 2020-01}]\n"
+    "achievements:\n"
+    "  - id: a\n    job: j\n    start: 2020-02\n    title: Court\n    title_en: Short\n"
+    "    summary: Résumé\n"
+    "    alt_titles:\n"
+    f"      - {{id: a.long, text: '{LONG_ALT}'}}\n"
+    "      - {id: a.court, text: Autre, text_en: Other}\n"
+)
+
+
+def test_title_line_is_measured_for_every_title() -> None:
+    result = measure(TITLES_CV, "fr")
+    assert set(result.title_lines) == {"a", "a.long", "a.court"}
+    assert result.title_lines["a"] == result.title_lines["a.court"] == 1
+    assert result.title_lines["a.long"] > 1
+    # le CV complet, `lines` et la sélection de base utilisent l'intitulé par défaut
+    assert result.parts["a"].title == result.title_lines["a"]
+    assert [v.title for v in all_views(TITLES_CV, "fr")] == ["Court"]
+    assert [v.title for v in all_views(TITLES_CV, "en")] == ["Short"]
+
+
+def test_a_draft_title_is_measured_in_the_achievement_height() -> None:
+    item = TITLES_CV.achievements[0]
+    default = achievement_view(TITLES_CV, item, "fr")
+    long = achievement_view(TITLES_CV, item, "fr", "a.long")
+    assert long.title == LONG_ALT and long.id == "a" and long.title_id == "a.long"
+    assert achievement_view(TITLES_CV, item, "fr", "a").title_id is None
+    short = measure_views(TITLES_CV, "fr", [default]).heights["a"]
+    assert measure_views(TITLES_CV, "fr", [long]).heights["a"] > short
+
+
+def test_title_cache_key_depends_on_title_id_text_and_language() -> None:
+    item = TITLES_CV.achievements[0]
+    keys = {
+        achievement_view(TITLES_CV, item, "fr").title_part().key,
+        achievement_view(TITLES_CV, item, "en").title_part().key,
+        achievement_view(TITLES_CV, item, "fr", "a.court").title_part().key,
+        achievement_view(TITLES_CV, item, "en", "a.court").title_part().key,
+        achievement_view(TITLES_CV, item, "fr", "a.long").title_part().key,
+    }
+    assert len(keys) == 5
+
+
+def test_alternative_titles_are_cached(tmp_path: Path) -> None:
+    cache = LinesCache(tmp_path / "c.json")
+    first = measure(TITLES_CV, "fr", cache)
+    again = measure(TITLES_CV, "fr", LinesCache(tmp_path / "c.json"))
+    assert first.measured == 1 and again.measured == 0 and again.title_lines == first.title_lines

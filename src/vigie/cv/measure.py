@@ -26,11 +26,13 @@ from vigie.cv.render import (
     Language,
     Part,
     RenderError,
+    achievement_view,
     activities_texts,
     all_views,
     build_inputs,
     query_marks,
     template_version,
+    title_choices,
 )
 from vigie.cv.source import CvSource
 from vigie.files import replace_private
@@ -99,6 +101,9 @@ class Measures:
     cached: int  # accomplissements dont toutes les parties étaient en cache
     measured: int  # accomplissements dont au moins une partie a été mesurée par Typst
     parts: dict[str, PartLines] = field(default_factory=dict)
+    # `id` d'intitulé (défaut : `id` de l'accomplissement) → lignes de sa ligne de titre ; rempli
+    # par ``measure`` (tous les intitulés), pas par la mesure d'un brouillon.
+    title_lines: dict[str, int] = field(default_factory=dict)
 
 
 class LinesCache:
@@ -169,7 +174,7 @@ def _budget_key(cv: CvSource, language: Language, version: str) -> str:
 
 def measure(cv: CvSource, language: Language, cache: LinesCache | None = None) -> Measures:
     """Lignes de chaque accomplissement du CV et budget de la page 2, dans la langue demandée."""
-    return measure_views(cv, language, all_views(cv, language), cache)
+    return measure_views(cv, language, all_views(cv, language), cache, all_titles=True)
 
 
 def measure_views(
@@ -177,12 +182,25 @@ def measure_views(
     language: Language,
     views: list[AchievementView],
     cache: LinesCache | None = None,
+    *,
+    all_titles: bool = False,
 ) -> Measures:
     """Mesure des accomplissements donnés (texte source ou condensé, puces gardées) : chaque partie
-    distincte est mesurée une fois, la hauteur d'un accomplissement est la somme de ses parties."""
+    distincte est mesurée une fois, la hauteur d'un accomplissement est la somme de ses parties.
+    Avec ``all_titles``, la ligne de titre de **chaque** intitulé (par défaut et alternatifs) est
+    aussi mesurée : sa hauteur dépend de l'intitulé choisi (section 3)."""
     cache = cache or LinesCache(None)
     version = template_version()
     parts = {part.key: part for view in views for part in view.parts()}
+    title_parts: dict[str, Part] = {}
+    if all_titles:
+        by_id = {item.id: item for item in cv.achievements}
+        for view in views:
+            item = by_id[view.id]
+            for title_id, _ in title_choices(item, language):
+                variant = achievement_view(cv, item, language, title_id).title_part()
+                title_parts[title_id] = variant
+                parts.setdefault(variant.key, variant)
     known = {key: cache.height(_part_key(part, language, version)) for key, part in parts.items()}
     budget = cache.budget(_budget_key(cv, language, version))
     missing = [parts[key] for key, value in known.items() if value is None]
@@ -233,4 +251,8 @@ def measure_views(
             own[1],
             {bullet.id: count for bullet, count in zip(view.bullets, own[2:], strict=True)},
         )
-    return Measures(heights, lines, budget, len(views) - measured, measured, details)
+    title_lines = {
+        title_id: budget.lines_for(float(known[part.key] or 0.0))
+        for title_id, part in title_parts.items()
+    }
+    return Measures(heights, lines, budget, len(views) - measured, measured, details, title_lines)
