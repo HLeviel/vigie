@@ -8,13 +8,15 @@ import hashlib
 from dataclasses import dataclass
 from typing import Literal
 
+from vigie.match.embedders.base import Embedder
 from vigie.match.profile import Profile
 from vigie.radar.models import Offer
 from vigie.radar.normalize import normalize_spaces, strip_invisible
 
-# Limite de longueur provisoire, en caractères : la vraie limite dépend du modèle d'embedding, qui
-# sera choisi par l'évaluation (M2). Elle est passée explicitement quand elle est connue.
-DEFAULT_MAX_CHARS = 2000
+# Chaque fournisseur déclare la limite de son modèle en jetons (``Embedder.max_tokens``, section 4
+# de la spec) ; le texte est tronqué en caractères, à raison de 4 caractères par jeton (estimation
+# usuelle, décision à confirmer : voir l'issue à-vérifier).
+CHARS_PER_TOKEN = 4
 
 # Une description plus courte rend le score peu fiable (section 4 : confiance « faible »).
 LOW_CONFIDENCE_CHARS = 300
@@ -33,12 +35,17 @@ def truncate(text: str, max_chars: int) -> str:
     return text[:max_chars].rstrip()
 
 
+def max_chars_for(embedder: Embedder) -> int:
+    """Longueur maximale en caractères d'un texte pour ce fournisseur (limite déclarée)."""
+    return embedder.max_tokens * CHARS_PER_TOKEN
+
+
 def text_hash(text: str) -> str:
     """Empreinte du texte exact envoyé au modèle : sert de clé de cache."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def offer_text(offer: Offer, max_chars: int = DEFAULT_MAX_CHARS) -> str:
+def offer_text(offer: Offer, max_chars: int) -> str:
     """``titre + entreprise + description``, nettoyé puis tronqué."""
     parts = [offer.title, offer.company or "", offer.description]
     text = clean_text(" . ".join(part for part in (clean_text(p) for p in parts) if part))
@@ -64,7 +71,7 @@ class ProfileText:
     index: int  # rang parmi les textes de même nature (0 pour le résumé)
 
 
-def profile_texts(profile: Profile, max_chars: int = DEFAULT_MAX_CHARS) -> list[ProfileText]:
+def profile_texts(profile: Profile, max_chars: int) -> list[ProfileText]:
     """Textes du profil : ``summary``, chaque expérience, une ligne par rôle cible.
 
     Le propriétaire contient l'empreinte du profil : un changement de profil donne d'autres

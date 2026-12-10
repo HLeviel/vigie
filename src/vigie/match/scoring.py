@@ -23,6 +23,7 @@ from vigie.match.text import (
     Confidence,
     ProfileText,
     clean_text,
+    max_chars_for,
     offer_confidence,
     profile_texts,
 )
@@ -148,7 +149,7 @@ class Scorer:
         recorder: UsageRecorder | None = None,
     ) -> "Scorer":
         """Plonge les textes du profil (avec cache) et retire ceux des anciennes versions."""
-        texts = profile_texts(profile)
+        texts = profile_texts(profile, max_chars_for(embedder))
         vectors, _ = embed_cached(
             embedder, store, [(t.owner, t.text) for t in texts], "query", now, recorder
         )

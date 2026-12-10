@@ -9,9 +9,10 @@ from vigie.match.embedders.base import Kind
 class FakeEmbedder:
     """Vecteurs dérivés du SHA-256 du texte ; compte les appels et les textes reçus."""
 
-    def __init__(self, name: str = "fake:test", dim: int = 8) -> None:
+    def __init__(self, name: str = "fake:test", dim: int = 8, max_tokens: int = 512) -> None:
         self.name = name
         self.dim = dim
+        self.max_tokens = max_tokens
         self.calls: list[tuple[list[str], Kind]] = []
 
     @property

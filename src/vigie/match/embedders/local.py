@@ -38,6 +38,10 @@ class LocalEmbedder:
         if not isinstance(dim, int) or dim <= 0:
             raise EmbedderError("dimension du modèle local inconnue")
         self.dim = dim
+        limit = getattr(self._model, "max_seq_length", None)
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+            raise EmbedderError("limite de longueur du modèle local inconnue")
+        self.max_tokens = limit  # ``max_seq_length`` de sentence-transformers, en jetons
         self._prefixes = _E5_PREFIX if "e5" in model.lower() else {"query": "", "document": ""}
 
     def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:

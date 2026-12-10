@@ -39,6 +39,7 @@ def test_build_embedder_uses_the_registry(monkeypatch: pytest.MonkeyPatch) -> No
 class FakeModel:
     def __init__(self, dim: int = 3) -> None:
         self.dim = dim
+        self.max_seq_length: Any = 512
         self.seen: list[list[str]] = []
         self.options: dict[str, Any] = {}
 
@@ -87,6 +88,25 @@ def test_local_rejects_an_unknown_dimension() -> None:
 
     with pytest.raises(EmbedderError):
         LocalEmbedder("m", lambda _m: NoDim())
+
+
+@pytest.mark.parametrize("limit", [None, 0, -1, True, "512"])
+def test_local_refuses_a_model_without_a_known_length_limit(limit: Any) -> None:
+    model = FakeModel()
+    model.max_seq_length = limit
+    with pytest.raises(EmbedderError, match="limite de longueur"):
+        LocalEmbedder("m", lambda _m: model)
+
+
+def test_each_provider_declares_its_token_limit() -> None:
+    from vigie.match.embedders import bedrock, openrouter
+
+    model = FakeModel()
+    model.max_seq_length = 384
+    assert LocalEmbedder("m", lambda _m: model).max_tokens == 384
+    assert bedrock.BedrockEmbedder("cohere.embed-v4", object()).max_tokens == 128_000
+    assert bedrock.MAX_TOKENS == 128_000
+    assert openrouter.MAX_TOKENS == 8_000
 
 
 def test_local_encode_failure_is_a_safe_error() -> None:

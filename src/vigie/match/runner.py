@@ -20,7 +20,7 @@ from vigie.match.llm_stage import LlmReport, llm_key, run_llm_stage
 from vigie.match.profile import Profile, load_profile_file
 from vigie.match.scoring import Scorer, scoring_key
 from vigie.match.store import EmbeddingCallStore, EmbeddingStore, ScoreStore, ScoringKey
-from vigie.match.text import offer_owner, offer_text
+from vigie.match.text import max_chars_for, offer_owner, offer_text
 from vigie.radar.models import SourceReport
 from vigie.radar.store import Store
 from vigie.settings import Settings
@@ -193,7 +193,7 @@ def _run(
     vectors, _ = embed_cached(
         embedder,
         embeddings,
-        [(offer_owner(o), offer_text(o)) for o in needs],
+        [(offer_owner(o), offer_text(o, max_chars_for(embedder))) for o in needs],
         "document",
         now,
         recorder,
