@@ -1,7 +1,7 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.8, 10 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
-> Prérequis : `docs/specs/radar.md` (1.6) et `docs/specs/match.md` (1.5). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
+> Version 1.9, 10 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Prérequis : `docs/specs/radar.md` (1.7) et `docs/specs/match.md` (1.5). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque ou un modèle ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
@@ -378,12 +378,12 @@ cv:
 - émettre, sous l'étiquette `<m>`, les mêmes marques que le gabarit de référence : `part` (hauteur de chaque partie), `budget` (hauteurs disponibles, espacements, titre de section, activités, ligne de corps), `placed` (page de chaque accomplissement), `page1-end` (avec `overflow-pt` facultatif), `end` (nombre de pages, place libre) ;
 - garder chaque accomplissement insécable et la page 2 commencée par un saut de page.
 - **Gabarit de lettre** : il déclare aussi le contrat 1 ; aucune marque n'est exigée (#73).
-- `vigie cv template --output DIR` copie `cv.typ`, `letter.typ` et un `README.md` rappelant le contrat ; il n'écrase jamais un fichier. Un gabarit copié n'a plus de lien avec la version du paquet : seul le numéro de contrat est contrôlé.
+- `vigie cv template --output DIR` copie `cv.typ`, `letter.typ` et un `README.md` rappelant le contrat, en mode 0600 ; il n'écrase jamais un fichier (écriture exclusive). Un gabarit copié n'a plus de lien avec la version du paquet : seul le numéro de contrat est contrôlé.
 
 **Contrôles** :
 - Quand un gabarit complet est réglé, `vigie cv check` le compile sur le CV fictif (copie de `config/cv.example.yaml` livrée dans le paquet : `src/vigie/cv/templates/cv.example.yaml`) puis sur le vrai `cv.yaml`, dans les quatre modes, et vérifie la présence et la forme de chaque marque ; il compile le gabarit de lettre sur le CV fictif et refuse un PDF sans texte. Un gabarit non conforme est **refusé** (code 1) : pas de repli silencieux sur le gabarit livré. Le gabarit livré, couvert par les tests, n'est pas recompilé dans les quatre modes par `check` (#74). Les messages d'erreur de Typst ne sont repris que pour le CV fictif.
 - La **version du gabarit** (clé du cache de mesure) devient l'empreinte du gabarit choisi, du thème et des polices de `fonts_dir` : changer l'un d'eux recalcule les mesures.
-- Compilation avec `ignore_system_fonts=True` et `font_paths` limité à `fonts_dir` : rendu identique en local et dans GitHub Actions. Racine Typst limitée au dossier du gabarit : un gabarit ne peut lire aucun autre fichier de `vigie-run`.
+- Compilation avec `ignore_system_fonts=True` et `font_paths` limité à `fonts_dir` : rendu identique en local et dans GitHub Actions. Racine Typst limitée au dossier du gabarit : un gabarit ne peut lire aucun autre fichier de `vigie-run`. Pour que ce soit vrai, un gabarit complet (`template` ou `letter_template`) est **refusé** si son dossier, sous-dossiers compris, contient le fichier de configuration ou `cv.source` (chemins résolus) : il doit vivre dans un dossier dédié, par exemple `templates/`. Contrôle fait à chaque commande `cv`.
 - La lisibilité par les ATS (une colonne, texte sélectionnable) relève de l'auteur d'un gabarit complet ; `check` signale seulement, par un avertissement, un PDF dont le texte extrait est vide ou désordonné : le nom, l'intitulé du premier emploi et le titre du premier accomplissement doivent apparaître dans cet ordre (critère jamais essayé sur un vrai gabarit : #85).
 
 ## 9. Fournisseur LLM
@@ -394,7 +394,7 @@ cv:
 - **Boucle d'outil** (remplace la boucle de correction de la 1.3) : le LLM reçoit le contexte et deux outils, déclarés dans `tools` avec des schémas stricts (générés depuis pydantic, `$ref` résolus) :
   - `verifier_brouillon(brouillon)` : exécute `verify` (mise en page comprise) et renvoie `{ok, rejets: [{chemin, contrôle, élément}], lignes_en_trop: {page1, page2}, free_lines, lignes: {id: lignes mesurées}}`, `page1` et `page2` en nombres de lignes (`page1` mesuré par `overflow-pt`, section 8). Jamais de texte de l'offre ni de `cv.yaml` dans la réponse ;
   - `soumettre_brouillon(brouillon)` : rend la version finale et termine la boucle.
-- `tool_choice: "required"` : chaque tour est un appel d'outil ; `provider.require_parameters: true` limite les fournisseurs à ceux qui gèrent les outils. Un modèle sans appel d'outils est refusé **à l'exécution** (`check` ne fait aucun appel réseau) : erreur claire nommant les paramètres. Tout code HTTP 4xx autre que 401, 402, 403 et 429 est lu comme « paramètres non gérés » (code réel non vérifié : #77).
+- `tool_choice: "required"` : chaque tour est un appel d'outil ; `provider.require_parameters: true` limite les fournisseurs à ceux qui gèrent les outils. Un modèle sans appel d'outils est refusé **à l'exécution** (`check` ne fait aucun appel réseau) : erreur claire nommant les paramètres. Tout code HTTP final 4xx ou 5xx autre que 401, 402, 403 et 429 (un 5xx après les nouvelles tentatives du client) est lu comme « paramètres non gérés », comme dans `match` (code réel non vérifié : #77).
 - Limites : `cv.llm.max_tool_calls` appels de vérification (défaut 4) et `cv.llm.max_total_tokens` jetons cumulés (défaut 40 000), contrôlés avant chaque appel (le dernier appel peut dépasser la limite). Au plus `max_tool_calls + 3` tours (trois tours perdus au plus : réponse illisible, sans outil, arguments invalides) ; une fois la limite atteinte, l'outil de vérification n'est plus déclaré. Au-delà, ou si le modèle ne soumet rien, le brouillon vérifié qui a le moins de rejets est retenu (le plus récent à égalité) ; s'il n'y en a aucun, repli sur la sélection sans LLM. Le brouillon soumis est vérifié une fois de plus, hors quota, pour le rapport. Puis échec fermé (section 7) dans tous les cas.
 - Une réponse coupée par `max_tokens` est une erreur (pas de nouvel essai, pas de repli silencieux).
 - **Lettre** : seconde requête, en `response_format` strict, avec une boucle de correction (rejets du vérificateur, « Structure », « Formules ») de `cv.llm.max_tool_calls` tours au plus ; elle reçoit le contexte et les `id` retenus par le CV.
@@ -471,7 +471,7 @@ Entièrement **fictif** et public, **livré dans le paquet** (`src/vigie/cv/eval
 Workflow `examples/vigie-run/.github/workflows/cv-make.yml` :
 - déclenchement `workflow_dispatch` avec l'entrée `uid` (copiée depuis le digest) ;
 - environnement `radar`, état S3 en lecture seule, installation de la version taguée comme les autres workflows ;
-- `vigie cv make "$UID"` ; l'`uid` passe par une variable d'environnement, jamais interpolé directement dans le script ;
+- `vigie cv make --config config/radar.yaml --output out/cv -- "$UID_OFFER"` : l'`uid` passe par une variable d'environnement, jamais interpolé directement dans le script, et après `--`, pour ne jamais être lu comme une option ;
 - entrée « sans LLM » ; le code 6 n'échoue pas le job ;
 - documents publiés en **artifact** conservé 1 jour (`contexte.json` compris sans LLM) ; logs avec compteurs seulement (nombre d'accomplissements, lignes libres, rejets, jetons), jamais le texte.
 
@@ -500,6 +500,8 @@ vigie cv eval    [--config PATH] [--output PATH]                  # rapport d'é
 vigie cv import  FICHIER.pdf --output cv.draft.yaml [--config PATH]  # C4, optionnel
 ```
 `lines`, `full`, `context`, `draft`, `make` et leurs sorties contiennent des données réelles : à n'utiliser qu'en local ou dans `vigie-run`.
+
+**Forme de l'`uid`** (`context`, `draft`, `make`) : `source:identifiant`, sans espace ni caractère de contrôle, sans `-` initial, 300 caractères au plus (la source peut contenir `:`, par exemple `email:linkedin:123`). Sinon code 1, sans afficher la valeur.
 
 ### Import PDF (C4, optionnel)
 `vigie cv import` extrait le texte du PDF (`pypdf`, 10 pages et 40 000 caractères au plus, pas d'OCR), demande au LLM de `cv.llm` (prompt `import_v1`, sortie JSON stricte, `cv.llm.enabled` non exigé) un CV **sans identifiants**, attribue les `id` (`sum.N`, `xp.N`, `job.<employeur>`, `ach.<titre>`, `<ach>.N`, `edu.N`, `cert.N`, `act.N`, doublons suffixés `-2`), valide le résultat par le schéma (erreurs renvoyées au LLM, `cv.llm.max_tool_calls` fois au plus) et écrit un **brouillon** marqué `# À relire` en tête (mode 0600). Il n'écrase jamais un fichier existant (refus avant l'appel, création exclusive). Dates inconnues : `1970-01`. Les nombres absents du PDF sont signalés par un avertissement. Pas d'épingle, de traduction ni de `labels`. Sortie : compteurs seulement. Qualité sur un vrai CV non vérifiée (#83). Le résultat n'est utilisable qu'après relecture humaine, puisque ce brouillon devient lui-même la source de vérité.
@@ -598,6 +600,7 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 
 ## Journal des modifications
 
+- **1.9** (10 décembre 2026) : durcissement de sécurité (0.8.12, PR #96) : gabarit complet refusé si son dossier contient la configuration ou `cv.source` ; gabarits copiés en 0600 et sans écrasement ; forme de l'`uid` contrôlée par `context`, `draft` et `make` ; `uid` après `--` dans `cv-make.yml`. Correction : « paramètres non gérés » vaut aussi pour un 5xx final (#91).
 - **1.8** (10 décembre 2026) : mise à jour sur le code existant (0.8.10), sans changement de comportement voulu. Contrôle LLM optionnel déclaré non implémenté, avec avertissement (#62) ; `max_tokens` 8000 par défaut et valeurs de `vigie-run`, `cv.evaluation.models`, `contexte.json` (#64) ; noms réels des prompts (#65) ; jeu d'évaluation et CV fictif livrés dans le paquet (#66) ; `rapport.json` limité à `render` et `make` (#68) ; formations et certifications retirées dans l'ordre inverse de citation (#69) ; options `--config` et `--db` réelles de la CLI (#70) ; thème de la lettre limité à la police (#72) ; contrat du gabarit de lettre (#73) ; contrôle des quatre modes limité aux gabarits complets (#74) ; tous les chemins relatifs au dossier courant (#75) ; `id` inconnu en code 6 (#78) ; `cv_runs` non conservé dans `vigie-run` (#80) ; `overflow-pt` de `page1-end` (#89). Report des décisions des PR cv : contrôle « Titre », règles des sources, de l'offre et des entités du vérificateur, contrôles de la lettre par l'écrivain, échec fermé de la page 1, formules fixes de la lettre, limites de la boucle d'outil, détails de l'import, de l'évaluation, du thème et du cache des mesures. Critères C2 (contrôle LLM) et C3 (deux modèles) signalés non atteints.
 
 - **1.7** (10 décembre 2026) : dates affichées en mois abrégé et année (« janv. 2024 à mars 2025 »), comme le code ; gabarit personnalisable en deux niveaux : thème dans la configuration, ou gabarit complet dans `vigie-run` respectant un contrat versionné, vérifié par `check`.
