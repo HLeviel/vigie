@@ -77,11 +77,11 @@ from vigie.cv.writer import (
 from vigie.exit_codes import EXIT_CONFIG, EXIT_REJECTIONS, EXIT_TYPST
 from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient, Usage
-from vigie.match.cli import _database
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import EmbedderError, build_embedder
 from vigie.match.profile import Profile, ProfileError, load_profile_file
 from vigie.radar.config import DEFAULT_CONFIG_PATH, ConfigError, RadarConfig, resolve_config
+from vigie.radar.database import open_database
 from vigie.radar.store import Store
 from vigie.settings import Settings
 
@@ -324,7 +324,7 @@ def _offer_info(db: Path | None, draft: Draft, *, needed: bool) -> OfferInfo | N
     """Noms propres de l'offre du brouillon ; la base n'est lue que si ``needed``."""
     if not needed:
         return None
-    with _database(db, write=False) as store:
+    with open_database(db, write=False) as store:
         found = store.offers_by_uid([draft.offer_uid])
     if not found:
         raise _fail("offre du brouillon introuvable dans la base")
@@ -497,7 +497,7 @@ def context(
     Préférer `--output` : sans lui, le JSON est écrit sur la sortie standard.
     """
     _, cv_cfg, match_cfg, source = _cv_setup(config)
-    with _database(db, write=False) as store:
+    with open_database(db, write=False) as store:
         prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
     text = json.dumps(prepared.context, ensure_ascii=False, indent=2) + "\n"
     if output is None:
@@ -539,7 +539,7 @@ def draft(
     resolved, cv_cfg, match_cfg, source = _cv_setup(config)
     if not cv_cfg.llm.enabled:
         raise _fail("rédaction LLM désactivée (cv.llm.enabled) ; utiliser `make --no-llm`")
-    with _database(db, write=False) as store:
+    with open_database(db, write=False) as store:
         prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
         offer = prepared.offer
         info = OfferInfo(offer.title, offer.company, offer.location_label)
@@ -614,7 +614,7 @@ def make(
     if letter and not use_llm:
         raise _fail("lettre : exige la rédaction par LLM (cv.llm.enabled, sans --no-llm)")
     want_letter = use_llm and (cv_cfg.letter.enabled if letter is None else letter)
-    with _database(db, write=False) as store:
+    with open_database(db, write=False) as store:
         prepared = _prepare(uid, cv_cfg, match_cfg, source, store)
         offer, draft = prepared.offer, prepared.draft
         info = OfferInfo(offer.title, offer.company, offer.location_label)
