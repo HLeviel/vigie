@@ -10,6 +10,8 @@ from vigie.radar.sources.email_alerts.parsing import (
     normalize_link,
 )
 
+_HOSTS = frozenset({"x.example"})
+
 
 def cards(name: str, key: str) -> list:  # type: ignore[type-arg]
     return extract_cards(html_of(name), SPECS[key])
@@ -136,7 +138,7 @@ def test_same_job_linked_twice_is_one_card() -> None:
         '<div><a href="https://x.example/j/42">Poste</a><p>Acme</p><p>Lyon</p>'
         '<a href="https://x.example/j/42?utm_source=a">Voir l\'offre</a></div>'
     )
-    spec = SenderSpec("x", re.compile(r"x\.example/j/(?P<id>\d+)"))
+    spec = SenderSpec("x", _HOSTS, re.compile(r"/j/(?P<id>\d+)"))
     [card] = extract_cards(html, spec)
     assert (card.key, card.title, card.company, card.location) == ("42", "Poste", "Acme", "Lyon")
 
@@ -146,14 +148,14 @@ def test_generic_anchor_text_falls_back_on_the_card_text() -> None:
         "<div><p>Ingénieur Data</p><p>Acme</p>"
         '<a href="https://x.example/j/7">Voir l\'offre</a></div>'
     )
-    spec = SenderSpec("x", re.compile(r"x\.example/j/(?P<id>\d+)"))
+    spec = SenderSpec("x", _HOSTS, re.compile(r"/j/(?P<id>\d+)"))
     [card] = extract_cards(html, spec)
     assert card.title == "Ingénieur Data"
     assert card.company == "Acme"
 
 
 def test_no_usable_title_skips_the_card() -> None:
-    spec = SenderSpec("x", re.compile(r"x\.example/j/(?P<id>\d+)"))
+    spec = SenderSpec("x", _HOSTS, re.compile(r"/j/(?P<id>\d+)"))
     assert extract_cards('<a href="https://x.example/j/9">Voir</a>', spec) == []
 
 
@@ -162,14 +164,14 @@ def test_two_cards_do_not_mix() -> None:
         '<table><tr><td><a href="https://x.example/j/1">Poste un</a><p>Alpha</p></td></tr></table>'
         '<table><tr><td><a href="https://x.example/j/2">Poste deux</a><p>Beta</p></td></tr></table>'
     )
-    spec = SenderSpec("x", re.compile(r"x\.example/j/(?P<id>\d+)"))
+    spec = SenderSpec("x", _HOSTS, re.compile(r"/j/(?P<id>\d+)"))
     one, two = extract_cards(html, spec)
     assert (one.company, two.company) == ("Alpha", "Beta")
     assert "Poste deux" not in " ".join([one.title, one.company or "", one.description])
 
 
 def test_link_without_id_group_uses_a_hash() -> None:
-    spec = SenderSpec("x", re.compile(r"x\.example/offre/[a-z-]+"))
+    spec = SenderSpec("x", _HOSTS, re.compile(r"/offre/[a-z-]+"))
     html = (
         '<div><a href="https://x.example/offre/poste-a?utm_source=1&trk=2">Poste A</a></div>'
         '<div><a href="https://x.example/offre/poste-b">Poste B</a></div>'
@@ -202,7 +204,57 @@ def test_flat_email_stops_at_the_next_job() -> None:
         '<a href="https://x.example/j/1">Premier poste</a><div>Alpha</div><div>Lyon</div>'
         '<a href="https://x.example/j/2">Second poste</a><div>Beta</div><div>Paris</div>'
     )
-    spec = SenderSpec("x", re.compile(r"x\.example/j/(?P<id>\d+)"))
+    spec = SenderSpec("x", _HOSTS, re.compile(r"/j/(?P<id>\d+)"))
     one, two = extract_cards(html, spec)
     assert (one.company, one.location) == ("Alpha", "Lyon")
     assert (two.company, two.location) == ("Beta", "Paris")
+
+
+# --- liens : https, hôte exact, motif sur le chemin seulement -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sender", "href", "expected"),
+    [
+        ("linkedin", "https://www.linkedin.com/jobs/view/123", "123"),
+        ("linkedin", "https://linkedin.com/comm/jobs/view/titre-456?trk=x", "456"),
+        ("linkedin", "https://LinkedIn.com/jobs/view/789", "789"),
+        ("apec", "https://www.apec.fr/candidat/recherche-emploi.html/emploi/detail-offre/17", "17"),
+        (
+            "wttj",
+            "https://www.welcometothejungle.com/fr/companies/acme/jobs/dev_paris",
+            "dev_paris",
+        ),
+        ("france_travail", "https://candidat.pole-emploi.fr/offres/recherche/detail/AB1", "AB1"),
+    ],
+)
+def test_genuine_links_are_accepted(sender: str, href: str, expected: str) -> None:
+    match = SPECS[sender].match_link(href)
+    assert match is not None
+    assert match.group("id") == expected
+
+
+@pytest.mark.parametrize(
+    ("sender", "href"),
+    [
+        ("linkedin", "http://evil.example/linkedin.com/jobs/view/123"),
+        ("linkedin", "https://evil.example/linkedin.com/jobs/view/123"),
+        ("linkedin", "https://linkedin.com.evil.example/jobs/view/123"),
+        ("linkedin", "https://evil.example/x?u=https://www.linkedin.com/jobs/view/123"),
+        ("linkedin", "https://user@evil.example/jobs/view/123"),
+        ("linkedin", "http://www.linkedin.com/jobs/view/123"),
+        ("linkedin", "javascript:alert(1)//linkedin.com/jobs/view/123"),
+        ("linkedin", "https://www.linkedin.com/x/jobs/view/123"),
+        ("apec", "https://evil-apec.fr/candidat/recherche-emploi.html/emploi/detail-offre/1"),
+        ("wttj", "https://welcometothejungle.com.evil.example/fr/companies/a/jobs/b"),
+        (
+            "france_travail",
+            "https://candidat.francetravail.fr.evil.example/offres/recherche/detail/A",
+        ),
+        ("france_travail", "https://francetravail.fr/offres/recherche/detail/A"),
+        ("linkedin", "https://[::1/jobs/view/1"),
+    ],
+)
+def test_forged_links_are_ignored(sender: str, href: str) -> None:
+    assert SPECS[sender].match_link(href) is None
+    assert extract_cards(f'<a href="{href}">Poste</a>', SPECS[sender]) == []

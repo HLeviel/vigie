@@ -6,5 +6,6 @@ from vigie.radar.sources.email_alerts.parsing import SenderSpec
 
 SPEC = SenderSpec(
     key="linkedin",
-    link_regex=re.compile(r"linkedin\.com/(?:comm/)?jobs/view/(?:[^/?#]*-)?(?P<id>\d+)"),
+    hosts=frozenset({"linkedin.com", "www.linkedin.com"}),
+    path_regex=re.compile(r"/(?:comm/)?jobs/view/(?:[^/?#]*-)?(?P<id>\d+)"),
 )

@@ -20,10 +20,8 @@ from bs4.element import Comment, NavigableString, Tag
 from vigie.radar.normalize import normalize_spaces
 from vigie.radar.sources.email_alerts.parsing import Fields, SenderSpec
 
-LINK = re.compile(
-    r"(?:candidat\.francetravail\.fr|candidat\.pole-emploi\.fr)"
-    r"/offres/recherche/detail/(?P<id>[0-9A-Za-z]+)"
-)
+HOSTS = frozenset({"candidat.francetravail.fr", "candidat.pole-emploi.fr"})
+PATH = re.compile(r"/offres/recherche/detail/(?P<id>[0-9A-Za-z]+)")
 _WORKING_TIME = re.compile(r"^(?:temps (?:plein|partiel)|non renseign[ée])$", re.IGNORECASE)
 _PARTNER = re.compile(r"^cette offre d'emploi est confiée à france travail par\b", re.IGNORECASE)
 _OFFER_NUMBER = re.compile(r"^offre n[°o]\s*\w+$", re.IGNORECASE)
@@ -63,4 +61,4 @@ def parse_card(anchor: Tag, card: Tag) -> Fields | None:
     return Fields(title, company, location, contract, "\n".join(description))
 
 
-SPEC = SenderSpec(key="france_travail", link_regex=LINK, structured=parse_card)
+SPEC = SenderSpec(key="france_travail", hosts=HOSTS, path_regex=PATH, structured=parse_card)
