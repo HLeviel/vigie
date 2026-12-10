@@ -82,9 +82,31 @@ class SenderSpec:
             parts.scheme.lower() != "https"
             or hostname is None
             or hostname.lower() not in self.hosts
+            # Ni identifiants (``user:pw@``), ni port explicite (même vide : ``host:``).
+            or "@" in parts.netloc
+            or ":" in parts.netloc
         ):
             return None
         return self.path_regex.match(parts.path)
+
+    def canonical_link(self, href: str, match: re.Match[str]) -> str:
+        """Lien reconstruit : ``https://<hôte><partie du chemin reconnue>`` et la requête filtrée.
+
+        Tout ce qui suit la partie reconnue du chemin est abandonné, pour qu'un segment ``..`` ou
+        un chemin imité ne mène pas ailleurs sur le site. ``match`` vient de ``match_link(href)``.
+        """
+        parts = urlsplit(href.strip())
+        return normalize_link(
+            urlunsplit(
+                (
+                    "https",
+                    (parts.hostname or "").lower(),
+                    parts.path[: match.end()],
+                    parts.query,
+                    "",
+                )
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -171,7 +193,7 @@ def extract_cards(html: str, spec: SenderSpec) -> list[Card]:
         match = spec.match_link(href)
         if not match:
             continue
-        url = normalize_link(href)
+        url = spec.canonical_link(href, match)
         groups = match.groupdict()
         key = groups.get("id") or hashlib.sha256(url.encode()).hexdigest()[:16]
         grouped.setdefault(key, []).append((anchor, url, match))
