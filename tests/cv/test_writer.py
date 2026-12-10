@@ -14,18 +14,16 @@ from pypdf import PdfReader
 from tests.cv.make_helpers import invoke, prepare_environment
 from tests.cv.verify_helpers import CV, pick
 from tests.cv.verify_helpers import draft as sample_draft
+from vigie.cv.conversation import INVALID_MESSAGE, WriterTruncated, WriterUnavailable
 from vigie.cv.draft_render import LayoutFeedback
 from vigie.cv.schema import Draft, LlmDraft, draft_json_schema, llm_draft_response_schema
 from vigie.cv.store import CvRunStore
 from vigie.cv.verify import Rejection
 from vigie.cv.writer import (
-    INVALID_MESSAGE,
     PROMPT_VERSION,
     SUBMIT_TOOL,
     VERIFY_TOOL,
     Verification,
-    WriterTruncated,
-    WriterUnavailable,
     initial_messages,
     repair_message,
     system_prompt,

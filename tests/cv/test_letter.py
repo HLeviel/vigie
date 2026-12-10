@@ -14,18 +14,15 @@ from pypdf import PdfReader
 from tests.cv.make_helpers import invoke, prepare_environment
 from tests.cv.test_writer import KEY, MODEL, client, reply, sent, submit, written
 from tests.cv.verify_helpers import CV
+from vigie.cv.conversation import INVALID_MESSAGE, WriterNoDraft, WriterTruncated, WriterUnavailable
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem, long_date
 from vigie.cv.schema import LetterParagraph, llm_letter_response_schema
 from vigie.cv.store import CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection
 from vigie.cv.writer import (
-    INVALID_MESSAGE,
     LETTER_PROMPT_VERSION,
     PHRASES_CONTROL,
     STRUCTURE_CONTROL,
-    WriterNoDraft,
-    WriterTruncated,
-    WriterUnavailable,
     forbidden_phrases,
     letter_structure_rejections,
     letter_system_prompt,

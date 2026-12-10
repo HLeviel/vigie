@@ -17,6 +17,7 @@ from typing import Annotated
 import typer
 
 from vigie.cv.config import CvConfig
+from vigie.cv.conversation import WriterError
 from vigie.cv.draft_render import (
     LAYOUT_CONTROL,
     RenderedDraft,
@@ -69,7 +70,6 @@ from vigie.cv.writer import (
     PROMPT_VERSION,
     LetterResult,
     Verification,
-    WriterError,
     WriterResult,
     write_draft,
     write_letter,

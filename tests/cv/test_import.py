@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from tests.cv.test_writer import KEY, MODEL, client, reply
 from tests.cv.verify_helpers import CV
 from vigie.cv import importer
+from vigie.cv.conversation import WriterNoDraft, WriterTruncated
 from vigie.cv.importer import (
     ImportedCv,
     ImportFailed,
@@ -24,7 +25,6 @@ from vigie.cv.importer import (
 )
 from vigie.cv.render import full_cv_pdf
 from vigie.cv.source import load_cv_file
-from vigie.cv.writer import WriterNoDraft, WriterTruncated
 from vigie.llm.openrouter import CHAT_URL
 from vigie.radar.cli import root
 
