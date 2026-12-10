@@ -11,6 +11,7 @@
 - Pas de fichier de décisions dans le dépôt.
 
 ## Règles constantes
+- Chemins de la configuration (`cv.source`, `cv.template`, `match.profile`, `cv.fonts_dir`…) : relatifs au **dossier courant**, la racine de `vigie-run` d'où s'exécutent les workflows.
 - Français, ton sobre ; ne rien inventer (« non vérifié » / « prévu » si ce n'est pas établi).
 - Aucun secret ni donnée personnelle dans le dépôt public ; journaux : compteurs seulement.
 - Qualité avant PR : `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, `uv run pytest`.
