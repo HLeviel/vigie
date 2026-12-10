@@ -419,3 +419,9 @@ def test_a_rejected_uid_is_never_echoed(env: dict[str, Any], command: str) -> No
 def test_make_accepts_a_uid_after_the_options_separator(env: dict[str, Any]) -> None:
     result = _make_after_separator(env, uid_of(env))
     assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("command", ["make", "context"])
+def test_a_well_formed_but_unknown_uid_is_not_found(env: dict[str, Any], command: str) -> None:
+    result = _make_after_separator(env, "adzuna:inconnu", command)
+    assert result.exit_code == 1 and "offre introuvable dans la base" in result.output

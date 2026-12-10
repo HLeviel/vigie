@@ -63,8 +63,8 @@ achievements:                     # accomplissements (page 2) : résumé obligat
     title_en: "RAG document search engine"
     alt_titles:
       - id: ach.alpha-rag.t-assistant
-        text: "Assistant IA pour la documentation technique"
-        text_en: "AI assistant for technical documentation"
+        text: "Assistant de documentation technique"
+        text_en: "Technical documentation assistant"
       - id: ach.alpha-rag.t-search
         text: "Recherche sémantique sur 40 000 documents"
     summary: "Conception d'un moteur RAG sur 40 000 documents techniques."

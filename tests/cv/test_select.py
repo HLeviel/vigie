@@ -256,12 +256,10 @@ def test_embedding_text_includes_every_title_of_the_achievement() -> None:
 
     rag = next(a for a in CV.achievements if a.id == "ach.alpha-rag")
     fr = _embedding_text(rag, "fr")
-    assert fr.startswith(
-        "Moteur de recherche documentaire RAG . Assistant IA pour la documentation"
-    )
+    assert fr.startswith("Moteur de recherche documentaire RAG . Assistant de documentation")
     assert "Recherche sémantique sur 40 000 documents" in fr and rag.summary in fr
     en = _embedding_text(rag, "en")
-    assert en.startswith("RAG document search engine . AI assistant for technical documentation")
+    assert en.startswith("RAG document search engine . Technical documentation assistant")
     # sans intitulé supplémentaire : texte de l'ancien format, donc embedding inchangé
     gamma = next(a for a in CV.achievements if not a.alt_titles and not a.title_en)
     assert _embedding_text(gamma, "fr").startswith(f"{gamma.title} . {gamma.summary}")

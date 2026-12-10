@@ -45,7 +45,7 @@ def test_title_texts_follow_the_language() -> None:
     assert title_choices(item, "fr")[0] == (RAG, "Moteur de recherche documentaire RAG")
     assert title_choices(item, "en") == [
         (RAG, "RAG document search engine"),
-        (T_ASSISTANT, "AI assistant for technical documentation"),
+        (T_ASSISTANT, "Technical documentation assistant"),
         (T_SEARCH, "Recherche sémantique sur 40 000 documents"),  # pas de text_en : texte français
     ]
     assert title_text(item, None, "fr") == "Moteur de recherche documentaire RAG"
@@ -57,9 +57,9 @@ def test_title_texts_follow_the_language() -> None:
     ("language", "title", "expected"),
     [
         ("fr", None, "Moteur de recherche documentaire RAG"),
-        ("fr", T_ASSISTANT, "Assistant IA pour la documentation technique"),
+        ("fr", T_ASSISTANT, "Assistant de documentation technique"),
         ("en", None, "RAG document search engine"),
-        ("en", T_ASSISTANT, "AI assistant for technical documentation"),
+        ("en", T_ASSISTANT, "Technical documentation assistant"),
         ("en", T_SEARCH, "Recherche sémantique sur 40 000 documents"),
     ],
 )
