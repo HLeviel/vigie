@@ -523,7 +523,7 @@ def test_make_needs_the_key_when_the_llm_is_enabled(
 def test_make_typst_failure_during_the_loop_exits_seven(
     env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
     from vigie.cv.render import RenderError
 
     respx.post(CHAT_URL).mock(return_value=submit(written()))
@@ -609,7 +609,7 @@ def test_the_report_gives_verifications_tokens_and_the_cost_when_the_server_give
 def test_the_verification_tool_reports_a_page_1_overflow(
     env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
 
     monkeypatch.setattr(
         cli, "layout_feedback", lambda *a, **k: LayoutFeedback(1, 0, None, {SOURCE: 3})

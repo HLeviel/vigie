@@ -15,7 +15,7 @@ from tests.cv.make_helpers import prepare_environment
 from tests.cv.test_writer import KEY, MODEL, check_call, client, reply, submit, written
 from tests.cv.verify_helpers import EXAMPLE_CV
 from tests.match.fakes import FakeEmbedder
-from vigie.cv import cli as cv_cli
+from vigie.cv.cli import evaluation as cv_cli
 from vigie.cv.config import CvConfig, CvEvaluationConfig
 from vigie.cv.evaluation import runner
 from vigie.cv.evaluation.fixtures import EvalCase, load_cases, load_cv

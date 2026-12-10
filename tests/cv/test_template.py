@@ -419,3 +419,13 @@ def test_default_config_path_is_protected_without_the_option(
         )
     check_template_folder(None, "cv.template", {"x": tmp_path})  # pas de gabarit : rien à vérifier
     check_template_folder(tmp_path / "t" / "cv.typ", "cv.template", {"x": tmp_path / "x.yaml"})
+
+
+def test_cv_commands_keep_their_documented_order() -> None:
+    from vigie.cv.cli import app
+
+    names = [command.name or command.callback.__name__ for command in app.registered_commands]  # type: ignore[union-attr]
+    assert names == [
+        "check", "template", "schema", "verify", "render", "context", "draft", "make",
+        "lines", "full", "eval", "import",
+    ]  # fmt: skip

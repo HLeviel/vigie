@@ -395,7 +395,7 @@ def test_letter_typst_failure_is_a_render_error(monkeypatch: pytest.MonkeyPatch)
 def test_letter_typst_failure_exits_seven(
     env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
     from vigie.cv.render import RenderError
 
     respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
@@ -410,7 +410,7 @@ def test_letter_typst_failure_exits_seven(
 
 @respx.mock
 def test_letter_write_error_exits_one(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    from vigie.cv import cli
+    from vigie.cv.cli import drafting as cli
 
     respx.post(CHAT_URL).mock(side_effect=[submit(written()), reply(letter_payload(*GOOD))])
     real = cli.write_private
