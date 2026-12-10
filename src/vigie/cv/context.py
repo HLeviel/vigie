@@ -22,6 +22,7 @@ from vigie.cv.render import (
     bullet_text,
     experience_text,
     shown_month,
+    title_choices,
     year_for_llm,
 )
 from vigie.cv.select import Relevance, Selection
@@ -145,7 +146,12 @@ def build_context(
                 "client": item.client,
                 "start": shown_month(item.start),
                 "end": item.end,
-                "title": item.title,
+                # intitulés : le défaut d'abord (son `id` est celui de l'accomplissement), puis les
+                # alternatifs, dans la langue cible si disponible, avec leurs lignes de titre
+                "titles": [
+                    {"id": title_id, "text": text, "lines": measures.title_lines[title_id]}
+                    for title_id, text in title_choices(item, language)
+                ],
                 "summary": achievement_summary(item, language),
                 "bullets": [
                     {
@@ -158,7 +164,6 @@ def build_context(
                 "skills": item.skills,
                 "pinned": item.pin,  # toujours présent dans le brouillon (condensation permise)
                 "lines": measures.lines[item.id],  # tout l'accomplissement, toutes les puces
-                "title_lines": measures.parts[item.id].title,
                 "summary_lines": measures.parts[item.id].summary,
                 "relevance": {"rank": relevance[item.id].rank, "score": relevance[item.id].score},
             }
