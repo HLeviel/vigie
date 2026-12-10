@@ -1,7 +1,7 @@
 # Gabarit complet du CV et de la lettre (contrat 1)
 
 Ce document décrit le contrat d'un gabarit Typst personnalisé (niveau 2, section 8 de la spec
-[`docs/specs/cv.md`](specs/cv.md)). Version du contrat : **1**.
+[`docs/specs/cv.md`](specs/cv.md), version 1.8). Version du contrat : **1**.
 
 Commencer par copier les gabarits de référence, qui respectent le contrat :
 

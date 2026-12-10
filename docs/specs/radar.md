@@ -1,6 +1,6 @@
 # Spécification : module `vigie/radar`
 
-> Version 1.5, 24 novembre 2026 (voir le journal des modifications en fin de document). Document destiné à l'implémentation par Claude Code.
+> Version 1.6, 10 décembre 2026 (voir le journal des modifications en fin de document). Document destiné à l'implémentation par Claude Code.
 > En cas d'ambiguïté ou de contradiction avec la documentation officielle d'une API, **s'arrêter et poser la question** plutôt que deviner.
 > Points encore à vérifier : issues GitHub étiquetées `à-vérifier` (référencées ci-dessous par leur numéro).
 
@@ -87,7 +87,8 @@ vigie/
 ├── .pre-commit-config.yaml      # gitleaks, ruff-check, ruff-format
 └── .github/workflows/
     ├── ci.yml
-    └── release.yml
+    ├── release.yml
+    └── cleanup-releases.yml     # garde les 2 dernières releases (section 14)
 ```
 
 Le dépôt privé `vigie-run` (créé par l'utilisateur à partir de `examples/vigie-run/`, jamais commité dans le dépôt public) :
@@ -235,7 +236,7 @@ Variables non secrètes : `VIGIE_DB_PATH`, `FT_SCOPE` ; dans `vigie-run`, `AWS_R
 - `.env` à la racine, ignoré par git ; `.env.example` commité sans valeurs. Option : trousseau du système (`keyring`).
 
 ### Dans GitHub Actions
-- **Le dépôt public n'a aucun secret** ; un test vérifie que ses seuls workflows sont `ci.yml` et `release.yml`, sans autre secret que `GITHUB_TOKEN` ni OIDC.
+- **Le dépôt public n'a aucun secret** ; un test vérifie que ses seuls workflows sont `ci.yml`, `release.yml` et `cleanup-releases.yml`, sans autre secret que `GITHUB_TOKEN` ni OIDC.
 - Les secrets vivent dans `vigie-run`, environnement `radar`, limité à `main` par ses **branches de déploiement**. Ils ne sont exposés qu'aux deux étapes qui en ont besoin, jamais au job entier.
 - OIDC sans clé AWS : la politique de confiance du rôle vise le `sub` **avec identifiants numériques** `repo:HLeviel@<OWNER_ID>/vigie-run@<REPO_ID>:environment:radar` (le README du modèle explique comment lire le `sub` réel). Droits : `s3:GetObject` et `s3:PutObject` sur l'objet `radar.db`, plus `s3:ListBucket` limité au préfixe `radar.db` (sans lui, S3 répond 403 au lieu de 404 au premier lancement).
 - Actions épinglées par SHA ; `persist-credentials: false` partout sauf la variante « état dans le dépôt » ; aucun artefact ni cache ; seul `echo` autorisé : l'ajout du dossier des outils `uv` au `PATH` ; `pull_request_target` interdit (contrôlé par un test).
@@ -247,7 +248,7 @@ Variables non secrètes : `VIGIE_DB_PATH`, `FT_SCOPE` ; dans `vigie-run`, `AWS_R
 
 ### Confidentialité de la recherche
 - Critères réels, entreprises ciblées et CV vivent **uniquement dans `vigie-run`** ; le dépôt public ne contient que des données fictives.
-- Défense en profondeur : les logs et la console n'affichent que des compteurs et des noms de variables. Messages d'erreur de configuration : chemin et règle seulement, jamais la valeur saisie. En cas d'échec, la console affiche le type d'exception et, **uniquement** pour `MailboxError`, `NotifyError`, `StateSyncError` et `MissingSettingsError`, leur message fixe ; jamais le message d'une `SourceHttpError` (son URL contient les critères).
+- Défense en profondeur : les logs et la console n'affichent que des compteurs et des noms de variables. Messages d'erreur de configuration : chemin et règle seulement, jamais la valeur saisie. En cas d'échec, la console affiche le type d'exception et, **uniquement** pour les exceptions à message fixe (`MailboxError`, `NotifyError`, `StateSyncError`, `MissingSettingsError`, et pour `match` : `EmbedderError`, `JudgeUnavailable`, `JudgeError`, `ProfileError`), leur message ; ces messages ne contiennent ni hôte, ni identifiant, ni critère, ni texte d'offre, ni réponse d'un fournisseur ; jamais le message d'une `SourceHttpError` (son URL contient les critères).
 - Le digest n'est jamais publié en artefact ni commité.
 
 ## 8. Configuration
@@ -340,12 +341,12 @@ vigie radar check  [--config PATH] [--ci]
 vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret ni critère)
 ```
 - `run` envoie le digest si les cinq variables SMTP existent, sinon l'envoi est ignoré avec un message ; une configuration SMTP partielle est une erreur (code 1) avant toute collecte ; jamais d'envoi en `--dry-run`.
-- `--dry-run` : travaille sur une copie en mémoire de la base ; rien n'est écrit, historique compris.
+- `--dry-run` : travaille sur une copie en mémoire de la base ; rien n'est écrit, historique compris. Avec `match` activé, le scoring s'exécute aussi sur cette copie : les appels d'embeddings et de LLM ont lieu et peuvent être payants (#81).
 - `--since` : minuit UTC ; par défaut, dernier run `success` moins 1 jour, sinon la plus grande ancienneté des recherches.
 - `--source` : uniquement une source activée dans la configuration (sinon code 1).
 - `check` : vérifie configuration et présence des secrets sans appel réseau ; `--ci` exige en plus SMTP et `VIGIE_STATE_BUCKET`.
 - Statut d'un run : `success`, `partial` (au moins une source en échec), `failed` (toutes en échec).
-- **Codes de sortie** : `0` succès, `1` configuration ou secrets, `2` toutes les sources en échec, `3` au moins une source en échec, `4` envoi du digest échoué (offres restées à notifier), `5` état S3 inaccessible ou non synchronisé. Priorité : 5 > 4 > 3 > 2.
+- **Codes de sortie** : `0` succès, `1` configuration ou secrets, `2` toutes les sources en échec, `3` au moins une source en échec, `4` envoi du digest échoué (offres restées à notifier), `5` état S3 inaccessible ou non synchronisé, `6` scoring de `match` en échec (spec `match`, section 8). Priorité : 5 > 4 > 6 > 3 > 2.
 
 ## 14. Exécution : code public, exécution privée
 
@@ -357,7 +358,8 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 ### Dépôt public
 - `ci.yml` (push, PR, et appelable par `workflow_call`) : `uv sync --locked`, `ruff check`, `ruff format --check`, `mypy`, `pytest`, puis construction de la roue et `check_wheel.py` (la roue doit contenir le modèle du digest). Aucun appel réseau, aucun secret.
 - `release.yml` (tag `vX.Y.Z`) : relance la CI, vérifie que le tag égale la version de `pyproject.toml` (`check_release_tag.py`), puis crée la release (journal généré depuis les PR) **sauf si elle existe déjà**. Un workflow déclenché par un tag s'exécute dans la version du fichier **au commit tagué**.
-- Publier une version : monter la version dans `pyproject.toml` et `VIGIE_REF` du modèle (un test exige l'égalité), fusionner, puis poser le tag. Ne jamais déplacer un tag publié : publier une version suivante.
+- `cleanup-releases.yml` (publication d'une release, ou `workflow_dispatch`) : ne garde que les **2 dernières releases** et supprime les autres **avec leur tag** (`gh release delete --cleanup-tag`). `contents: write`, `GITHUB_TOKEN` seulement, aucune action tierce. Une release créée par `release.yml` avec `GITHUB_TOKEN` ne déclenche pas ce workflow : il part d'une publication manuelle ou à la main.
+- Publier une version : monter la version dans `pyproject.toml` et `VIGIE_REF` du modèle (un test exige l'égalité), fusionner, puis poser le tag. Un tag n'est jamais déplacé : publier une version suivante. Seules les 2 dernières versions restent installables : `VIGIE_REF` de `vigie-run` doit désigner l'une d'elles, et un retour à une version plus ancienne n'est pas possible.
 
 ### Dépôt privé (`examples/vigie-run/.github/workflows/radar.yml`)
 - `schedule` (05:17 UTC) et `workflow_dispatch` ; le modèle étant dans `examples/`, GitHub ne l'exécute jamais dans le dépôt public. `concurrency` sans annulation, `timeout-minutes: 30`.
@@ -370,7 +372,7 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 - Sources avec `respx` : pagination, erreurs (401, 404, 429 avec `Retry-After`, 5xx), réponses vides, éligibilité géographique ATS.
 - Alertes email : faux serveur IMAP (seules `SEARCH` et `FETCH` admises), un parseur par expéditeur, liste blanche, messages déjà traités, format inconnu, aucune requête HTTP émise.
 - Pipeline et CLI : deux exécutions successives sans doublon, panne d'une source, codes de sortie, SMTP et S3 simulés (écritures conditionnelles comprises).
-- Workflows et versions : contrôles statiques (secrets, `echo`, `pull_request_target`, `VIGIE_REF` = version), bloc `run:` de `release.yml` exécuté avec un faux `gh`, aucune version en clair dans `src/`.
+- Workflows et versions : contrôles statiques (secrets, `echo`, `pull_request_target`, `VIGIE_REF` = version), bloc `run:` de `release.yml` exécuté avec un faux `gh`, `cleanup-releases.yml` sans action tierce et gardant 2 releases, aucune version en clair dans `src/`.
 - **Fixtures** : structure réelle, **toutes les valeurs fictives** ; marquées « synthétiques » quand aucune donnée réelle n'a été vue ; un test refuse tout `.eml` contenant des données personnelles. Les vraies réponses et les vrais emails ne sont jamais commités.
 - Couverture visée : 85 % sur `src/vigie/radar` (98 % au 24/11/2026).
 
@@ -389,7 +391,7 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 ## 17. Suite
 
 - Ajuster les filtres de la configuration réelle d'après les premiers digests ; c'est aussi le point de départ du module `match`.
-- Issues `à-vérifier` : #16 à #22.
+- Issues `à-vérifier` : #16 à #22, #81.
 - Facultatif : source France Travail si l'accès est accordé.
 - Pistes non décidées : convertir le salaire écrit en clair dans les alertes France Travail (« Salaire : 1 802,00 € à 2 600,00 € par mois ») ; vérifier SPF/DKIM/DMARC (`Authentication-Results`) pour durcir la liste blanche des alertes.
 
@@ -402,6 +404,7 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 
 ## Journal des modifications
 
+- **1.6 (10/12/2026)** : mise à jour sur le code existant (0.8.10). Troisième workflow public `cleanup-releases.yml` (2 releases conservées, tags des autres supprimés), donc seules les 2 dernières versions restent installables (#63) ; exceptions à message affichable étendues aux 4 exceptions de `match` (#67) ; code de sortie 6 et sa priorité ; `--dry-run` payant avec `match` activé (#81).
 - **1.5 (24/11/2026)** : lot M2 vérifié en réel (`vigie-run` privé avec état S3 : digest reçu, deuxième exécution sans renvoi d'offres, logs limités aux compteurs) ; critères d'acceptation correspondants cochés.
 - **1.4 (24/11/2026)** : intégration des décisions d'implémentation confirmées (normalisation, HTTP, Adzuna, ATS, alertes email dont France Travail vérifié sur de vrais emails, configuration stricte, dédoublonnage, filtres, état S3, digest, SMTP, CLI avec codes 4 et 5, workflows, version unique dans `pyproject.toml`, format du `sub` OIDC). Points non vérifiés renvoyés aux issues #16 à #22. Nouvelle règle de la section 18 : décisions dans les PR, questions dans les issues, suppression de `docs/decisions.md`.
 - **1.3 (24/11/2026)** : architecture « code public, exécution privée » ; dépôt privé `vigie-run` ; `release.yml` et modèle `examples/vigie-run/` ; suppression de `VIGIE_RADAR_CONFIG` ; interdiction de `pull_request_target`.

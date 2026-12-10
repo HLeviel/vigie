@@ -1,7 +1,7 @@
 # Spécification : module `vigie/match`
 
-> Version 1.4, 1er décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
-> Prérequis : `docs/specs/radar.md` (1.5). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
+> Version 1.5, 10 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
+> Prérequis : `docs/specs/radar.md` (1.6). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si un modèle ou une API ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
@@ -61,7 +61,9 @@ preferences:
   languages: [fr, en]
 ```
 - Schéma strict (pydantic, `extra=forbid`) ; mêmes règles d'erreur que la configuration de `radar` (jamais la valeur saisie dans un message).
-- Compétences normalisées (minuscules, sans accents) ; une table de **synonymes** versionnée dans le code (`ml` = `machine learning`, `llm` = `large language model`, `aws` = `amazon web services`…) sert à la correspondance lexicale.
+- Compétences normalisées (minuscules, sans accents) ; une table de **synonymes** versionnée dans le code (`SYNONYMS_VERSION`, version 1) sert à la correspondance lexicale. Contenu (forme canonique, puis variantes) : `machine learning` (`ml`, `apprentissage automatique`), `large language model` (`llm`, `llms`), `amazon web services` (`aws`), `google cloud platform` (`gcp`), `intelligence artificielle` (`ia`, `ai`), `natural language processing` (`nlp`, `traitement du langage naturel`), `retrieval augmented generation` (`rag`), `kubernetes` (`k8s`), `javascript` (`js`), `typescript` (`ts`), `postgresql` (`postgres`), `continuous integration` (`ci/cd`, `ci cd`). Toute modification incrémente la version.
+- Contrôles de cohérence : une compétence ne peut être à la fois recherchée et à éviter (après synonymes) ; `nice_to_have` est dédoublonné face à `must_have` ; `start`/`end` au format `AAAA-MM` ; `languages` en codes de 2 lettres ; `min_salary` > 0 ; `target_roles` non vide.
+- Chemin du profil (`match.profile`) : relatif au **dossier courant**, comme tous les chemins de la configuration (`vigie-run` s'exécute depuis sa racine).
 - `profile_hash` = SHA-256 du contenu normalisé : il identifie la version du profil utilisée pour un score. Un changement de profil invalide les scores et les embeddings du profil, pas ceux des offres.
 
 ### Option PDF
@@ -88,25 +90,30 @@ Raisons stockées sous forme de codes : `pref:contract`, `pref:remote`, `pref:sa
 
 ### Étage 1 : score hybride
 - **Texte de l'offre** pour les embeddings : `titre + entreprise + description`, nettoyé (caractères invisibles retirés, espaces normalisés), tronqué à la limite du modèle. La longueur de la description est conservée comme indicateur de **confiance**.
+- **Troncature** : chaque fournisseur déclare la limite de son modèle en jetons (`Embedder.max_tokens`, section 5) ; les textes de l'offre et du profil sont tronqués à `max_tokens × 4` caractères (estimation de 4 caractères par jeton, non vérifiée : #87). Aucune limite implicite : la limite est toujours celle de l'embedder utilisé, y compris pour chaque modèle comparé par l'évaluation.
 - **Textes du profil** : `summary`, chaque expérience (titre + description + compétences), et une ligne par rôle cible. Chacun a son embedding.
-- **Score sémantique** : similarité cosinus entre l'offre et chaque texte du profil ; score = moyenne des `k` meilleures similarités (`k` = 3 par défaut), ramenée sur 0-100 par une normalisation **fixée sur le jeu d'évaluation** (pas de normalisation par lot, pour que le score d'une offre ne dépende pas des autres offres du jour).
-- **Score lexical** : couverture des compétences du profil retrouvées dans l'offre (mots entiers, synonymes compris), pondérée `must_have` > `nice_to_have`.
-- **Score hybride** = `w_sem × sémantique + w_lex × lexical − pénalités`, borné à 0-100. Poids par défaut fixés après l'évaluation (M2) ; valeurs initiales : `w_sem = 0,7`, `w_lex = 0,3`.
-- **Explication** : compétences trouvées, compétences `must_have` absentes, texte du profil le plus proche, pénalités appliquées, niveau de confiance (`faible` si la description fait moins de 300 caractères).
+- **Score sémantique** : similarité cosinus entre l'offre et chaque texte du profil ; score = moyenne des `k` meilleures similarités (`k` = 3 par défaut), ramenée sur 0-100 par une normalisation **fixée sur le jeu d'évaluation** (pas de normalisation par lot, pour que le score d'une offre ne dépende pas des autres offres du jour). **Provisoire** tant que l'évaluation n'a pas fixé les bornes : cosinus 0 → 0, 1 → 100 (`SEMANTIC_FLOOR`, `SEMANTIC_CEILING`) (#82).
+- **Score lexical** : couverture des compétences du profil retrouvées dans l'offre (titre et description, pas l'entreprise ; mots entiers, synonymes compris), pondérée `must_have` 1, `nice_to_have` 0,5. Un profil sans aucune compétence listée : score = sémantique seul.
+- **Score hybride** = `w_sem × sémantique + w_lex × lexical − pénalités`, borné à 0-100, sans renormalisation des poids. Poids par défaut fixés après l'évaluation (M2) ; valeurs initiales : `w_sem = 0,7`, `w_lex = 0,3` (#82).
+- **Pénalités** : une par compétence à éviter trouvée dans le titre (cumulatives) ; seul un `salary_max` connu déclenche `pref:salary` ; une liste vide de préférences (`contract_types`, `remote`) = aucune contrainte.
+- **Explication** : compétences trouvées, compétences `must_have` absentes, texte du profil le plus proche (stocké comme nature et rang, jamais comme texte), pénalités appliquées, niveau de confiance (`faible` si la description fait moins de 300 caractères).
+- **Clé du score hybride** : (`uid`, `profile_hash`, `stage`, `model`, `prompt_version`) ; pour l'étage `hybrid`, `prompt_version` porte l'empreinte du réglage (poids, pénalités, `k`, bornes, version du calcul). Un changement de profil, de modèle ou de réglage rescore les offres encore à notifier ; leurs embeddings restent en cache.
 
 ### Étage 2 : LLM (M3)
-- Uniquement sur les `N` offres au meilleur score hybride de l'exécution (`N` = 10 par défaut) et dont la confiance n'est pas `faible`.
+- Uniquement sur les `N` offres au meilleur score hybride de l'exécution (`N` = 10 par défaut) et dont la confiance n'est pas `faible`. Le filtre précède le tri : les `N` sont choisies parmi les offres éligibles (non exclues, confiance normale, jamais `suspicious`).
 - Sortie **structurée et validée** (schéma pydantic) : `score` (0-100), `recommendation` (`postuler`, `à voir`, `passer`), `strengths` (3 au plus), `gaps` (3 au plus), `risks` (3 au plus), chacun en une phrase.
-- Une réponse invalide est rejetée (une nouvelle tentative au plus) ; l'offre garde alors son score hybride.
+- Une réponse invalide est rejetée (une nouvelle tentative au plus, comptée dans le budget d'appels) ; l'offre garde alors son score hybride. Une réponse coupée par `max_tokens` (`finish_reason: "length"`) est rejetée sans nouvelle tentative et comptée à part (« tronquées ») dans les journaux, la console et le rapport d'évaluation.
 - Score final = score LLM si disponible, sinon score hybride. Les deux sont stockés.
 - Cache : pas de nouvel appel si l'offre, le profil (`profile_hash`), le modèle et la version du prompt n'ont pas changé.
-- Budget : nombre maximal d'appels et de jetons par exécution, configurable ; au-delà, l'étage s'arrête proprement et le signale dans le rapport d'exécution.
+- Budget : nombre maximal d'appels (`max_calls_per_run`) et de jetons (`max_total_tokens_per_run`) par exécution, configurable ; au-delà, l'étage s'arrête proprement et le signale dans le rapport d'exécution. Le budget de jetons est contrôlé avant chaque appel : un appel peut le dépasser de sa propre taille.
+- Panne de l'étage (fournisseur indisponible, paramètres refusés) : scores hybrides conservés, digest trié par score hybride avec une mention, code de sortie 6.
 
 ### Protection contre l'injection (M3)
 - Le prompt système contient seules les instructions ; le profil et l'offre sont passés comme **données**, dans des balises délimitées, avec la consigne explicite de ne suivre aucune instruction qu'elles contiendraient.
 - Aucun outil, aucune navigation, aucune URL suivie : le LLM ne peut que répondre au schéma.
 - Une offre `suspicious` (champ de `radar`) n'est **pas** envoyée au LLM : elle garde son score hybride, avec le marqueur `suspicious`.
-- Le texte de l'offre est nettoyé avant envoi (caractères invisibles et bidirectionnels retirés, longueur bornée).
+- Le texte de l'offre est nettoyé avant envoi (caractères invisibles et bidirectionnels retirés, longueur bornée) ; les chevrons `<` et `>` des données sont remplacés par `‹` et `›`, pour qu'une offre ne puisse ni fermer ni ouvrir une balise.
+- Le profil est envoyé **sans noms d'entreprise ni dates**.
 - Tests avec des offres hostiles (fixture `linkedin_hostile.eml` de `radar` et cas dédiés) : la sortie doit rester conforme au schéma et le score ne doit pas être imposé par le texte de l'offre.
 
 ## 5. Fournisseurs
@@ -116,6 +123,7 @@ Interfaces communes, un fichier par fournisseur, enregistrées dans un registre 
 class Embedder(Protocol):
     name: str  # ex. "local:<modèle>", "bedrock:<modèle>@<dim>", "openrouter:<modèle>@<dim>"
     dim: int
+    max_tokens: int  # limite du modèle en jetons : les textes sont tronqués en conséquence (section 4)
 
     def embed(self, texts: list[str], kind: Literal["query", "document"]) -> list[list[float]]: ...
 
@@ -127,6 +135,8 @@ class Judge(Protocol):  # M3
 ```
 - `kind` permet les préfixes ou modes propres à certains modèles (requête / document).
 - Les vecteurs sont normalisés (norme 1) avant stockage.
+- **Limite déclarée** (`max_tokens`) : `bedrock` 128 000 jetons (Cohere Embed v4) ; `openrouter` 8 000 jetons pour tout modèle (valeur retenue, source non vérifiée : #86) ; `local` le `max_seq_length` du modèle chargé (erreur s'il est inconnu, pas de repli).
+- **Cache** (`embed_cached`) : un vecteur stocké pour (propriétaire, modèle, empreinte du texte) n'est jamais recalculé ; seuls les textes manquants sont demandés au fournisseur, par lots de 64 (chaque fournisseur redécoupe selon sa propre limite). Un nombre ou une dimension inattendus, ou un vecteur nul, sont refusés sans rien stocker ; un vecteur stocké de mauvaise dimension est recalculé. `kind` ne fait pas partie de la clé : le propriétaire (`offer:`, `profile:`, `cv:`) fixe déjà le type. Les vecteurs des anciennes versions du profil sont retirés (`prune_profiles`).
 
 ### Embeddings (M1) : trois fournisseurs, pour pouvoir les comparer
 | Fournisseur | Exécution | Candidats à évaluer (disponibilité et noms exacts à vérifier) |
@@ -158,10 +168,11 @@ Comparaison voulue : **Cohere Embed v4 via Bedrock contre Cohere Embed 5 Pro via
 - **Appel** : `POST https://openrouter.ai/api/v1/embeddings` (format compatible OpenAI) avec le client OpenRouter de l'étage LLM (même secret `OPENROUTER_API_KEY`, mêmes timeouts et retries, en-tête `Authorization` masqué). Corps : `model`, `input` (liste de textes), `dimensions`, `encoding_format: "float"`.
 - **Modèle** : lu dans `embeddings.model` (forme `fournisseur/modèle`), jamais écrit dans le code. Contrairement à Bedrock, aucune famille n'est imposée : tout modèle d'embedding d'OpenRouter est accepté, et `vigie match check` vérifie seulement la forme de l'identifiant.
 - **Dimension** : `embeddings.dimensions`, **obligatoire** pour ce fournisseur (pas de défaut implicite, les modèles n'ont pas tous le même). Embed 5 Pro accepte de 256 à 2048 d'après la fiche OpenRouter ; la valeur retenue pour la comparaison est 1536. Le code vérifie que chaque vecteur reçu a la dimension demandée et refuse sinon.
-- **Requête ou document** : Embed 5 distingue `search_query` et `search_document` (`search_document` par défaut). Vérifier dans la référence de l'API d'OpenRouter si ce paramètre peut être transmis. S'il peut l'être, l'envoyer selon `kind` comme pour Bedrock ; sinon, **s'arrêter et demander** avant d'implémenter (la comparaison avec Bedrock, qui l'utilise, serait biaisée).
-- **Confidentialité** : envoyer `provider.data_collection: "deny"` si l'API d'embeddings accepte l'objet `provider` (à vérifier dans la référence ; sinon le signaler dans la PR). Le README précise que les offres et le profil transitent par OpenRouter puis par Cohere, et qu'Embed 5 Pro n'est pas disponible avec le routage européen d'OpenRouter.
+- **Requête ou document** : `input_type` envoyé selon `kind` (`search_query` ou `search_document`), comme pour Bedrock (paramètre documenté par la référence d'OpenRouter).
+- **Dimension acceptée par la configuration** : de 1 à 8192 (borne large, pour ne pas bloquer d'autres modèles).
+- **Confidentialité** : `provider.data_collection: "deny"` envoyé ; `provider.require_parameters` n'est **pas** envoyé (la fiche de certains modèles annonce `supported_parameters: []` : l'exiger exclurait tous les fournisseurs). Réponse : `data[]` de `{index, embedding}` rangée par `index` ; base64, nombre incorrect, index en double ou hors bornes refusés. Le README précise que les offres et le profil transitent par OpenRouter puis par Cohere, et qu'Embed 5 Pro n'est pas disponible avec le routage européen d'OpenRouter.
 - **Lots** : 96 textes au plus par appel par défaut, sauf limite documentée différente.
-- **Coût** : jetons renvoyés par l'API enregistrés par appel et totalisés dans le rapport d'exécution, comme pour l'étage LLM.
+- **Coût** : jetons renvoyés par l'API enregistrés par appel (table `embedding_calls`, section 7) et totalisés dans le rapport d'exécution (console de `radar run`, ligne `match:embeddings` de `run_sources` et du pied du digest, colonne « Jetons d'entrée facturés » du rapport d'évaluation). Aucune ligne quand le fournisseur ne renvoie pas de jetons (local, Bedrock, tout en cache).
 - **Nom de l'embedder** : `openrouter:<modèle>@<dimension>`.
 
 ### LLM (M3) : OpenRouter
@@ -169,7 +180,7 @@ Un seul fournisseur, **OpenRouter**, pour pouvoir **changer de modèle par simpl
 - Appel : `POST https://openrouter.ai/api/v1/chat/completions` (format compatible OpenAI), clé dans le secret `OPENROUTER_API_KEY`, client HTTP commun de `radar` (timeouts, retries, en-tête `Authorization` masqué).
 - **Modèle** : identifiant OpenRouter libre dans la configuration (forme `fournisseur/modèle`). Aucun identifiant de modèle n'est écrit dans le code ; `vigie match check` refuse une configuration LLM activée sans modèle.
 - **Modèle retenu** dans `vigie-run` : **Mistral Large 4** (`mistralai/mistral-large-4-0`), qui prend en charge les sorties structurées par schéma JSON. Ce choix vit dans la configuration de `vigie-run` et dans les exemples de `examples/vigie-run/`, jamais dans le code. `config/radar.example.yaml` peut le citer comme exemple.
-- **Sortie structurée** : `response_format` de type `json_schema` en mode strict, schéma généré depuis le modèle pydantic de `Assessment`, et `provider.require_parameters: true` pour que la requête ne parte que vers un fournisseur qui respecte le schéma. Si le modèle choisi ne le permet pas, OpenRouter renvoie une erreur : l'étage LLM est alors ignoré pour l'exécution (score hybride conservé), avec un message clair qui nomme le paramètre en cause, jamais l'offre.
+- **Sortie structurée** : `response_format` de type `json_schema` en mode strict, schéma généré depuis le modèle pydantic de `Assessment`, et `provider.require_parameters: true` pour que la requête ne parte que vers un fournisseur qui respecte le schéma. Si le modèle choisi ne le permet pas, OpenRouter renvoie une erreur : l'étage LLM est alors ignoré pour l'exécution (score hybride conservé, code de sortie 6), avec un message clair qui nomme les paramètres exigés, jamais l'offre. Tout code HTTP 4xx ou 5xx final autre que 401, 402, 403 et 429 est traité comme un refus des paramètres (code réel d'OpenRouter non vérifié : #77). Les mots-clés de schéma que les fournisseurs n'acceptent pas tous (`minimum`, `maxItems`, `maxLength`, `title`, `default`…) sont retirés du schéma envoyé ; les bornes sont vérifiées localement. Le client OpenRouter est commun à `match` et `cv` (`src/vigie/llm/openrouter.py`).
 - **Confidentialité** : `provider.data_collection: "deny"` dans chaque requête, pour exclure les fournisseurs qui conservent ou réutilisent les données. Vérifier aussi les réglages de confidentialité du compte OpenRouter avant activation. Le README signale que le profil et les offres envoyés au LLM transitent par OpenRouter puis par le fournisseur du modèle.
 - **Coût** : `max_tokens` fixé par la configuration ; l'usage renvoyé par l'API (jetons d'entrée et de sortie) est enregistré par appel et totalisé dans le rapport d'exécution (compteurs seulement). Le budget de la section 4 s'applique.
 - Température 0 par défaut ; prompt versionné dans le dépôt public (sans donnée personnelle).
@@ -180,8 +191,8 @@ Un seul fournisseur, **OpenRouter**, pour pouvoir **changer de modèle par simpl
 Section `match` ajoutée à `config/radar.yaml` (même fichier, même schéma strict) :
 ```yaml
 match:
-  enabled: true
-  profile: profile/profile.yaml
+  enabled: true                # défaut : false (activation explicite)
+  profile: profile/profile.yaml  # relatif au dossier courant
   embeddings:
     provider: bedrock          # local, bedrock ou openrouter
     model: "us.cohere.embed-v4:0"   # obligatoire tant que l'évaluation n'a pas fixé de défaut
@@ -195,17 +206,20 @@ match:
     provider: openrouter
     model: "mistralai/mistral-large-4-0"   # identifiant OpenRouter, modifiable à tout moment
     temperature: 0
-    max_tokens: 800            # par appel
+    max_tokens: 800            # par appel (3000 dans vigie-run : 800 coupait les réponses de Mistral Large 4)
     top_n: 10
-    max_calls_per_run: 15
+    max_calls_per_run: 15      # nouvelles tentatives comprises
+    max_total_tokens_per_run: 60000
   digest:
     min_score: 40              # en dessous : offre comptée, pas listée
   evaluation:                  # M2 : candidats comparés par `vigie match eval`, en plus de `embeddings`
-    candidates:
+    candidates:                # 5 au plus
       - { provider: openrouter, model: "cohere/embed-5-pro", dimensions: 1536 }
     llm_models: []             # modèles OpenRouter comparés en plus de `llm.model`
 ```
-- `region` est refusé pour un autre fournisseur que `bedrock` ; `dimensions` est refusé pour `local`.
+- `region` est refusé pour un autre fournisseur que `bedrock` ; `dimensions` est refusé pour `local` ; `dimensions` va de 1 à 8192 pour `openrouter`.
+- Une section `match` présente exige `embeddings`, même si `enabled` vaut `false` ; une section absente = module inactif. Le bloc `llm` exige `model` dès qu'il est activé.
+- Poids positifs ou nuls, somme non imposée à 1.
 
 ### Secrets ajoutés
 | Variable | Usage | Lot |
@@ -219,22 +233,31 @@ Les embeddings Bedrock n'ajoutent aucun secret (OIDC). Les embeddings OpenRouter
 Mêmes base (`radar.db`) et mécanisme de migrations que `radar` ; la base reste synchronisée avec S3 par `radar run`.
 
 Tables ajoutées :
-- `embeddings` : `owner` (`offer:<uid>` ou `profile:<hash>:<n>`), `model`, `text_hash`, `dim`, `vector` (BLOB float32), `created_at`. Clé : (`owner`, `model`, `text_hash`). Pas de recalcul si le texte n'a pas changé.
-- `scores` : `uid`, `profile_hash`, `stage` (`hybrid` ou `llm`), `model`, `prompt_version`, `score`, `details` (JSON : raisons, compétences, confiance, sortie LLM validée), `created_at`.
-- `labels` (M2) : `uid`, `label` (`pertinent`, `peut-être`, `non pertinent`), `labeled_at`, `profile_hash`.
+- `embeddings` (migration 2) : `owner` (`offer:<uid>`, `profile:<hash>:<n>` ou, pour le module `cv`, `cv:<id>`), `model`, `text_hash`, `dim`, `vector` (BLOB float32), `created_at`. Clé : (`owner`, `model`, `text_hash`). Pas de recalcul si le texte n'a pas changé.
+- `scores` (migration 3) : `uid`, `profile_hash`, `stage` (`hybrid` ou `llm`), `model`, `prompt_version`, `score`, `details` (JSON : raisons, compétences, confiance, sortie LLM validée), `created_at`. Clé : (`uid`, `profile_hash`, `stage`, `model`, `prompt_version`).
+- `labels` (M2, migration 4) : `uid`, `profile_hash`, `label` (`pertinent`, `peut-être`, `non pertinent`), `labeled_at`. Clé : (`uid`, `profile_hash`). Le `profile_hash` est **informatif** : l'évaluation retient la dernière étiquette de chaque offre, quelle que soit la version du profil (section 9).
+- `llm_calls` (M3, migration 5) : `id`, `run_id`, `uid`, `model`, `prompt_version`, `prompt_tokens`, `completion_tokens`, `outcome` (`ok`, `invalid`, `error`), `created_at`. Un enregistrement par appel au juge, réponses invalides et échecs compris ; jamais le texte envoyé ni la réponse.
+- `embedding_calls` (migration 6) : `id`, `run_id`, `model`, `texts`, `prompt_tokens`, `created_at`. Un enregistrement par appel d'embeddings facturé au jeton (fournisseur `openrouter`).
+
+Une base migrée par une version est refusée par les versions antérieures (« la base est plus récente ») : revenir en arrière demande de restaurer une version antérieure de l'objet S3.
 
 Recherche par similarité : calcul en mémoire (NumPy) sur les offres de l'exécution ; volume attendu : quelques centaines d'offres par jour. Une extension vectorielle de SQLite n'est pas nécessaire en M1.
 
 ## 8. Intégration avec `radar`
 
 - `vigie radar run` : quand `match.enabled` est vrai, l'étape de scoring s'insère **entre la collecte et le digest**. Elle ne s'applique qu'aux offres nouvelles, non filtrées, non notifiées.
-- Une panne de `match` (fournisseur indisponible, quota, profil invalide) **ne bloque pas le digest** : les offres sont envoyées sans score, triées par date comme aujourd'hui, avec une mention dans le pied du digest. Nouveau code de sortie `6` = scoring en échec, priorité 5 > 4 > 6 > 3 > 2.
+- Une panne de `match` (fournisseur indisponible, quota, profil invalide) **ne bloque pas le digest** : les offres sont envoyées sans score, triées par date comme aujourd'hui, avec une mention dans le pied du digest. Nouveau code de sortie `6` = scoring en échec, priorité 5 > 4 > 6 > 3 > 2. Le statut du run n'est pas modifié.
+- **Tout ou rien** : les scores hybrides ne sont écrits qu'après obtention de tous les embeddings ; les offres exclues par les préférences ne sont pas plongées. Si une offre à lister n'a pas de score valide, **tout** le digest repasse en ordre par date, avec la mention.
+- `--dry-run` exécute aussi le scoring et l'étage LLM, sur la copie en mémoire : les appels payants ont lieu (#81).
 - **Digest** quand des scores existent :
   - offres triées par score final décroissant ;
   - pour chaque offre : score, recommandation si étage LLM, une ligne d'explication (2 compétences trouvées au plus, 1 manquante au plus), marqueur de confiance faible ;
-  - offres sous `min_score` : seulement comptées (« 12 offres sous le seuil ») ;
+  - offres sous `min_score` : seulement comptées (« 12 offres sous le seuil ») ; une offre exclue par les préférences n'est jamais listée, même avec `min_score: 0` ;
+  - après un envoi réussi (ou `digest --mark-notified`), les offres sous le seuil et les exclues sont **marquées notifiées** comme les offres listées, pour ne pas s'accumuler d'un jour à l'autre ;
+  - `uid` de chaque offre en petit (module `cv`) ;
   - textes de l'explication échappés comme le reste du digest.
-- Le rapport d'exécution (`run_sources` et logs) gagne une ligne `match` : offres scorées, exclues par préférence, appels LLM, échecs. Toujours des compteurs seulement.
+- `vigie radar digest` (fichier) utilise les scores déjà stockés, sans construire de fournisseur ; sans score pour une offre, il retombe sur l'ordre par date avec la mention.
+- Le rapport d'exécution (`run_sources`, logs, pied du digest) gagne des lignes de compteurs, qui réutilisent les colonnes existantes de `run_sources` : `match` (à scorer, scorées, exclues, échec), `match:llm` (candidates, évaluées, en cache, invalides, appels et jetons d'entrée et de sortie) et `match:embeddings` (textes, appels, jetons d'entrée facturés). Toujours des compteurs seulement.
 
 ## 9. Évaluation (M2)
 
@@ -243,7 +266,9 @@ Recherche par similarité : calcul en mémoire (NumPy) sur les offres de l'exéc
 - Échantillon **stratifié** par source et par niveau de score, pour ne pas annoter que les offres déjà bien classées.
 - Objectif : **150 offres annotées au moins, dont 30 pertinentes au moins**.
 - Le jeu annoté est **privé** (table `labels` de la base). Ni lui ni les CSV ne sont jamais commités dans le dépôt public.
-- Découpage fixe et reproductible (graine documentée) : 30 % pour régler les poids et la normalisation, 70 % pour mesurer. Aucun réglage sur la partie de mesure.
+- **Étiquettes indépendantes de la version du profil** : l'évaluation retient la dernière étiquette de chaque offre ; `label` ne repropose pas une offre déjà annotée après un changement de profil ; `--relabel` tire des offres déjà annotées et la nouvelle étiquette remplace l'ancienne. La console indique combien d'étiquettes datent d'une autre version du profil, et le rapport le rappelle dans ses limites.
+- Découpage fixe et reproductible : par empreinte de l'`uid` avec la graine `vigie-match-eval-v1`, sans hasard : 30 % pour régler les poids et la normalisation, 70 % pour mesurer. Aucun réglage sur la partie de mesure.
+- `vigie match eval` exige au moins 10 offres annotées (sinon code 1) ; sous l'objectif, le rapport l'indique.
 
 ### Format du CSV d'annotation
 - Fichier `labels-AAAA-MM-JJ.csv`, UTF-8 **avec BOM** et séparateur `;` (ouverture directe dans Excel en français), guillemets selon la RFC 4180, une offre par ligne, **ordre aléatoire**.
@@ -253,16 +278,17 @@ Recherche par similarité : calcul en mémoire (NumPy) sur les offres de l'exéc
 - Valeurs acceptées dans `label`, sans casse ni accents : `p` ou `pertinent` ; `m` ou `peut-etre` ; `n` ou `non` ; cellule vide = non annotée.
 
 ### Import
-- `vigie match label --import FICHIER` : lit le CSV (avec ou sans BOM, séparateur `;` ou `,` détecté), associe chaque ligne par `uid`, enregistre l'étiquette avec le `profile_hash` courant ; la dernière étiquette d'une offre remplace la précédente.
-- Erreurs signalées par **numéro de ligne et motif** (`uid inconnu`, `étiquette invalide`), jamais par contenu ; une ligne en erreur n'empêche pas l'import des autres. Les colonnes autres que `uid` et `label` sont ignorées : modifier un titre dans le tableur n'a aucun effet.
+- `vigie match label --import FICHIER [--import FICHIER…]` (option répétable : tous les fichiers en une exécution) : lit le CSV (avec ou sans BOM, séparateur `;` ou `,` détecté), associe chaque ligne par `uid`, enregistre l'étiquette avec le `profile_hash` courant ; la dernière étiquette d'une offre remplace la précédente.
+- Erreurs signalées par **numéro de ligne et motif** (`uid inconnu`, `étiquette invalide`, `uid manquant`), jamais par contenu ; une ligne en erreur n'empêche pas l'import des autres, et l'import se termine en code 0. L'étiquette `non pertinent` en toutes lettres est refusée (seuls `n` et `non`). Les colonnes autres que `uid` et `label` sont ignorées : modifier un titre dans le tableur n'a aucun effet.
 - `--dry-run` : affiche seulement les compteurs (lignes lues, annotées, ignorées, en erreur).
 - Résumé final : nombre total d'offres annotées, dont pertinentes, et rappel de l'objectif de la section suivante.
 
 ### Workflows d'annotation dans `vigie-run`
 Pour annoter sans rien installer, le modèle `examples/vigie-run/` fournit trois workflows (déclenchement manuel ou par dépôt de fichier, même groupe `concurrency` que `radar.yml`, même environnement `radar`, état S3 lu et réécrit comme `radar run`) :
 - `match-label-export.yml` (`workflow_dispatch`, entrée `n`, 50 par défaut) : produit le CSV et le dépose en **artefact** du run (conservation 1 jour). Le dépôt étant privé, l'artefact n'est visible que de ses collaborateurs. L'utilisateur le télécharge depuis l'onglet Actions.
-- `match-label-import.yml` (déclenché par un push sur `labels/*.csv`, ou à la main) : l'utilisateur dépose le CSV annoté dans `labels/` de `vigie-run` (interface web GitHub, bouton « Add file > Upload files ») ; le workflow importe les étiquettes, renvoie l'état vers S3 et affiche le résumé (compteurs seulement).
-- `match-eval.yml` (`workflow_dispatch`) : produit le rapport d'évaluation en artefact ; il ne contient que des agrégats et peut être copié dans `docs/eval/` du dépôt public.
+- `match-label-import.yml` (déclenché par un push sur `labels/*.csv` de `main`, ou à la main) : l'utilisateur dépose le CSV annoté dans `labels/` de `vigie-run` (interface web GitHub, bouton « Add file > Upload files ») ; le workflow rejoue **tous** les `labels/*.csv` (ordre alphabétique, le plus tardif l'emporte), renvoie l'état vers S3 et affiche le résumé (compteurs seulement).
+- `match-eval.yml` (`workflow_dispatch`, option d'installation `local`) : produit le rapport d'évaluation en artefact (conservation 7 jours) ; il ne contient que des agrégats et peut être copié dans `docs/eval/` du dépôt public.
+- État S3 : l'export et `--dry-run` ne renvoient rien ; l'import, l'annotation interactive et l'évaluation (cache d'embeddings) renvoient l'état en écriture conditionnelle ; une commande qui échoue ne renvoie rien ; échec S3 : code 5. Fichier exporté en mode 0600.
 
 ### Variantes comparées
 | Variante | Description |
@@ -275,13 +301,16 @@ Pour annoter sans rien installer, le modèle `examples/vigie-run/` fournit trois
 | `hybrid+llm:<modèle OpenRouter>` | M3 : étage LLM sur les N meilleures ; plusieurs modèles comparables en changeant seulement la configuration |
 
 ### Métriques
-- `precision@5`, `precision@10`, `nDCG@10` (gain : pertinent = 2, peut-être = 1), `recall@20`.
-- Pour chaque variante : temps de calcul par offre et coût estimé par exécution (pour les embeddings OpenRouter, à partir des jetons enregistrés).
+- `precision@5`, `precision@10`, `nDCG@10` (gain linéaire : pertinent = 2, peut-être = 1), `recall@20`. Pour `precision@k` et `recall@k`, seul « pertinent » compte ; `precision@k` divise toujours par `k`.
+- Réglage sur la partie de réglage seulement : modèle du variant hybride = meilleur `nDCG@10` du score sémantique seul ; grille : poids sémantique de 0 à 1 par 0,1, plancher de 0 à 0,4, plafond de 0,6 à 1 (valeurs par défaut testées en premier, conservées à égalité). `baseline:tfidf` : IDF calculée sur les offres évaluées et le profil.
+- Comparaisons : chaque variante contre `baseline:date` (`precision@10`, `nDCG@10`) ; en tête, chaque candidat d'embeddings contre le modèle principal (premier de la liste) ; puis embedding et hybride contre lexical, hybride contre embedding, `hybrid+llm` contre `hybrid`. Bootstrap **apparié** (mêmes tirages, graine fixe).
+- Étage LLM évalué sur le top `N` de la partie de mesure ; colonne « Rejetées (dont tronquées) » ; une variante sans évaluation valide reste dans le rapport avec une note (« identique à `hybrid` »).
+- Pour chaque variante : temps de calcul par offre (seulement ce qui a été calculé) et jetons enregistrés. Aucun coût en euros : aucun tarif n'est codé.
 - Intervalles de confiance par bootstrap (1 000 tirages) sur la partie de mesure : un écart dans l'intervalle n'est pas présenté comme un gain.
 
 ### Rapport
 - `vigie match eval` produit un rapport Markdown : tableau des métriques par variante, graphique simple (SVG), taille du jeu, date, version du profil (hash tronqué), sans aucun titre d'offre ni nom d'entreprise.
-- Le rapport est publiable : `docs/eval/match-YYYY-MM-DD.md` dans le dépôt public, généré dans `vigie-run` puis copié à la main.
+- Le rapport est publiable : `docs/eval/match-YYYY-MM-DD.md` dans le dépôt public, généré dans `vigie-run` (par défaut dans le dossier courant, SVG à côté) puis copié à la main.
 - La CI du dépôt public teste le code d'évaluation sur un **petit jeu fictif** (`tests/match/fixtures/eval_fictif.json`), jamais sur des données réelles.
 
 ### Décisions tirées de l'évaluation
@@ -296,24 +325,32 @@ vigie match score   [--config PATH] [--db PATH] [--all] [--dry-run]   # score le
 vigie match explain UID [--config PATH] [--db PATH]                    # détail d'un score (privé : affiche l'offre)
 vigie match label   [--config PATH] [--db PATH] [--n 20] [--relabel]   # annotation interactive (M2, usage local)
 vigie match label   --export FICHIER [--n 50] [--relabel]              # CSV à annoter (M2)
-vigie match label   --import FICHIER [--dry-run]                       # import du CSV annoté (M2)
-vigie match eval    [--config PATH] [--db PATH] [--output PATH]        # rapport d'évaluation (M2)
+vigie match label   --import FICHIER [--import FICHIER…] [--dry-run]   # import du CSV annoté (M2)
+vigie match eval    [--config PATH] [--db PATH] [--output PATH] [--llm/--no-llm]   # rapport d'évaluation (M2, M3)
 vigie match check   [--config PATH]                                    # profil, modèle, secrets, sans appel réseau
 ```
 - `explain`, `label` et le CSV exporté contiennent des offres réelles : à n'utiliser qu'en local ou dans le dépôt privé, jamais dans le dépôt public.
-- `score` est appelé automatiquement par `radar run` (section 8) ; la commande sert au recalcul, par exemple après un changement de profil.
+- `score` est appelé automatiquement par `radar run` (section 8) ; la commande sert au recalcul, par exemple après un changement de profil. Sans option : offres en attente (non filtrées, non notifiées) sans score pour la clé courante ; `--all` : toutes les offres non filtrées, scores recalculés (embeddings en cache non repayés, étage LLM compris). `--dry-run` travaille sur une copie en mémoire : rien n'est écrit, ni scores ni cache, mais les appels payants ont lieu (#81). Sortie : compteurs seulement ; code 6 si l'étage hybride ou LLM échoue.
+- `explain` affiche l'offre, le détail du score hybride et, s'il existe, l'évaluation LLM.
+- `eval --no-llm` ignore les variantes `hybrid+llm` ; sans clé OpenRouter, elles sont ignorées avec un message.
 
 ## 11. Arborescence
 
 ```
+src/vigie/llm/
+└── openrouter.py       # client OpenRouter commun à match et cv
 src/vigie/match/
+├── config.py           # section `match` de la configuration
 ├── profile.py          # schéma, normalisation, synonymes, profile_hash
-├── text.py             # préparation des textes offre et profil
-├── embedders/          # base.py, local.py, bedrock.py, openrouter.py
+├── text.py             # préparation et troncature des textes offre et profil
+├── embedders/          # base.py, cache.py, local.py, bedrock.py, openrouter.py
 ├── scoring.py          # étages 0 et 1, explication
 ├── judge/              # M3 : base.py, openrouter.py, prompt_v1.md
-├── store.py            # tables embeddings, scores, labels
-├── evaluation/         # M2 : dataset.py, metrics.py, variants.py, report.py
+├── llm_stage.py        # M3 : sélection, cache, budget de l'étage LLM
+├── runner.py           # étape de scoring de `radar run` et de `match score`
+├── schema.py           # migrations des tables de match
+├── store.py            # tables embeddings, scores, labels, llm_calls, embedding_calls
+├── evaluation/         # M2 : csvio.py, dataset.py, metrics.py, variants.py, runner.py, report.py
 └── cli.py
 config/profile.example.yaml
 tests/match/
@@ -330,7 +367,9 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 - CSV d'annotation : aller-retour export puis import ; BOM et séparateur ; absence de score ; neutralisation des formules (`=`, `+`, `-`, `@`) ; étiquettes acceptées et refusées ; `uid` inconnu ; colonnes modifiées sans effet ; messages d'erreur sans contenu d'offre.
 - Workflows d'annotation du modèle : contrôles statiques (déclencheurs, artefact à conservation courte, `concurrency` partagé, aucun `echo` de contenu).
 - LLM (M3), avec un faux serveur OpenRouter (`respx`) : corps de requête (modèle lu dans la configuration, `response_format` strict, `require_parameters`, `data_collection: "deny"`), schéma de sortie, réponse invalide, refus du paramètre par le modèle (étage ignoré, score hybride conservé), usage enregistré, cache incluant le modèle, budget, offres hostiles, offre `suspicious` jamais envoyée, clé jamais journalisée.
-- Couverture visée : 85 % sur `src/vigie/match`.
+- `score` et `explain` : périmètre sans option et avec `--all`, `--dry-run` sans écriture, code 6, sortie en compteurs.
+- Troncature : limite propre à chaque fournisseur, aucune limite implicite.
+- Couverture visée : 85 % sur `src/vigie/match` (100 % au 10/12/2026).
 
 ## 13. Critères d'acceptation
 
@@ -363,14 +402,16 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 5. Intégration dans `radar run` et dans le digest, code de sortie 6.
 6. M2 : `label`, jeu de données, métriques, variantes, rapport (fait).
 6 bis. M2 : export et import CSV, workflows `match-label-export.yml`, `match-label-import.yml` et `match-eval.yml` dans `examples/vigie-run/` ; premier rapport réel.
-6 ter. Fournisseur d'embeddings `openrouter` (section 5), candidat `cohere/embed-5-pro@1536` dans la configuration d'exemple de `vigie-run`, Bedrock passé en 1536 dans cette même configuration ; exemple LLM `mistralai/mistral-large-4-0`. À faire avant l'étape 7, pour que l'évaluation compare les deux modèles Cohere.
-7. Mise à jour de la spec avec les choix issus de l'évaluation.
-8. M3 : interface `Judge` et fournisseur OpenRouter (modèle choisi par la configuration), prompt versionné, sortie structurée stricte, protections, cache et budget ; secret `OPENROUTER_API_KEY` documenté dans `examples/vigie-run/` ; évaluation `hybrid+llm` sur au moins deux modèles OpenRouter.
+6 ter. Fournisseur d'embeddings `openrouter` (section 5), candidat `cohere/embed-5-pro@1536` dans la configuration d'exemple de `vigie-run`, Bedrock passé en 1536 dans cette même configuration ; exemple LLM `mistralai/mistral-large-4-0`. Fait (0.6.0, rapport corrigé en 0.6.1).
+7. Mise à jour de la spec avec les choix issus de l'évaluation. **À faire** (#82) : aucun rapport réel publié dans `docs/eval/` ; `match.enabled` vaut encore `false` dans `vigie-run`.
+8. M3 : interface `Judge` et fournisseur OpenRouter (modèle choisi par la configuration), prompt versionné, sortie structurée stricte, protections, cache et budget ; secret `OPENROUTER_API_KEY` documenté dans `examples/vigie-run/` ; évaluation `hybrid+llm` sur au moins deux modèles OpenRouter. Code fait (0.4.0) ; évaluation réelle sur deux modèles à faire.
+9. `vigie match score` et `vigie match explain` (section 10), troncature selon la limite de chaque fournisseur. Fait (0.8.10).
 
 Livrer par petites PR, une étape par PR, chacune avec ses tests ; décisions hors spec dans la description de la PR (section 18 de `radar`).
 
 ## Journal des modifications
 
+- **1.5 (10/12/2026)** : mise à jour sur le code existant (0.8.10), sans changement de comportement voulu. Report des décisions des PR #25 à #37 et #90 : table de synonymes et contrôles du profil ; chemins relatifs au dossier courant ; troncature par la limite déclarée de chaque fournisseur (`Embedder.max_tokens`, 4 caractères par jeton : #86, #87) ; normalisation sémantique et poids provisoires (#82) ; règles des pénalités et du score lexical ; clé du score hybride ; cache des embeddings ; embeddings OpenRouter (`input_type`, sans `require_parameters`, dimensions 1 à 8192) ; étage LLM (filtre avant tri, réponses tronquées, budget de jetons `max_total_tokens_per_run`, panne = code 6, refus de paramètres : #77, chevrons neutralisés, profil sans entreprises ni dates) ; tables `llm_calls` et `embedding_calls`, clés des tables (#71) ; étiquettes indépendantes de la version du profil, `--import` répétable, import en code 0 malgré les erreurs, minimum de 10 étiquettes ; offres sous le seuil marquées notifiées ; `--dry-run` payant (#81) ; méthode de réglage et métriques de l'évaluation ; `score` et `explain`.
 - **1.4 (01/12/2026)** : troisième fournisseur d'embeddings `openrouter` (Cohere Embed 5 Pro), comparé à Cohere Embed v4 sur Bedrock à dimension égale (1536) ; `dimensions` obligatoire pour OpenRouter ; section `evaluation` de la configuration documentée ; Mistral Large 4 retenu comme modèle de l'étage LLM dans `vigie-run` (configuration, pas code).
 - **1.3 (01/12/2026)** : embeddings Bedrock limités à Cohere Embed v4, Titan Text Embeddings V2 et Cohere Embed Multilingual v3 n'étant plus disponibles dans `us-west-1` ; profil d'inférence `us.cohere.embed-v4:0`, permissions IAM correspondantes ; champs `embeddings.region` et `embeddings.dimensions` ; nom d'embedder incluant la dimension.
 - **1.2 (27/11/2026)** : étage LLM via OpenRouter au lieu d'Anthropic ou Bedrock ; modèle choisi par la configuration, jamais écrit dans le code ; sortie structurée stricte avec `require_parameters`, `data_collection: "deny"`, suivi de l'usage ; secret `OPENROUTER_API_KEY` ; évaluation sur plusieurs modèles.

@@ -55,6 +55,9 @@ packages = ["src/vigie"]
 line-length = 100
 src = ["src", "tests"]
 
+[tool.ruff.format]
+exclude = ["docs/specs/*.md"]  # specs reprises à l'identique
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
 

@@ -286,7 +286,7 @@ env:
   VIGIE_REF: v0.8.10
 ```
 
-Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
+Seules les deux dernières releases restent installables : `cleanup-releases.yml` du dépôt public supprime les autres avec leur tag (spec radar 1.6, section 14). Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
 Les tags peuvent être déplacés : pour une garantie plus forte, remplace le tag par le SHA du commit
 (`@<sha>`).
 
