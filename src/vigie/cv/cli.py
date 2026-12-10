@@ -522,8 +522,9 @@ def make(
 ) -> None:
     """Contexte, brouillon, vérification et rendu d'un CV (et d'une lettre) pour une offre.
 
-    Sans LLM, le CV est la sélection de base (textes sources à l'identique). Mêmes codes de sortie
-    que `render` : 0, 6 (substitution ou retrait), 1, 7. La lettre exige le LLM : sans lui,
+    Sans LLM, le CV est la sélection de base (textes sources à l'identique) et `contexte.json`
+    donne le contexte complet que le LLM recevrait (tous les accomplissements). Mêmes codes de
+    sortie que `render` : 0, 6 (substitution ou retrait), 1, 7. La lettre exige le LLM : sans lui,
     `--letter` est refusé. Une ligne est ajoutée à `cv_runs`
     (compteurs seulement) ; avec un état S3, elle n'est pas renvoyée (lecture seule, spec 13).
     """
@@ -571,6 +572,13 @@ def make(
         stem = output_stem(offer.company or offer.uid, today)
         _write_outputs(output, stem, rendered, draft.model_dump_json(indent=2).encode("utf-8"))
         files = 4
+        if written is None:  # sans LLM : exactement ce que le LLM recevrait (CV non tronqué)
+            context_text = json.dumps(prepared.context, ensure_ascii=False, indent=2) + "\n"
+            try:
+                _write_private(output / "contexte.json", context_text.encode("utf-8"))
+            except OSError as exc:
+                raise _fail(f"Écriture impossible : {exc.strerror}") from None
+            files += 1
         if rendered.letter:  # une lettre sans aucun paragraphe vérifié n'est pas produite
             files += _write_letter_files(
                 output, offer.company or offer.uid, source, prepared.language, rendered, info, today

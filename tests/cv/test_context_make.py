@@ -229,7 +229,11 @@ def test_make_no_llm_produces_a_two_page_cv_with_the_page_one_of_the_full_cv(
     assert report["reformulations"] == {"kept": 0, "replaced_by_source": 0}
     draft = json.loads((out / "brouillon.json").read_text(encoding="utf-8"))
     assert draft["letter"] == [] and draft["offer_uid"] == uid_of(env)
-    assert "2 pages" in result.output
+    assert "2 pages" in result.output and "5 fichier(s) écrits" in result.output
+    # le contexte écrit est celui que le LLM recevrait : tous les accomplissements, sans troncature
+    context = json.loads((out / "contexte.json").read_text(encoding="utf-8"))
+    assert len(context["achievements"]) == len(CV.achievements)
+    assert (out / "contexte.json").stat().st_mode & 0o777 == 0o600
     for private in ("Acme", "Camille", "RAG"):
         assert private not in result.output
 

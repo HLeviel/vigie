@@ -1,0 +1,24 @@
+name: Nettoyage natif des releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # Permet un lancement manuel depuis l'onglet Actions
+
+permissions:
+  contents: write # Indispensable pour supprimer les releases et les tags
+
+jobs:
+  cleanup-releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conserver uniquement les 2 dernières releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Récupère les tags des releases triées de la plus récente à la plus ancienne,
+          # ignore les 2 premières (tail -n +3) et supprime toutes les suivantes avec leur tag.
+          gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[].tagName' \
+            | tail -n +3 \
+            | xargs -r -I {} gh release delete "{}" --repo "$REPO" --yes --cleanup-tag

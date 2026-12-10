@@ -283,7 +283,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.6
+  VIGIE_REF: v0.8.7
 ```
 
 Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -399,7 +399,8 @@ la cause (code HTTP et paramètres exigés), jamais une offre. Avec un autre mod
 3. Actions > `cv-make` > Run workflow, coller l'`uid`. « Sans LLM » produit la sélection de base
    (textes du CV à l'identique) ; sinon la rédaction passe par OpenRouter (`cv.llm.enabled: true`,
    modèle dans `cv.llm.model`, secret `OPENROUTER_API_KEY` de l'environnement « radar », section 8).
-4. Télécharger l'artefact `cv` (PDF, Markdown, `brouillon.json`, `rapport.json`), conservé 1 jour,
+4. Télécharger l'artefact `cv` (PDF, Markdown, `brouillon.json`, `rapport.json`, et sans LLM `contexte.json` : le contexte complet,
+   non tronqué, que le LLM recevrait), conservé 1 jour,
    visible des seuls collaborateurs du dépôt privé. Les journaux ne montrent que des compteurs.
 
 Évaluation (spec cv, section 13) : copier aussi `cv-eval.yml`, puis Actions > `cv-eval` > Run workflow.
