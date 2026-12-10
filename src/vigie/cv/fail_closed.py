@@ -68,6 +68,7 @@ class Placed:
     rank: int  # position dans le brouillon (clé d'abord) : plus petit = cité plus tôt
     summary: str | None  # condensation conservée du résumé ; None : texte source
     bullets: tuple[tuple[str, str | None], ...] = ()  # puces gardées (`id`, condensation ou None)
+    title: str | None = None  # `id` de l'intitulé alternatif choisi ; None : intitulé par défaut
 
     @property
     def condensed(self) -> bool:
@@ -227,7 +228,9 @@ def _choices(
                     kept += 1
             bullets, bullet_kept, bullet_replaced = _bullets(choice, by_id[choice.source], rejected)
             kept, replaced = kept + bullet_kept, replaced + bullet_replaced
-            placed[name].append(Placed(choice.source, name, index, rank, summary, bullets))
+            # Un intitulé rejeté (autre accomplissement, inconnu) est remplacé par le défaut.
+            title = None if "title" in rejected or choice.title == choice.source else choice.title
+            placed[name].append(Placed(choice.source, name, index, rank, summary, bullets, title))
     # Section clé : seulement avec `key_first`, `key_max` éléments au plus ; le reste passe dans la
     # suite chronologique (la règle ne dépend pas des rejets, elle est imposée au rendu).
     key = placed[KEY] if draft.layout == "key_first" else []
