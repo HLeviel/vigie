@@ -29,7 +29,7 @@ concurrency:
 
 env:
   # Version de Vigie : un tag du dépôt public, jamais `main` (la même que dans radar.yml).
-  VIGIE_REF: v0.8.6
+  VIGIE_REF: v0.8.7
 
 jobs:
   make:
@@ -76,6 +76,7 @@ jobs:
             out/cv/*.pdf
             out/cv/*.md
             out/cv/brouillon.json
+            out/cv/contexte.json
             out/cv/rapport.json
           retention-days: 1
           if-no-files-found: error
