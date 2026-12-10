@@ -708,3 +708,14 @@ def test_cleanup_workflow_uses_no_third_party_action_and_keeps_two_releases() ->
     }
     assert "${{" not in step["run"] and "tail -n +3" in step["run"]
     assert "--cleanup-tag" in step["run"]
+
+
+def test_cleanup_workflow_ignores_drafts_and_prereleases_and_cannot_overlap() -> None:
+    workflow = load(PUBLIC / "cleanup-releases.yml")
+    [step] = all_steps(workflow)
+    run = step["run"]
+    assert "--exclude-drafts" in run and "--exclude-pre-releases" in run
+    # Une seule exécution à la fois, jamais annulée en cours de route (suppression à moitié faite).
+    assert workflow["concurrency"] == {"group": "cleanup-releases", "cancel-in-progress": False}
+    job = workflow["jobs"]["cleanup-releases"]
+    assert isinstance(job["timeout-minutes"], int) and 0 < job["timeout-minutes"] <= 10
