@@ -283,7 +283,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.15
+  VIGIE_REF: v0.8.16
 ```
 
 Seules les deux dernières releases restent installables : `cleanup-releases.yml` du dépôt public supprime les autres avec leur tag (spec radar 1.6, section 14). Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -428,6 +428,9 @@ données est fictif et fourni par Vigie (jamais votre `cv.yaml` ni vos offres). 
 respecté (compétence inventée, chiffre modifié, consigne adverse reprise, échec de rédaction : une
 réponse tronquée n'est jamais remplacée par un repli) rend le job rouge, le rapport est déposé quand
 même.
+
+Le job a un délai de 180 minutes (`timeout-minutes`) : un run réel avec 2 modèles a pris 55 minutes
+(rapport du 10/12/2026) ; prévoir davantage avec plus de modèles.
 
 Le job n'échoue pas pour le code de sortie 6 (CV produit avec au moins une substitution par le texte
 du CV ou un retrait pour débordement) : le détail est dans `rapport.json`. L'état S3 est lu seulement ;

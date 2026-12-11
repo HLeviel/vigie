@@ -18,12 +18,12 @@ concurrency:
 
 env:
   # Version de Vigie : un tag du dépôt public, jamais `main` (la même que dans radar.yml).
-  VIGIE_REF: v0.8.15
+  VIGIE_REF: v0.8.16
 
 jobs:
   evaluate:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180  # run réel : 55 minutes pour 2 modèles
     environment: radar
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

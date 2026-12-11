@@ -34,6 +34,10 @@ Chaque accomplissement du contexte a un `summary`, des `bullets` (puces : `id`, 
 - `source` est l'`id` d'un accomplissement du contexte. `title` vaut `null` (intitulé par défaut) ou l'`id` d'un de ses `titles` (voir « Choisir l'intitulé »). `summary` vaut `null` pour recopier le résumé source tel quel (cas recommandé quand la reformulation n'apporte rien).
 - `bullets` liste les puces à garder, de 0 à toutes celles de l'accomplissement : chaque entrée a pour `source` l'`id` d'une puce **de cet accomplissement** (jamais celle d'un autre, jamais deux fois) et pour `text` `null` (puce recopiée) ou une condensation. Garder moins de puces gagne des lignes ; le rendu les affiche dans l'ordre de la source.
 
+## Remplir la page 2
+
+La page 2 doit être **pleine**. Vise **3 lignes libres au plus** : `free_lines`, renvoyé par `verifier_brouillon`, donne les lignes libres restantes. S'il en reste plus, ajoute un accomplissement pertinent, garde des puces que tu avais retirées ou condense moins, puis vérifie à nouveau. C'est une consigne de rédaction, pas une règle : un brouillon moins rempli est accepté, et `free_lines` à `null` (la page 2 déborde) se corrige d'abord.
+
 ## Choisir l'intitulé
 
 Chaque accomplissement a une liste `titles` : l'intitulé par défaut en premier (son `id` est celui de l'accomplissement), puis des intitulés alternatifs, chacun avec son `id`, son `text` (dans la langue `language` si elle est disponible) et les `lines` de la ligne « Titre / Client (dates) » avec cet intitulé. Ce sont des façons différentes, toutes vraies, de nommer le même accomplissement.

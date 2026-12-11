@@ -56,7 +56,7 @@ from vigie.llm.openrouter import (
 )
 
 # À changer avec le fichier du prompt : le rapport et ``cv_runs`` l'enregistrent.
-PROMPT_VERSION = "cv_v4"
+PROMPT_VERSION = "cv_v5"
 PROMPT_FILE = f"prompts/{PROMPT_VERSION}.md"
 SCHEMA_NAME = "brouillon"
 LETTER_SCHEMA_NAME = "lettre"
