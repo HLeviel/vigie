@@ -114,8 +114,6 @@ def test_hash_depends_on_the_order_of_jobs_and_achievements() -> None:
         ("start: 2021-01", "start: 2019-12", "début antérieur"),
         ("end: 2021-06", "end: 2023-01", "fin postérieure"),
         ("end: 2021-06", "end: null", "fin postérieure"),
-        ('client: "Zeta Corp"', 'client: "zeta corp"', "client absent"),
-        ('client: "Zeta Corp"', 'client: "Autre SA"', "client absent"),
         ('    title: "Un titre"\n', "", "title"),
         ("    skills: [Python, RAG]\n", "    skills: [Python, RAG]\n    extra: 1\n", "extra"),
         ('summary: "Fait une chose."', 'summary: "   "', "vide"),
@@ -292,3 +290,11 @@ def test_absent_or_empty_titles_keep_the_hash_of_the_old_format() -> None:
     assert all("alt_titles" not in a and "title_en" not in a for a in data["achievements"])
     # Empreinte d'un CV sans intitulé supplémentaire (valeur calculée avant la spec 1.10).
     assert plain.cv_hash == OLD_FORMAT_HASH
+
+
+def test_a_client_need_not_appear_in_the_job_description() -> None:
+    other = MINIMAL.replace('client: "Zeta Corp"', 'client: "Autre SA"')
+    without = MINIMAL.replace('    description: "Éditeur (clients : Zeta Corp, Omega)."\n', "")
+    assert load_cv_text(other).achievements[0].client == "Autre SA"
+    assert load_cv_text(without).achievements[0].client == "Zeta Corp"
+    assert load_cv_text(without).career[0].description == ""
