@@ -11,7 +11,7 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
@@ -280,6 +280,18 @@ def check_layout(
     return []
 
 
+def ensure_clients_from_source(cv: CvSource, views: Sequence[AchievementView]) -> None:
+    """Chaque client affiché dans le CV final est un ``client`` d'un accomplissement de ``cv.yaml``.
+
+    Les clients sont recopiés, jamais générés : ce contrôle ferme la chaîne (un client qui n'est
+    plus dans la description de l'emploi n'est plus protégé que par ce rapprochement). Le message
+    ne contient aucun nom.
+    """
+    known = {item.client for item in cv.achievements if item.client}
+    if any(view.client is not None and view.client not in known for view in views):
+        raise RenderError("client absent du CV de référence")
+
+
 def render_draft(
     draft: Draft,
     cv: CvSource,
@@ -326,6 +338,7 @@ def render_draft(
                 f"{victim.group}[{victim.index}]", LAYOUT_CONTROL, f"{excess} ligne(s) en trop"
             )
         )
+    ensure_clients_from_source(cv, [views[placed.id] for placed in [*key, *others]])
     pdf = compile_pdf(composition.inputs)
     page1_name, page1 = candidates[level]
     free_pt = max(0.0, composition.free_pt)
