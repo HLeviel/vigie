@@ -32,6 +32,14 @@ from vigie.radar.config import ConfigError, resolve_config
 from vigie.settings import Settings
 
 
+def _write_report(target: Path, text: str) -> None:
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise fail(f"Écriture impossible : {exc.strerror}") from None
+
+
 @app.command("eval")
 def evaluation(
     config: ConfigOption = None,
@@ -72,8 +80,9 @@ def evaluation(
     except ProfileError:
         typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
     today = date.today()
+    target = output or Path("docs/eval") / f"cv-{today.isoformat()}.md"
     try:
-        embedder, decisions = relevance_clients(cv_cfg, match_cfg)
+        embedder, decisions = relevance_clients(cv_cfg, match_cfg, evaluation=True)
         text, results = evaluate(
             cv_cfg,
             match_cfg,
@@ -83,15 +92,12 @@ def evaluation(
             extra_skills=extra,
             cache=LinesCache(DEFAULT_CACHE_PATH),
             day=today,
+            progress=typer.echo,
+            on_report=lambda text: _write_report(target, text),
         )
     except (EmbedderError, RenderError, RelevanceError) as exc:
         raise fail(str(exc), EXIT_TYPST if isinstance(exc, RenderError) else EXIT_CONFIG) from None
-    target = output or Path("docs/eval") / f"cv-{today.isoformat()}.md"
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-    except OSError as exc:
-        raise fail(f"Écriture impossible : {exc.strerror}") from None
+    _write_report(target, text)
     blocking = [r for r in results if r.blocking]
     typer.echo(
         f"évaluation : {len(results)} variante(s), {len(results[0].cases)} offre(s), "

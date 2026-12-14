@@ -6,12 +6,12 @@ Aucune écriture : ni fichier de sortie, ni ligne de ``cv_runs``. Un échec de r
 masqué : il est compté et l'offre n'a pas de rendu (aucun repli sur la sélection de base).
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
 from vigie.career.source import CvSource
-from vigie.cv.config import CvConfig
+from vigie.cv.config import CvConfig, CvRelevanceConfig
 from vigie.cv.conversation import WriterError
 from vigie.cv.draft_render import layout_feedback, render_draft
 from vigie.cv.evaluation.fixtures import EvalCase
@@ -34,12 +34,23 @@ NO_LLM = "no-llm"
 
 @dataclass(frozen=True)
 class Variant:
-    label: str  # ``no-llm`` ou ``cli:<modèle>``
-    model: str | None  # None : sélection de base seule
+    label: str  # ``select:…``, ``no-llm`` ou ``cli:<modèle>``
+    model: str | None  # None : sélection de base seule, sans LLM
+    relevance: CvRelevanceConfig | None = None  # variante ``select:…`` : sa propre pertinence
 
 
-def variants(models: Iterable[str]) -> list[Variant]:
-    return [Variant(NO_LLM, None), *(Variant(f"cli:{model}", model) for model in models)]
+def select_variants(cv_cfg: CvConfig) -> list[Variant]:
+    """Une variante de sélection par méthode de pertinence : celle de ``cv.relevance`` d'abord,
+    puis celles de ``cv.evaluation.relevance`` (sans doublon)."""
+    found: dict[str, Variant] = {}
+    for relevance in (cv_cfg.relevance, *cv_cfg.evaluation.relevance):
+        found.setdefault(relevance.select_label, Variant(relevance.select_label, None, relevance))
+    return list(found.values())
+
+
+def variants(cv_cfg: CvConfig) -> list[Variant]:
+    llm = (Variant(f"cli:{model}", model) for model in cv_cfg.evaluation.models)
+    return [*select_variants(cv_cfg), Variant(NO_LLM, None), *llm]
 
 
 def prepare_cases(
@@ -86,6 +97,21 @@ def _content_rejections(
     )
 
 
+def _report(
+    progress: Callable[[str], None] | None,
+    variant: Variant,
+    number: int,
+    total: int,
+    result: CaseResult,
+) -> None:
+    """Une ligne par offre et par variante : compteurs seulement, jamais un texte."""
+    if progress is None:
+        return
+    state = f"échec ({result.error})" if result.error else f"{len(result.achievements)} acc."
+    attendus = f", attendus {result.expected_hit}/{result.expected}" if not result.error else ""
+    progress(f"{variant.label} : offre {number}/{total} ({result.id}) {state}{attendus}")
+
+
 def run_variant(
     variant: Variant,
     cases: list[EvalCase],
@@ -96,11 +122,12 @@ def run_variant(
     api: OpenRouterClient | None,
     cache: LinesCache | None,
     extra_skills: list[str] | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> list[CaseResult]:
     extra = extra_skills or []
     absent = frozenset(skill for case in cases for skill in case.missing)
     results: list[CaseResult] = []
-    for case in cases:
+    for number, case in enumerate(cases, start=1):
         item = prepared[case.id]
         info = OfferInfo(case.offer.title, case.offer.company, case.offer.location_label)
         written = None
@@ -134,6 +161,7 @@ def run_variant(
                 error = type(exc).__name__
         if error:
             results.append(CaseResult.failed(case, item, error))
+            _report(progress, variant, number, len(cases), results[-1])
             continue
         content = _content_rejections(draft, cv, cv_cfg, info, extra)
         try:
@@ -150,10 +178,12 @@ def run_variant(
             )
         except RenderError:
             results.append(CaseResult.failed(case, item, "RenderError"))
+            _report(progress, variant, number, len(cases), results[-1])
             continue
         results.append(
             measure_case(case, item, cv, draft, rendered, written, first, len(content), absent)
         )
+        _report(progress, variant, number, len(cases), results[-1])
     return results
 
 

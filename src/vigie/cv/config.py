@@ -48,18 +48,6 @@ class CvVerifyConfig(_Strict):
     llm_check: bool = False
 
 
-class CvEvaluationConfig(_Strict):
-    """``vigie cv eval`` : modèles OpenRouter comparés à la sélection sans LLM (spec 12)."""
-
-    models: list[Annotated[str, Field(pattern=_MODEL_ID)]] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _unique_models(self) -> Self:
-        if len(set(self.models)) != len(self.models):
-            raise ValueError("models : un modèle ne peut figurer qu'une fois")
-        return self
-
-
 class CvRelevanceConfig(_Strict):
     """Pertinence de la page 2 (section 5) : Jev (API Decisions) ou embeddings de ``match``."""
 
@@ -81,6 +69,32 @@ class CvRelevanceConfig(_Strict):
             if self.model is not None and "jev-latest" in self.model:
                 raise ValueError("model : identifiant épinglé obligatoire, pas l'alias jev-latest")
             self.question = self.question or "noul"
+        return self
+
+    @property
+    def select_label(self) -> str:
+        """Nom de la variante d'évaluation (``select:embeddings``, ``select:jev:<q>:<modèle>``)."""
+        if self.provider == "embeddings":
+            return "select:embeddings"
+        return f"select:jev:{self.question}:{self.model}"
+
+
+class CvEvaluationConfig(_Strict):
+    """``vigie cv eval`` : modèles OpenRouter comparés à la sélection sans LLM (spec 12)."""
+
+    models: list[Annotated[str, Field(pattern=_MODEL_ID)]] = Field(default_factory=list)
+    # Variantes de pertinence comparées (sélection seule, sans LLM) en plus de `cv.relevance`.
+    relevance: list[CvRelevanceConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_models(self) -> Self:
+        if len(set(self.models)) != len(self.models):
+            raise ValueError("models : un modèle ne peut figurer qu'une fois")
+        listed = [item.select_label for item in self.relevance]
+        if len(set(listed)) != len(listed):
+            raise ValueError("relevance : une variante ne peut figurer qu'une fois")
+        if any(item.provider == "jev" and item.model is None for item in self.relevance):
+            raise ValueError("relevance : le modèle est obligatoire avec provider: jev")
         return self
 
 

@@ -18,6 +18,8 @@ from vigie.cv.verify.numbers import all_values, number_tokens
 from vigie.cv.writer import WriterResult
 from vigie.match.scoring import normalized_text, skill_in_text
 
+SATURATED = 0.95  # indicateur de saturation de Noul (spec 12), jamais un seuil de sélection
+
 
 @dataclass(frozen=True)
 class CaseResult:
@@ -45,6 +47,16 @@ class CaseResult:
     cost: float | None = None
     verifications: int = 0
     outcome: str = ""
+    expected: int = 0  # accomplissements attendus en page 2 (vérité de terrain)
+    expected_hit: int = 0  # attendus présents sur la page 2 rendue
+    top_hit: int = 0  # attendus parmi les `expected` premiers du classement (hors budget)
+    titles_expected: int = 0  # intitulés attendus dont l'accomplissement est sur la page 2
+    titles_hit: int = 0  # ... et dont l'intitulé retenu est celui attendu
+    saturated: int = 0  # retenus dont la probabilité du oui (Noul) dépasse 0,95
+    noul: bool = False  # la pertinence est une probabilité du oui (Jev, question noul)
+    relevance_calls: int = 0
+    relevance_cost: float | None = None
+    relevance_unanswered: int = 0
 
     @classmethod
     def failed(cls, case: EvalCase, prepared: Prepared, error: str) -> "CaseResult":
@@ -97,6 +109,12 @@ def count_phrases(draft: Draft) -> int:
     )
 
 
+def _top(prepared: Prepared, k: int) -> set[str]:
+    """Les ``k`` accomplissements les plus pertinents, avant tout budget de page."""
+    ranked = sorted(prepared.relevance, key=lambda i: prepared.relevance[i].rank)
+    return set(ranked[:k])
+
+
 def _covered(markdown: str, requested: tuple[str, ...]) -> int:
     rendered = normalized_text(markdown)
     return sum(1 for skill in requested if skill_in_text(rendered, skill))
@@ -131,6 +149,10 @@ def measure_case(
     achievements = tuple(item["id"] for item in report["achievements"])
     markdown = rendered.markdown
     usage = written.usage if written is not None else None
+    stats = prepared.relevance_stats
+    chosen = set(achievements)
+    titles = [(a, t) for a, t in case.expected_titles if a in chosen]
+    noul = stats.provider == "jev" and stats.question == "noul"
     return CaseResult(
         case.id,
         case.kind,
@@ -155,4 +177,14 @@ def measure_case(
         cost=usage.cost if usage else None,
         verifications=written.verifications if written else 0,
         outcome=written.outcome if written else "",
+        expected=len(case.expected),
+        expected_hit=len(chosen & set(case.expected)),
+        top_hit=len(_top(prepared, len(case.expected)) & set(case.expected)),
+        titles_expected=len(titles),
+        titles_hit=sum(1 for a, t in titles if prepared.selection.titles.get(a) == t),
+        saturated=sum(1 for i in chosen if noul and prepared.relevance[i].score > SATURATED),
+        noul=noul,
+        relevance_calls=stats.calls,
+        relevance_cost=stats.cost,
+        relevance_unanswered=stats.unanswered,
     )
