@@ -2181,7 +2181,7 @@ wheels = [
 
 [[package]]
 name = "vigie"
-version = "0.8.17"
+version = "0.8.19"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
