@@ -82,13 +82,13 @@ def test_profile_texts_cover_summary_every_version_and_roles() -> None:
     assert len(items) == 1 + versions + 3
     assert len(missions) == versions
     prefix = f"profile:{profile.profile_hash}:"
-    assert items[0].owner == f"{prefix}0" and items[0].kind == "summary"
+    assert items[0].owner == f"{prefix}summary" and items[0].kind == "summary"
     assert items[0].text == (
         "Ingénieur data et IA, 15 ans d'expérience en production. "
         "Spécialisé en RAG et en déploiement sur AWS."
     )
     assert [i.text for i in items[-3:]] == ["AI engineer", "ML engineer", "data engineer"]
-    assert [i.owner for i in items[-3:]] == [f"{prefix}{n}" for n in (1, 2, 3)]
+    assert [i.owner for i in items[-3:]] == [f"{prefix}role:{n}" for n in (0, 1, 2)]
     # une version par intitulé, jamais concaténés
     rag = [i for i in missions if i.mission_id == "ach.alpha-rag"]
     assert [i.version_id for i in rag] == [
@@ -96,7 +96,7 @@ def test_profile_texts_cover_summary_every_version_and_roles() -> None:
         "ach.alpha-rag.t-assistant",
         "ach.alpha-rag.t-search",
     ]
-    assert rag[0].owner == f"{prefix}ach.alpha-rag"
+    assert rag[0].owner == f"{prefix}version:ach.alpha-rag"
     assert rag[0].text.startswith("Moteur de recherche documentaire RAG . ")
     assert "Assistant de documentation technique" not in rag[0].text
     assert rag[1].text.startswith("Assistant de documentation technique . ")
@@ -136,3 +136,15 @@ def test_the_limit_comes_from_the_provider_in_tokens() -> None:
 
     assert max_chars_for(FakeEmbedder(max_tokens=512)) == 512 * CHARS_PER_TOKEN
     assert max_chars_for(FakeEmbedder(max_tokens=8)) == 8 * CHARS_PER_TOKEN
+
+
+def test_owners_are_typed_so_a_numeric_id_cannot_collide_with_a_rank() -> None:
+    cv = example_cv().model_copy(deep=True)
+    for mission, new_id in zip(cv.achievements[:3], ("0", "1", "2"), strict=False):
+        mission.id = new_id
+    profile = load_profile_text("target_roles: [a, b, c]\nskills: {}\n", cv)
+    owners = [i.owner for i in profile_texts(profile, LIMIT)]
+    assert len(owners) == len(set(owners))
+    assert any(o.endswith(":version:1") for o in owners) and any(
+        o.endswith(":role:1") for o in owners
+    )
