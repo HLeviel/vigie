@@ -195,11 +195,11 @@ def test_title_is_required_and_is_null_or_an_id() -> None:
     assert load_draft_text(dump(data)).achievements[0].title == "ach.exemple-team"
 
 
-def test_llm_response_schema_has_title_without_refs() -> None:
+def test_llm_response_schema_is_page_one_only_without_refs() -> None:
     from vigie.cv.schema import llm_draft_response_schema
 
     schema = llm_draft_response_schema()
     assert "$ref" not in json.dumps(schema) and "$defs" not in schema
-    choice = schema["properties"]["achievements"]["items"]
-    assert "title" in choice["properties"] and "title" in choice["required"]
-    assert choice["additionalProperties"] is False
+    assert schema["additionalProperties"] is False
+    for name in ("layout", "key_achievements", "achievements", "rationale"):
+        assert name not in schema["properties"]  # la page 2 est choisie par le code

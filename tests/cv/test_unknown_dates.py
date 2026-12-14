@@ -157,7 +157,10 @@ def test_unknown_start_sorts_last_in_recent_first_and_first_in_oldest_first() ->
 
 
 def test_check_warns_with_a_counter_only(tmp_path: Path) -> None:
-    config = write_config(tmp_path, f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n")
+    config = write_config(
+        tmp_path,
+        f"cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n  source: {EXAMPLE_CV}\n",
+    )
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert "avertissement : 3 dates non renseignées" in result.output
@@ -167,12 +170,20 @@ def test_check_warns_with_a_counter_only(tmp_path: Path) -> None:
 def test_check_singular_and_none(tmp_path: Path) -> None:
     one = tmp_path / "one.yaml"
     one.write_text(MINIMAL.replace("start: 2020-01", "start: 1970-01"), encoding="utf-8")
-    config = write_config(tmp_path, f"cv:\n  source: {one}\n", with_match=False)
+    config = write_config(
+        tmp_path,
+        f"cv:\n  relevance:\n    provider: embeddings\n  source: {one}\n",
+        with_match=False,
+    )
     out = runner.invoke(root, ["cv", "check", "--config", str(config)]).output
     assert "avertissement : 1 date non renseignée" in out and "dates non" not in out
     none = tmp_path / "none.yaml"
     none.write_text(MINIMAL, encoding="utf-8")
-    config = write_config(tmp_path, f"cv:\n  source: {none}\n", with_match=False)
+    config = write_config(
+        tmp_path,
+        f"cv:\n  relevance:\n    provider: embeddings\n  source: {none}\n",
+        with_match=False,
+    )
     output = runner.invoke(root, ["cv", "check", "--config", str(config)]).output
     assert "non renseign" not in output
 
@@ -181,7 +192,11 @@ def test_lines_and_full_csv_hide_the_convention(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n", with_match=False)
+    config = write_config(
+        tmp_path,
+        f"cv:\n  relevance:\n    provider: embeddings\n  source: {EXAMPLE_CV}\n",
+        with_match=False,
+    )
     shown = runner.invoke(root, ["cv", "lines", "--config", str(config)])
     assert "ach.modele-nlp | job.modele | jusqu'en janv. 2012 |" in shown.output
     assert "1970" not in shown.output

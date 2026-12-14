@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from tests.cv.make_helpers import CV_RELEVANCE
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, pick
 from tests.radar.factories import NOW, make_offer
 from vigie.cv.cli import drafting as cv_cli
@@ -55,7 +56,9 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "radar.yaml"
     config.write_text(
-        SEARCHES + f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n  order: oldest_first\n",
+        SEARCHES
+        + CV_RELEVANCE
+        + f"  enabled: true\n  source: {EXAMPLE_CV}\n  order: oldest_first\n",
         encoding="utf-8",
     )
     db = tmp_path / "radar.db"

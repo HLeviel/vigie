@@ -17,7 +17,10 @@ SEARCHES = "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
 def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)  # le cache et `out/cv` sont relatifs au dossier courant
     path = tmp_path / "radar.yaml"
-    path.write_text(SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n", encoding="utf-8")
+    path.write_text(
+        SEARCHES + f"cv:\n  relevance:\n    provider: embeddings\n  source: {EXAMPLE_CV}\n",
+        encoding="utf-8",
+    )
     return path
 
 
@@ -74,7 +77,11 @@ def test_full_refuses_a_page_1_that_overflows(
     )
     (tmp_path / "cv.yaml").write_text(long, encoding="utf-8")
     path = tmp_path / "radar.yaml"
-    path.write_text(SEARCHES + f"cv:\n  source: {tmp_path / 'cv.yaml'}\n", encoding="utf-8")
+    path.write_text(
+        SEARCHES
+        + f"cv:\n  relevance:\n    provider: embeddings\n  source: {tmp_path / 'cv.yaml'}\n",
+        encoding="utf-8",
+    )
     result = runner.invoke(root, ["cv", "full", "--config", str(path)])
     assert result.exit_code == 1 and "page 1 : déborde" in result.output
     assert not (tmp_path / "out").exists()
@@ -88,7 +95,11 @@ def test_commands_fail_cleanly_without_config_or_cv(tmp_path: Path) -> None:
     path.write_text(SEARCHES, encoding="utf-8")
     result = runner.invoke(root, ["cv", "lines", "--config", str(path)])
     assert result.exit_code == 1 and "section cv absente" in result.output
-    path.write_text(SEARCHES + f"cv:\n  source: {tmp_path / 'absent.yaml'}\n", encoding="utf-8")
+    path.write_text(
+        SEARCHES
+        + f"cv:\n  relevance:\n    provider: embeddings\n  source: {tmp_path / 'absent.yaml'}\n",
+        encoding="utf-8",
+    )
     result = runner.invoke(root, ["cv", "full", "--config", str(path)])
     assert result.exit_code == 1 and "illisible" in result.output
 

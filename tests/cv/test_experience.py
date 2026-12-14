@@ -160,7 +160,11 @@ def test_check_refuses_a_page_one_that_overflows(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    config = write_config(tmp_path, f"cv:\n  source: {source}\n", with_match=False)
+    config = write_config(
+        tmp_path,
+        f"cv:\n  relevance:\n    provider: embeddings\n  source: {source}\n",
+        with_match=False,
+    )
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
     assert result.exit_code == 1 and "page 1 (fr) : déborde" in result.output
     assert "Ligne." not in result.output

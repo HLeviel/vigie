@@ -17,6 +17,8 @@ from vigie.radar.http import SourceHttpError
 
 MATCH_BLOCK = """
 cv:
+  relevance:
+    provider: embeddings
   source: {cv}
 match:
   enabled: true
