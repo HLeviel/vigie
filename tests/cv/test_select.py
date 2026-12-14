@@ -1,7 +1,5 @@
 from datetime import UTC, datetime
 
-import pytest
-
 from tests.cv.make_helpers import OFFER_DESCRIPTION, offer
 from tests.cv.test_points_layout import TEXTS, cv_of
 from tests.cv.verify_helpers import CV, OFFER
@@ -9,14 +7,8 @@ from tests.match.fakes import FakeEmbedder
 from vigie.career.source import CvSource, load_cv_text
 from vigie.cv.draft_render import check_layout, render_draft
 from vigie.cv.measure import measure
-from vigie.cv.select import (
-    Relevance,
-    Selection,
-    base_draft,
-    chronological,
-    relevance_scores,
-    select_base,
-)
+from vigie.cv.relevance import Relevance, embeddings_relevance
+from vigie.cv.select import Selection, base_draft, chronological, knapsack, select_base
 from vigie.cv.verify import verify_draft
 from vigie.match.config import WeightsConfig
 from vigie.match.store import EmbeddingStore
@@ -38,71 +30,8 @@ def dated_cv(rows: list[tuple[str, str, str]]) -> CvSource:
 
 
 def ranked(order: list[str]) -> dict[str, Relevance]:
-    return {i: Relevance(100.0 - n, 50.0, None, n + 1) for n, i in enumerate(order)}
-
-
-# --- pertinence ----------------------------------------------------------------------------------
-
-
-def test_relevance_is_lexical_when_semantic_weight_is_zero(tmp_path: object) -> None:
-    with Store.open(":memory:") as store:  # type: ignore[arg-type]
-        scores = relevance_scores(
-            CV,
-            offer(),
-            "fr",
-            FakeEmbedder(),
-            EmbeddingStore(store),
-            WeightsConfig(semantic=0, lexical=1),
-            now=NOW,
-        )
-    assert set(scores) == {a.id for a in CV.achievements}
-    # alpha-rag : rag, python, aws, tous cités par l'offre ; exemple-team : aucune compétence citée
-    assert scores["ach.alpha-rag"].lexical == 100.0 and scores["ach.alpha-rag"].score == 100.0
-    assert scores["ach.exemple-team"].lexical == 0.0 and scores["ach.exemple-team"].score == 0.0
-    assert scores["ach.alpha-rag"].rank < scores["ach.exemple-team"].rank
-    assert sorted(s.rank for s in scores.values()) == list(range(1, len(scores) + 1))
-
-
-def test_relevance_mixes_semantic_and_lexical_with_the_weights() -> None:
-    with Store.open(":memory:") as store:  # type: ignore[arg-type]
-        embeddings = EmbeddingStore(store)
-        mixed = relevance_scores(
-            CV, offer(), "fr", FakeEmbedder(), embeddings, WeightsConfig(), now=NOW
-        )
-    sample = mixed["ach.alpha-rag"]
-    assert sample.lexical is not None
-    assert sample.score == pytest.approx(
-        round(0.7 * sample.semantic + 0.3 * sample.lexical, 2), abs=0.01
-    )
-    without_skills = CV.achievements[0].model_copy(update={"skills": []})
-    cv = CV.model_copy(update={"achievements": [without_skills, *CV.achievements[1:]]})
-    with Store.open(":memory:") as store:  # type: ignore[arg-type]
-        alone = relevance_scores(
-            cv, offer(), "fr", FakeEmbedder(), EmbeddingStore(store), WeightsConfig(), now=NOW
-        )["ach.alpha-rag"]
-    assert alone.lexical is None and alone.score == alone.semantic  # le sémantique porte tout
-
-
-def test_relevance_uses_the_embedding_cache_and_the_right_kinds() -> None:
-    embedder = FakeEmbedder()
-    with Store.open(":memory:") as store:  # type: ignore[arg-type]
-        embeddings = EmbeddingStore(store)
-        relevance_scores(CV, offer(), "fr", embedder, embeddings, WeightsConfig(), now=NOW)
-        kinds = [kind for _, kind in embedder.calls]
-        assert kinds == ["document", "query"] and embedder.texts_embedded == 1 + 17
-        again = relevance_scores(CV, offer(), "fr", embedder, embeddings, WeightsConfig(), now=NOW)
-        assert embedder.texts_embedded == 18  # tout vient du cache
-        assert len(again) == 17
-
-
-def test_english_offers_use_the_english_text_of_the_achievement() -> None:
-    embedder = FakeEmbedder()
-    with Store.open(":memory:") as store:  # type: ignore[arg-type]
-        relevance_scores(
-            CV, offer(), "en", embedder, EmbeddingStore(store), WeightsConfig(), now=NOW
-        )
-    sent = embedder.calls[1][0]
-    assert any("Built a RAG engine" in text for text in sent)
+    """Pertinence décroissante dans l'ordre donné ; intitulé par défaut, puces sans pertinence."""
+    return {i: Relevance(100.0 - n, n + 1, i) for n, i in enumerate(order)}
 
 
 # --- sélection de base ---------------------------------------------------------------------------
@@ -207,7 +136,7 @@ def test_key_section_loses_its_least_relevant_item_when_two_titles_do_not_fit() 
     selection = select_base(
         cv, measures, ranked(["old", "recent"]), order="recent_first", key_max=2
     )
-    assert selection == Selection("key_first", ("old",), ())
+    assert (selection.layout, selection.key, selection.others) == ("key_first", ("old",), ())
 
 
 # --- brouillon de base ---------------------------------------------------------------------------
@@ -218,9 +147,9 @@ def test_base_draft_is_clean_for_the_verifier_and_fits_two_pages() -> None:
     from tests.cv.make_helpers import offer as make
 
     with Store.open(":memory:") as store:  # type: ignore[arg-type]
-        relevance = relevance_scores(
+        relevance = embeddings_relevance(
             CV, make(), "fr", FakeEmbedder(), EmbeddingStore(store), WeightsConfig(), now=NOW
-        )
+        ).by_achievement
     selection = select_base(CV, measures, relevance, order="recent_first", key_max=3)
     draft = base_draft(
         CV, make(), "fr", selection, relevance, missing_skills=["kubernetes", "python"], key_max=3
@@ -244,22 +173,108 @@ def test_base_draft_is_clean_for_the_verifier_and_fits_two_pages() -> None:
 
 def test_selection_is_the_base_of_the_draft() -> None:
     selection = Selection("key_first", ("ach.alpha-rag",), ("ach.exemple-team",))
-    relevance = {a.id: Relevance(1.0, 1.0, None, n + 1) for n, a in enumerate(CV.achievements)}
+    relevance = {a.id: Relevance(1.0, n + 1, a.id) for n, a in enumerate(CV.achievements)}
     draft = base_draft(CV, offer(), "en", selection, relevance, key_max=3)
     assert draft.layout == "key_first" and draft.language == "en"
     assert [c.source for c in draft.key_achievements] == ["ach.alpha-rag"]
     assert [c.source for c in draft.achievements] == ["ach.exemple-team"]
 
 
-def test_embedding_text_includes_every_title_of_the_achievement() -> None:
-    from vigie.cv.select import _embedding_text
+# --- sac à dos exact -----------------------------------------------------------------------------
 
+
+def test_knapsack_is_exact_where_a_greedy_choice_is_wrong() -> None:
+    # Capacité 10 : le glouton par valeur prend (6, valeur 9) puis rien ; l'optimum prend 5 + 5.
+    assert knapsack([6, 5, 5], [9, 6, 6], 10) == [1, 2]
+    assert knapsack([4], [1], 3) == []  # rien ne tient
+    assert knapsack([], [], 5) == []
+
+
+def test_knapsack_breaks_ties_towards_the_most_recent_items() -> None:
+    # Éléments rangés du plus récent au plus ancien : valeurs égales, un seul tient
+    assert knapsack([5, 5, 5], [7, 7, 7], 5) == [0]
+    assert knapsack([5, 5, 5], [7, 7, 7], 10) == [0, 1]
+
+
+def test_page2_selection_maximises_the_total_relevance_not_the_order() -> None:
+    long, short = TEXTS[6], TEXTS[3]
+    cv = dated_cv(
+        [("big", "2015-01", long)]
+        + [(f"s{n}", f"20{16 + n}-01", short) for n in range(6)]
+        + [(f"l{n}", f"20{10 + n}-01", long) for n in range(8)]
+    )
+    measures = measure(cv, "fr")
+    scores = {"big": 1.0} | {f"s{n}": 0.5 for n in range(6)} | {f"l{n}": 0.1 for n in range(8)}
+    order = sorted(scores, key=lambda i: -scores[i])
+    relevance = {i: Relevance(scores[i], rank, i) for rank, i in enumerate(order, start=1)}
+    selection = select_base(cv, measures, relevance, order="recent_first", key_max=1)
+    shown = [*selection.key, *selection.others]
+    total = sum(scores[i] for i in shown)
+    assert measures.budget.fits([measures.heights[i] for i in shown], 2 if selection.key else 1)
+    # aucune autre sélection du même budget ne fait mieux qu'ajouter tous les courts
+    assert total >= 1.0 + 0.5 * 6 - 1e-9 or all(f"s{n}" in shown for n in range(6))
+
+
+def test_equal_relevance_keeps_the_most_recent_achievements() -> None:
+    rows = [(f"a{n}", f"20{10 + n}-01", TEXTS[6]) for n in range(20)]
+    cv = dated_cv(rows)
+    measures = measure(cv, "fr")
+    relevance = {a.id: Relevance(0.5, rank, a.id) for rank, a in enumerate(cv.achievements, 1)}
+    selection = select_base(cv, measures, relevance, order="recent_first", key_max=1)
+    shown = {*selection.key, *selection.others}
+    newest = sorted(shown, key=lambda i: cv.achievements[int(i[1:])].start, reverse=True)
+    assert {"a19"} <= shown and len(shown) < 20
+    assert set(newest) == {f"a{n}" for n in range(20 - len(shown), 20)}  # les plus récents
+
+
+def test_pinned_achievements_are_always_selected() -> None:
+    rows = [(f"a{n}", f"20{10 + n}-01", TEXTS[6]) for n in range(20)]
+    cv = dated_cv(rows)
+    pinned = cv.achievements[0].model_copy(update={"pin": True})
+    cv = cv.model_copy(update={"achievements": [pinned, *cv.achievements[1:]]})
+    measures = measure(cv, "fr")
+    relevance = ranked([a.id for a in reversed(cv.achievements)])  # a0 : le moins pertinent
+    selection = select_base(cv, measures, relevance, order="recent_first", key_max=1)
+    assert "a0" in [*selection.key, *selection.others]
+
+
+def test_bullets_by_relevance_rendered_in_source_order_and_titles_follow_relevance() -> None:
     rag = next(a for a in CV.achievements if a.id == "ach.alpha-rag")
-    fr = _embedding_text(rag, "fr")
-    assert fr.startswith("Moteur de recherche documentaire RAG . Assistant de documentation")
-    assert "Recherche sémantique sur 40 000 documents" in fr and rag.summary in fr
-    en = _embedding_text(rag, "en")
-    assert en.startswith("RAG document search engine . Technical documentation assistant")
-    # sans intitulé supplémentaire : texte de l'ancien format, donc embedding inchangé
-    gamma = next(a for a in CV.achievements if not a.alt_titles and not a.title_en)
-    assert _embedding_text(gamma, "fr").startswith(f"{gamma.title} . {gamma.summary}")
+    measures = measure(CV, "fr")
+    ids = [a.id for a in CV.achievements]
+    relevance = ranked(ids)
+    bullet_ids = [b.id for b in rag.bullets]
+    alt = rag.alt_titles[0].id
+    relevance[rag.id] = Relevance(
+        relevance[rag.id].score,
+        relevance[rag.id].rank,
+        alt,
+        {rag.id: 0.1, alt: 0.9},
+        {b: float(n) for n, b in enumerate(bullet_ids)},  # la dernière puce est la plus pertinente
+    )
+    selection = select_base(CV, measures, relevance, order="recent_first", key_max=3)
+    assert selection.titles[rag.id] == alt
+    kept = selection.bullets[rag.id]
+    assert list(kept) == [b for b in bullet_ids if b in kept]  # ordre de la source
+    assert bullet_ids[-1] in kept
+    draft = base_draft(CV, offer(), "fr", selection, relevance, key_max=3)
+    choice = next(c for c in [*draft.key_achievements, *draft.achievements] if c.source == rag.id)
+    assert choice.title == alt and [b.source for b in choice.bullets] == list(kept)
+    assert choice.summary is None and all(b.text is None for b in choice.bullets)
+    assert draft.summary and check_layout(draft, CV) == []
+
+
+def test_a_bullet_that_does_not_fit_is_skipped() -> None:
+    rag = next(a for a in CV.achievements if a.id == "ach.alpha-rag")
+    measures = measure(CV, "fr")
+    relevance = ranked([a.id for a in CV.achievements])
+    relevance[rag.id] = Relevance(1.0, 1, rag.id, {rag.id: 1.0}, {b.id: 1.0 for b in rag.bullets})
+    selection = select_base(CV, measures, relevance, order="recent_first", key_max=3)
+    shown = [*selection.key, *selection.others]
+    heights = [
+        measures.title_pt[selection.titles[i]]
+        + measures.summary_pt[i]
+        + sum(measures.bullet_pt[b] for b in selection.bullets[i])
+        for i in shown
+    ]
+    assert measures.budget.fits(heights, 2 if selection.key else 1)

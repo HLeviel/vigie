@@ -14,16 +14,30 @@ from vigie.cv.evaluation.runner import (
 )
 from vigie.cv.measure import LinesCache
 from vigie.cv.render import template_version
+from vigie.llm.decisions import DecisionsClient
 from vigie.llm.openrouter import OpenRouterClient
-from vigie.match.config import MatchConfig
+from vigie.match.config import MatchConfig, WeightsConfig
 from vigie.match.embedders.base import Embedder
+
+
+def relevance_label(cv_cfg: CvConfig, embedder: Embedder | None) -> str:
+    """Pertinence utilisée, pour le rapport (aucun texte d'offre ni de CV)."""
+    config = cv_cfg.relevance
+    if config.provider == "jev":
+        return f"Jev {config.model}, question {config.question}"
+    weights = config.weights or WeightsConfig()
+    name = embedder.name if embedder is not None else "?"
+    return (
+        f"embeddings {name}, poids sémantique {weights.semantic:g} et lexical {weights.lexical:g}"
+    )
 
 
 def evaluate(
     cv_cfg: CvConfig,
     match_cfg: MatchConfig,
     *,
-    embedder: Embedder,
+    embedder: Embedder | None,
+    decisions: DecisionsClient | None = None,
     api: OpenRouterClient | None,
     extra_skills: list[str],
     cache: LinesCache | None,
@@ -33,7 +47,13 @@ def evaluate(
     pas vide (le rappel de la clé manquante est fait par l'appelant)."""
     cv, cases = load_cv(), load_cases()
     prepared = prepare_cases(
-        cases, cv=cv, cv_cfg=cv_cfg, match_cfg=match_cfg, embedder=embedder, cache=cache
+        cases,
+        cv=cv,
+        cv_cfg=cv_cfg,
+        match_cfg=match_cfg,
+        embedder=embedder,
+        decisions=decisions,
+        cache=cache,
     )
     results = [
         VariantResult(
@@ -55,8 +75,7 @@ def evaluate(
     text = render_report(
         results,
         day=day,
-        embeddings=embedder.name,
-        weights=(cv_cfg.weights.semantic, cv_cfg.weights.lexical),
+        relevance=relevance_label(cv_cfg, embedder),
         template=template_version(),
         prompt=prompt_version(),
         not_run=not_run,

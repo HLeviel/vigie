@@ -17,6 +17,7 @@ from vigie.radar.store import Store
 runner = CliRunner()
 SEARCHES = "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
 PROFILE = EXAMPLE_CV.parent / "profile.example.yaml"
+CV_RELEVANCE = "cv:\n  relevance:\n    provider: embeddings\n"
 OFFER_DESCRIPTION = (
     "Nous recherchons un ingénieur IA pour concevoir un moteur RAG sur AWS avec Python et SQL. "
     "Vous travaillerez avec nos équipes de la santé et de l'industrie. " * 3
@@ -39,6 +40,8 @@ def prepare_environment(
     monkeypatch: pytest.MonkeyPatch,
     *,
     cv_extra: str = "",
+    relevance_extra: str = "",
+    jev: str | None = None,
     offers: list[Offer] | None = None,
 ) -> dict[str, Any]:
     """Configuration `cv` et `match` fictives, base avec une offre, faux embedder `local`."""
@@ -51,7 +54,13 @@ def prepare_environment(
         SEARCHES
         + f"match:\n  enabled: true\n  profile: {PROFILE}\n"
         + "  embeddings: { provider: local, model: fictif }\n"
-        + f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n"
+        + (
+            CV_RELEVANCE
+            if jev is None
+            else f"cv:\n  relevance:\n    provider: jev\n    model: {jev}\n"
+        )
+        + relevance_extra
+        + f"  enabled: true\n  source: {EXAMPLE_CV}\n"
         + cv_extra,
         encoding="utf-8",
     )

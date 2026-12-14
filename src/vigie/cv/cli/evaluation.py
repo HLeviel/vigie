@@ -6,18 +6,27 @@ from typing import Annotated
 
 import typer
 
-from vigie.cv.cli.common import ConfigOption, app, apply_theme, cost_text, fail, profile_skills
+from vigie.cv.cli.common import (
+    ConfigOption,
+    app,
+    apply_theme,
+    cost_text,
+    fail,
+    profile_skills,
+    relevance_clients,
+)
 from vigie.cv.conversation import WriterError
 from vigie.cv.evaluation.command import evaluate
 from vigie.cv.importer import ImportFailed, draft_yaml, import_cv, pdf_text
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache
+from vigie.cv.relevance import RelevanceError
 from vigie.cv.render import (
     RenderError,
 )
 from vigie.exit_codes import EXIT_CONFIG, EXIT_REJECTIONS, EXIT_TYPST
 from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient
-from vigie.match.embedders.base import EmbedderError, build_embedder
+from vigie.match.embedders.base import EmbedderError
 from vigie.match.profile import ProfileError, load_match_profile
 from vigie.radar.config import ConfigError, resolve_config
 from vigie.settings import Settings
@@ -64,21 +73,18 @@ def evaluation(
         typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
     today = date.today()
     try:
-        embedder = build_embedder(
-            match_cfg.embeddings.provider,
-            match_cfg.embeddings.model,
-            **match_cfg.embeddings.options(),
-        )
+        embedder, decisions = relevance_clients(cv_cfg, match_cfg)
         text, results = evaluate(
             cv_cfg,
             match_cfg,
             embedder=embedder,
+            decisions=decisions,
             api=api,
             extra_skills=extra,
             cache=LinesCache(DEFAULT_CACHE_PATH),
             day=today,
         )
-    except (EmbedderError, RenderError) as exc:
+    except (EmbedderError, RenderError, RelevanceError) as exc:
         raise fail(str(exc), EXIT_TYPST if isinstance(exc, RenderError) else EXIT_CONFIG) from None
     target = output or Path("docs/eval") / f"cv-{today.isoformat()}.md"
     try:

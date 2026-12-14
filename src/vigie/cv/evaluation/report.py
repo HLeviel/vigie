@@ -150,8 +150,7 @@ def render_report(
     results: list[VariantResult],
     *,
     day: date,
-    embeddings: str,
-    weights: tuple[float, float],
+    relevance: str,
     template: str,
     prompt: str,
     not_run: list[str],
@@ -166,8 +165,7 @@ def render_report(
         "",
         f"- Offres : {len(cases)} ({kinds['aligned']} alignées, {kinds['missing']} avec "
         f"compétences absentes, {kinds['adverse']} adverses).",
-        f"- Pertinence : embeddings {embeddings}, poids sémantique {weights[0]:g} et lexical "
-        f"{weights[1]:g}.",
+        f"- Pertinence : {relevance}.",
         f"- Gabarit : version {template} ; prompt de rédaction : {prompt}.",
         f"- {key_section_summary(results[0])}",
     ]
