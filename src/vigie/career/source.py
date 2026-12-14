@@ -155,7 +155,7 @@ class Achievement(_Strict):
 
     id: Id
     job: Id
-    client: Text | None = None  # doit figurer mot pour mot dans la description de l'emploi
+    client: Text | None = None  # facultatif ; recopié au rendu, jamais généré
     start: Month
     end: OptionalMonth = None  # None : en cours
     title: Text  # intitulé par défaut
@@ -273,10 +273,6 @@ class CvSource(_Strict):
             if job.end is not None and (item.end is None or item.end > job.end):
                 raise ValueError(
                     f"accomplissement {position} : fin postérieure à celle de l'emploi"
-                )
-            if item.client is not None and item.client not in job.description:
-                raise ValueError(
-                    f"accomplissement {position} : client absent de la description de l'emploi"
                 )
         return self
 

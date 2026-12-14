@@ -44,7 +44,7 @@ La collecte, le dédoublonnage et les filtres appartiennent à `radar`. Les troi
 
 ## Modules
 
-Spécifications : module `radar` : [`docs/specs/radar.md`](docs/specs/radar.md) (version 1.7) ; module `match` : [`docs/specs/match.md`](docs/specs/match.md) (version 1.6) ; module `cv` : [`docs/specs/cv.md`](docs/specs/cv.md) (version 1.11).
+Spécifications : module `radar` : [`docs/specs/radar.md`](docs/specs/radar.md) (version 1.7) ; module `match` : [`docs/specs/match.md`](docs/specs/match.md) (version 1.7) ; module `cv` : [`docs/specs/cv.md`](docs/specs/cv.md) (version 1.12).
 
 | Module | Rôle | Statut |
 |---|---|---|
