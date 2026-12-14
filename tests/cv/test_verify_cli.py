@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from tests.cv.make_helpers import CV_RELEVANCE
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, pick
 from tests.match.helpers import example_cv
 from tests.radar.factories import NOW, make_offer
@@ -55,7 +56,8 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
         SEARCHES
         + f"match:\n  enabled: true\n  profile: {EXAMPLE_PROFILE}\n"
         + "  embeddings: {provider: local, model: m}\n"
-        + f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n  key_max: 2\n"
+        + CV_RELEVANCE
+        + f"  enabled: true\n  source: {EXAMPLE_CV}\n  key_max: 2\n"
         + "  letter: {max_words: 60}\n",
         encoding="utf-8",
     )

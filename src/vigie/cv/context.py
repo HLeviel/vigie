@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from vigie.career.source import CvSource
 from vigie.cv.config import CvConfig
 from vigie.cv.measure import Measures
+from vigie.cv.relevance import Relevance
 from vigie.cv.render import (
     Language,
     achievement_summary,
@@ -26,7 +27,7 @@ from vigie.cv.render import (
     title_choices,
     year_for_llm,
 )
-from vigie.cv.select import Relevance, Selection
+from vigie.cv.select import Selection
 from vigie.cv.verify.checks import MAX_EXPERIENCE_WORDS
 from vigie.match.scoring import ScoreDetails
 from vigie.match.text import clean_text, truncate
@@ -158,6 +159,7 @@ def build_context(
                         "id": bullet.id,
                         "text": bullet_text(bullet, language),
                         "lines": measures.parts[item.id].bullets[bullet.id],
+                        "relevance": relevance[item.id].bullets.get(bullet.id, 0.0),
                     }
                     for bullet in item.bullets
                 ],
@@ -165,7 +167,12 @@ def build_context(
                 "pinned": item.pin,  # toujours présent dans le brouillon (condensation permise)
                 "lines": measures.lines[item.id],  # tout l'accomplissement, toutes les puces
                 "summary_lines": measures.parts[item.id].summary,
-                "relevance": {"rank": relevance[item.id].rank, "score": relevance[item.id].score},
+                "relevance": {
+                    "rank": relevance[item.id].rank,
+                    "score": relevance[item.id].score,
+                    "title": relevance[item.id].title_id,
+                    "versions": dict(relevance[item.id].versions),
+                },
             }
             for item in cv.achievements
         ],
@@ -190,6 +197,8 @@ def build_context(
                 "layout": selection.layout,
                 "key_achievements": list(selection.key),
                 "achievements": list(selection.others),
+                "titles": dict(selection.titles),
+                "bullets": {i: list(b) for i, b in selection.bullets.items()},
             },
         },
         "summary_sources": [{"id": s.id, "text": s.text} for s in cv.summary],

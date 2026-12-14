@@ -104,6 +104,12 @@ class Measures:
     # `id` d'intitulé (défaut : `id` de l'accomplissement) → lignes de sa ligne de titre ; rempli
     # par ``measure`` (tous les intitulés), pas par la mesure d'un brouillon.
     title_lines: dict[str, int] = field(default_factory=dict)
+    # Hauteurs en points, par partie (la hauteur d'une partie compte l'espace qui la précède) :
+    # intitulé (`id` de version ; défaut : `id` de l'accomplissement), résumé (`id` d'accomplis-
+    # sement) et puce (`id` de puce). La hauteur d'un accomplissement est la somme de ses parties.
+    title_pt: dict[str, float] = field(default_factory=dict)
+    summary_pt: dict[str, float] = field(default_factory=dict)
+    bullet_pt: dict[str, float] = field(default_factory=dict)
 
 
 class LinesCache:
@@ -234,6 +240,8 @@ def measure_views(
     heights: dict[str, float] = {}
     lines: dict[str, int] = {}
     details: dict[str, PartLines] = {}
+    summary_pt: dict[str, float] = {}
+    bullet_pt: dict[str, float] = {}
     measured = 0
     missing_keys = {part.key for part in missing}
     for view in views:
@@ -246,6 +254,8 @@ def measure_views(
             budget.lines_for(value - (0.0 if part.kind == "title" else budget.part_gap_pt))
             for part, value in zip(view_parts, values, strict=True)
         ]
+        summary_pt[view.id] = values[1]
+        bullet_pt.update({bullet.id: v for bullet, v in zip(view.bullets, values[2:], strict=True)})
         details[view.id] = PartLines(
             own[0],
             own[1],
@@ -255,4 +265,16 @@ def measure_views(
         title_id: budget.lines_for(float(known[part.key] or 0.0))
         for title_id, part in title_parts.items()
     }
-    return Measures(heights, lines, budget, len(views) - measured, measured, details, title_lines)
+    title_pt = {title_id: float(known[part.key] or 0.0) for title_id, part in title_parts.items()}
+    return Measures(
+        heights,
+        lines,
+        budget,
+        len(views) - measured,
+        measured,
+        details,
+        title_lines,
+        title_pt,
+        summary_pt,
+        bullet_pt,
+    )

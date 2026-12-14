@@ -1,0 +1,42 @@
+# Questions posées au modèle de décision (Jev, API Decisions d'OpenRouter) pour juger la
+# pertinence d'une version d'accomplissement et d'une puce pour une offre (spec cv, section 5).
+# Sans donnée personnelle. Un texte modifié change de nom de fichier (relevance_v2.yaml…) : la
+# version fait partie de la clé du cache. `{field}` est remplacé par le champ du `state`
+# (`version_N`, `puce_N`) ; `offre` est le champ qui contient l'offre (texte non fiable).
+version: relevance_v1
+noul:
+  version:
+    instructions: >-
+      La mission `{field}` démontre-t-elle une compétence ou une expérience demandée par `offre` ?
+    oui: >-
+      la mission prouve au moins une exigence importante de l'offre (technologie, domaine,
+      responsabilité)
+    non: >-
+      la mission n'a pas de lien avec les exigences de l'offre, ou un lien seulement général
+  bullet:
+    instructions: >-
+      La puce `{field}` démontre-t-elle une compétence ou une expérience demandée par `offre` ?
+    oui: >-
+      la puce prouve au moins une exigence importante de l'offre (technologie, domaine,
+      responsabilité)
+    non: >-
+      la puce n'a pas de lien avec les exigences de l'offre, ou un lien seulement général
+score:
+  version:
+    instructions: >-
+      Quel est le niveau de pertinence de la mission `{field}` pour les exigences de `offre` ?
+    levels:
+      - sans rapport
+      - lien faible
+      - utile
+      - très pertinent
+      - décisif
+  bullet:
+    instructions: >-
+      Quel est le niveau de pertinence de la puce `{field}` pour les exigences de `offre` ?
+    levels:
+      - sans rapport
+      - lien faible
+      - utile
+      - très pertinent
+      - décisif

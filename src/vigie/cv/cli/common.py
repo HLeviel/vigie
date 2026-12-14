@@ -14,18 +14,21 @@ from vigie.career.source import (
 from vigie.cv.config import CvConfig
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.pipeline import Prepared, prepare
+from vigie.cv.relevance import RelevanceError
 from vigie.cv.render import (
     Language,
     RenderError,
 )
 from vigie.cv.theme import ThemeError, check_template_folder, configure
 from vigie.exit_codes import EXIT_CONFIG
+from vigie.llm.decisions import DecisionsClient
 from vigie.llm.openrouter import Usage
 from vigie.match.config import MatchConfig
-from vigie.match.embedders.base import EmbedderError, build_embedder
+from vigie.match.embedders.base import Embedder, EmbedderError, build_embedder
 from vigie.match.profile import Profile, ProfileError
 from vigie.radar.config import DEFAULT_CONFIG_PATH, ConfigError, RadarConfig, resolve_config
 from vigie.radar.store import Store
+from vigie.settings import Settings
 
 app = typer.Typer(help="cv : CV adapté et lettre de motivation.", no_args_is_help=True)
 
@@ -115,6 +118,24 @@ def cv_setup(config: Path | None) -> tuple[RadarConfig, CvConfig, MatchConfig, C
         raise fail(str(exc)) from None
 
 
+def relevance_clients(
+    cv_cfg: CvConfig, match_cfg: MatchConfig
+) -> tuple[Embedder | None, DecisionsClient | None]:
+    """Seul le fournisseur de ``cv.relevance.provider`` est construit : les embeddings de
+    ``match`` (variante), ou le client Decisions (clé ``OPENROUTER_API_KEY``)."""
+    if cv_cfg.relevance.provider == "embeddings":
+        embedder = build_embedder(
+            match_cfg.embeddings.provider,
+            match_cfg.embeddings.model,
+            **match_cfg.embeddings.options(),
+        )
+        return embedder, None
+    key = Settings().openrouter_api_key
+    if key is None:
+        raise fail("pertinence : variables manquantes : OPENROUTER_API_KEY")
+    return None, DecisionsClient(key)
+
+
 def prepare_offer(
     uid: str, cv_cfg: CvConfig, match_cfg: MatchConfig, source: CvSource, store: Store
 ) -> Prepared:
@@ -122,11 +143,7 @@ def prepare_offer(
     if not found:
         raise fail("offre introuvable dans la base")
     try:
-        embedder = build_embedder(
-            match_cfg.embeddings.provider,
-            match_cfg.embeddings.model,
-            **match_cfg.embeddings.options(),
-        )
+        embedder, decisions = relevance_clients(cv_cfg, match_cfg)
         return prepare(
             cv=source,
             cv_cfg=cv_cfg,
@@ -134,9 +151,10 @@ def prepare_offer(
             store=store,
             offer=found[0],
             embedder=embedder,
+            decisions=decisions,
             cache=LinesCache(DEFAULT_CACHE_PATH),
         )
-    except (EmbedderError, ProfileError, RenderError) as exc:
+    except (EmbedderError, ProfileError, RenderError, RelevanceError) as exc:
         raise fail(str(exc)) from None
 
 

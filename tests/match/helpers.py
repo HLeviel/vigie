@@ -29,7 +29,7 @@ def match_config(profile: Path, extra: str = LEXICAL_ONLY) -> MatchConfig:
 
     text = (
         "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
-        f"cv:\n  source: {CV_EXAMPLE}\n"
+        f"cv:\n  relevance:\n    provider: embeddings\n  source: {CV_EXAMPLE}\n"
         f"match:\n  enabled: true\n  profile: {profile}\n"
         "  embeddings: { provider: local, model: fictif }\n" + extra
     )

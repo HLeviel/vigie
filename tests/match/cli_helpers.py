@@ -13,7 +13,9 @@ from vigie.radar.store import Store
 runner = CliRunner()
 _CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"
 SEARCHES = (
-    f"searches:\n  - {{ name: s, keywords: [a], departments: ['69'] }}\ncv:\n  source: {_CV}\n"
+    "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
+    "cv:\n  relevance:\n    provider: embeddings\n"
+    f"  source: {_CV}\n"
 )
 
 

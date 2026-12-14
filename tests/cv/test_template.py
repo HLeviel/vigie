@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from tests.cv.make_helpers import CV_RELEVANCE
 from tests.cv.verify_helpers import CV, EXAMPLE_CV
 from vigie.cv import theme as theme_module
 from vigie.cv.config import CvConfig
@@ -55,7 +56,8 @@ def run_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str) -> An
     config = tmp_path / "config" / "radar.yaml"
     config.parent.mkdir(exist_ok=True)
     config.write_text(
-        SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n  language: fr\n{extra}", encoding="utf-8"
+        SEARCHES + CV_RELEVANCE + f"  source: {EXAMPLE_CV}\n  language: fr\n{extra}",
+        encoding="utf-8",
     )
     return runner.invoke(root, ["cv", "check", "--config", str(config)])
 
@@ -362,7 +364,7 @@ def test_template_folder_holding_the_config_is_refused(
     monkeypatch.chdir(tmp_path)
     shared = tmp_path / "radar.yaml"  # configuration et gabarit dans le même dossier
     shared.write_text(
-        SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n  language: fr\n  template: cv.typ\n",
+        SEARCHES + CV_RELEVANCE + f"  source: {EXAMPLE_CV}\n  language: fr\n  template: cv.typ\n",
         encoding="utf-8",
     )
     (tmp_path / "cv.typ").write_bytes(TEMPLATE.read_bytes())
@@ -383,7 +385,7 @@ def test_template_folder_holding_the_cv_source_is_refused(
     config = tmp_path / "config" / "radar.yaml"
     config.parent.mkdir()
     config.write_text(
-        SEARCHES + "cv:\n  source: tpl/cv.yaml\n  language: fr\n  template: tpl/cv.typ\n",
+        SEARCHES + CV_RELEVANCE + "  source: tpl/cv.yaml\n  language: fr\n  template: tpl/cv.typ\n",
         encoding="utf-8",
     )
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
@@ -398,7 +400,9 @@ def test_letter_template_folder_is_checked_too(
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "radar.yaml"
     config.write_text(
-        SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n  language: fr\n  letter_template: letter.typ\n",
+        SEARCHES
+        + CV_RELEVANCE
+        + f"  source: {EXAMPLE_CV}\n  language: fr\n  letter_template: letter.typ\n",
         encoding="utf-8",
     )
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])

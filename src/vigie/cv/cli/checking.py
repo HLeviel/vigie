@@ -92,6 +92,17 @@ def check(config: ConfigOption = None) -> None:
             _check_pinned_fit(source, language)
     except RenderError as exc:
         raise fail(str(exc)) from None
+    relevance = cv_cfg.relevance
+    if relevance.provider == "jev":
+        missing = Settings().missing(["cv_relevance"])
+        if missing:
+            raise fail("pertinence (Jev) : variables manquantes : " + ", ".join(missing))
+        typer.echo(
+            f"pertinence : Jev, question {relevance.question} (API Decisions en alpha ; le modèle "
+            "n'est pas vérifié ici : aucun appel réseau), secrets : présents"
+        )
+    else:
+        typer.echo("pertinence : embeddings de match")
     if cv_cfg.llm.enabled:
         missing = Settings().missing(["cv_llm"])
         if missing:

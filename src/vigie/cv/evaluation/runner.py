@@ -23,6 +23,7 @@ from vigie.cv.render import RenderError
 from vigie.cv.schema import Draft
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import PROMPT_VERSION, Verification, write_draft
+from vigie.llm.decisions import DecisionsClient
 from vigie.llm.openrouter import OpenRouterClient
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import Embedder
@@ -47,8 +48,9 @@ def prepare_cases(
     cv: CvSource,
     cv_cfg: CvConfig,
     match_cfg: MatchConfig,
-    embedder: Embedder,
+    embedder: Embedder | None,
     cache: LinesCache | None,
+    decisions: DecisionsClient | None = None,
     now: datetime | None = None,
 ) -> dict[str, Prepared]:
     """Préparation de chaque offre dans une base en mémoire (les embeddings y sont mis en cache)."""
@@ -61,6 +63,7 @@ def prepare_cases(
                 store=store,
                 offer=case.offer,
                 embedder=embedder,
+                decisions=decisions,
                 cache=cache,
                 now=now,
                 with_scores=False,
@@ -112,9 +115,6 @@ def run_variant(
                 )
                 if layout.page1_excess_lines:
                     found.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
-                elif layout.free_lines is None:
-                    element = f"{max(1, layout.page2_excess_lines)} ligne(s) en trop"
-                    found.append(Rejection("achievements", LAYOUT_CONTROL, element))
                 return Verification(found, layout)
 
             try:

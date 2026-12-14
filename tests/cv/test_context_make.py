@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
-from tests.cv.make_helpers import PROFILE, invoke, offer, prepare_environment, runner
+from tests.cv.make_helpers import CV_RELEVANCE, PROFILE, invoke, offer, prepare_environment, runner
 from tests.cv.verify_helpers import CV
 from tests.match.fakes import FakeEmbedder
 from vigie.cv.context import detect_language, evaluation_block, target_language
+from vigie.cv.relevance import items_of
 from vigie.cv.render import full_cv_pdf
 from vigie.cv.store import CvRunStore
 from vigie.match.embedders import base
@@ -179,7 +180,8 @@ def test_context_errors(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) ->
     assert invoke(env, "context", "inconnue").exit_code == 1
     env["config"].write_text(
         "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
-        f"cv:\n  enabled: true\n  source: {Path(CV_PATH)}\n",
+        + CV_RELEVANCE
+        + f"  enabled: true\n  source: {Path(CV_PATH)}\n",
         encoding="utf-8",
     )
     result = invoke(env, "context", uid_of(env))
@@ -194,7 +196,7 @@ def test_context_errors(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) ->
         "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
         f"match:\n  enabled: true\n  profile: {PROFILE}\n"
         "  embeddings: { provider: local, model: fictif }\n"
-        f"cv:\n  enabled: true\n  source: {broken}\n",
+        f"cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n  source: {broken}\n",
         encoding="utf-8",
     )
     assert "CV de référence invalide" in invoke(env, "context", uid_of(env)).output
@@ -355,9 +357,10 @@ def test_make_relevance_changes_the_selection_with_the_offer(
 def test_embedder_calls_are_only_for_the_offer_and_the_achievements(env: dict[str, Any]) -> None:
     embedder: FakeEmbedder = env["embedder"]
     assert invoke(env, "make", uid_of(env), "--no-llm").exit_code == 0
-    assert embedder.texts_embedded == 1 + 17
+    items = sum(len(items_of(a, "fr")) for a in CV.achievements)  # versions et puces
+    assert embedder.texts_embedded == 1 + items
     assert invoke(env, "make", uid_of(env), "--no-llm").exit_code == 0
-    assert embedder.texts_embedded == 18  # cache de match réutilisé
+    assert embedder.texts_embedded == 1 + items  # cache de match réutilisé
     assert runner is not None and PROFILE.exists()
 
 

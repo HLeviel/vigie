@@ -10,6 +10,7 @@ import respx
 from pypdf import PdfWriter
 from typer.testing import CliRunner
 
+from tests.cv.make_helpers import CV_RELEVANCE
 from tests.cv.test_writer import KEY, MODEL, client, reply
 from tests.cv.verify_helpers import CV
 from vigie.career.source import load_cv_file
@@ -235,7 +236,9 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "radar.yaml"
     # `cv.source` désigne un fichier absent : l'import n'en a pas besoin
     path.write_text(
-        SEARCHES + f"cv:\n  source: absent.yaml\n  llm: {{ enabled: true, model: '{MODEL}' }}\n",
+        SEARCHES
+        + CV_RELEVANCE
+        + f"  source: absent.yaml\n  llm: {{ enabled: true, model: '{MODEL}' }}\n",
         encoding="utf-8",
     )
     return path
@@ -317,7 +320,7 @@ def test_import_needs_the_configuration_the_model_the_key_and_a_readable_pdf(
     no_cv.write_text(SEARCHES)
     assert "section cv absente" in run(no_cv, pdf, tmp_path / "o.yaml").output
     no_model = tmp_path / "c.yaml"
-    no_model.write_text(SEARCHES + "cv:\n  enabled: true\n")
+    no_model.write_text(SEARCHES + "cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n")
     assert "cv.llm.model est obligatoire" in run(no_model, pdf, tmp_path / "o.yaml").output
     monkeypatch.delenv("OPENROUTER_API_KEY")
     refused = run(config, pdf, tmp_path / "o.yaml")

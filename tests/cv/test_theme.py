@@ -249,7 +249,11 @@ def test_dates_are_abbreviated_month_and_year_everywhere() -> None:
 def run_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cv_extra: str, *args: str) -> Any:
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "radar.yaml"
-    config.write_text(SEARCHES + f"cv:\n  source: {EXAMPLE_CV}\n{cv_extra}", encoding="utf-8")
+    config.write_text(
+        SEARCHES
+        + f"cv:\n  relevance:\n    provider: embeddings\n  source: {EXAMPLE_CV}\n{cv_extra}",
+        encoding="utf-8",
+    )
     return runner.invoke(root, ["cv", *args, "--config", str(config)])
 
 

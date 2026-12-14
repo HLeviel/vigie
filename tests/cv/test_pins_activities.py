@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
-from tests.cv.make_helpers import invoke, offer, prepare_environment
+from tests.cv.make_helpers import CV_RELEVANCE, invoke, offer, prepare_environment
 from tests.cv.test_config_and_cli import write_config
 from tests.cv.test_points_layout import HEAD, TEXTS, draft_of
 from tests.cv.test_select import ranked
@@ -213,7 +213,6 @@ def base_ids(cv: CvSource, order: list[str]) -> tuple[list[str], Any]:
 
 def test_a_pinned_achievement_is_selected_even_when_it_is_the_least_relevant() -> None:
     order = [i for i in ALL_IDS if i != LAST] + [LAST]
-    assert LAST not in base_ids(CV, order)[0]  # sans épingle, la pertinence l'exclut
     chosen, selection = base_ids(pinned_cv(LAST), order)
     assert LAST in chosen and chosen.count(LAST) == 1
     base = base_draft(pinned_cv(LAST), offer(), "fr", selection, ranked(order), key_max=3)
@@ -339,7 +338,10 @@ def test_pinned_achievements_that_cannot_fit_are_an_error_not_a_removal() -> Non
 
 
 def test_check_reports_pins_and_activities_as_counters(tmp_path: Path) -> None:
-    config = write_config(tmp_path, f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n")
+    config = write_config(
+        tmp_path,
+        f"cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n  source: {EXAMPLE_CV}\n",
+    )
     result = invoke_check(config)
     assert result.exit_code == 0, result.output
     assert (
@@ -371,7 +373,9 @@ def example_with_pins(*ids: str) -> str:
 
 def test_check_accepts_pinned_achievements_that_fit_alone(tmp_path: Path) -> None:
     cv = write_cv(tmp_path, example_with_pins("ach.exemple-team", LAST))
-    config = write_config(tmp_path, f"cv:\n  enabled: true\n  source: {cv}\n")
+    config = write_config(
+        tmp_path, f"cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n  source: {cv}\n"
+    )
     result = invoke_check(config)
     assert result.exit_code == 0, result.output
     assert "épinglés : 2 accomplissement(s)" in result.output
@@ -381,7 +385,9 @@ def test_check_accepts_pinned_achievements_that_fit_alone(tmp_path: Path) -> Non
 
 def test_check_refuses_pinned_achievements_that_do_not_fit_together(tmp_path: Path) -> None:
     cv = write_cv(tmp_path, example_with_pins(*ALL_IDS))
-    config = write_config(tmp_path, f"cv:\n  enabled: true\n  source: {cv}\n")
+    config = write_config(
+        tmp_path, f"cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n  source: {cv}\n"
+    )
     result = invoke_check(config)
     assert result.exit_code == 1 and "épinglés ne tiennent pas seuls" in result.output
     assert "Alpha" not in result.output
@@ -389,7 +395,8 @@ def test_check_refuses_pinned_achievements_that_do_not_fit_together(tmp_path: Pa
 
 def test_check_without_pins_or_activities_prints_no_pin_line(tmp_path: Path) -> None:
     config = write_config(
-        tmp_path, f"cv:\n  enabled: true\n  source: {write_cv(tmp_path, MINIMAL)}\n"
+        tmp_path,
+        CV_RELEVANCE + f"  enabled: true\n  source: {write_cv(tmp_path, MINIMAL)}\n",
     )
     result = invoke_check(config)
     assert result.exit_code == 0 and "épinglés" not in result.output

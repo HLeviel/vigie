@@ -54,7 +54,7 @@ def cases() -> list[EvalCase]:
 
 @pytest.fixture(scope="module")
 def config() -> CvConfig:
-    return CvConfig(weights=LEXICAL)
+    return CvConfig(relevance={"provider": "embeddings", "weights": LEXICAL})
 
 
 @pytest.fixture(scope="module")
@@ -305,10 +305,9 @@ def report(*variants_: VariantResult, not_run: list[str] | None = None) -> str:
     return render_report(
         list(variants_),
         day=date(2026, 12, 9),
-        embeddings="local:fictif",
-        weights=(0.0, 1.0),
+        relevance="embeddings local:fictif, poids sémantique 0 et lexical 1",
         template="1",
-        prompt="cv_v5",
+        prompt="cv_v6",
         not_run=not_run or [],
     )
 
@@ -398,11 +397,8 @@ def eval_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models: str = "[]"
     return prepare_environment(
         tmp_path,
         monkeypatch,
-        cv_extra=(
-            "  weights: { semantic: 0, lexical: 1 }\n"
-            f"  evaluation: {{ models: {models} }}\n"
-            "  letter: { enabled: false }\n"
-        ),
+        relevance_extra="    weights: { semantic: 0, lexical: 1 }\n",
+        cv_extra=(f"  evaluation: {{ models: {models} }}\n  letter: {{ enabled: false }}\n"),
     )
 
 
@@ -441,7 +437,9 @@ def test_eval_needs_the_cv_and_match_sections(
     only_radar = tmp_path / "a.yaml"
     only_radar.write_text("searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n")
     no_match = tmp_path / "b.yaml"
-    no_match.write_text(only_radar.read_text() + "cv:\n  enabled: true\n")
+    no_match.write_text(
+        only_radar.read_text() + "cv:\n  relevance:\n    provider: embeddings\n  enabled: true\n"
+    )
     missing = tmp_path / "c.yaml"
     missing.write_text("searches: 1\n")
     outputs = [

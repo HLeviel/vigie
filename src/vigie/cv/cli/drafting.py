@@ -41,6 +41,7 @@ from vigie.cv.fail_closed import LAYOUT_CONTROL
 from vigie.cv.letter import letter_markdown, letter_pdf, letter_stem
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache
 from vigie.cv.pipeline import Prepared
+from vigie.cv.relevance import RelevanceStats
 from vigie.cv.render import (
     Language,
     RenderError,
@@ -375,6 +376,7 @@ def make(
                 cache=LinesCache(DEFAULT_CACHE_PATH),
                 relevance={i: r.score for i, r in prepared.relevance.items()},
                 llm=_llm_report(cv_cfg, written, written_letter),
+                relevance_report=relevance_report(prepared.relevance_stats),
             )
         except RenderError as exc:
             raise fail(str(exc), EXIT_TYPST) from None
@@ -403,7 +405,9 @@ def make(
                 cv_hash=source.cv_hash,
                 mode="cli" if written is not None else "no-llm",
                 model=(cv_cfg.llm.model or "") if written is not None else "",
-                prompt_version=_prompt_versions(written_letter) if written is not None else "",
+                prompt_version=_prompt_versions(
+                    written_letter, written is not None, prepared.relevance_stats
+                ),
                 layout=report["layout"],
                 achievements=len(report["achievements"]),
                 lines_free=report["page2"]["free_lines"],
@@ -414,6 +418,12 @@ def make(
                 tokens_out=_total_usage(written, written_letter).completion_tokens
                 if written
                 else 0,
+                relevance_provider=prepared.relevance_stats.provider,
+                relevance_model=prepared.relevance_stats.model,
+                relevance_calls=prepared.relevance_stats.calls,
+                relevance_tokens=prepared.relevance_stats.input_tokens,
+                relevance_cost=prepared.relevance_stats.cost,
+                relevance_unanswered=prepared.relevance_stats.unanswered,
             )
         )
     typer.echo(
@@ -423,6 +433,14 @@ def make(
         f"ligne(s) libres en page 2, {len(rendered.rejections)} rejet(s) ou retrait(s), "
         f"{files} fichier(s) écrits"
     )
+    stats = prepared.relevance_stats
+    if stats.provider == "jev":
+        typer.echo(
+            f"pertinence : Jev {stats.model}, {stats.calls} appel(s), {stats.asked} question(s), "
+            f"{stats.cached} en cache, {stats.unanswered} sans réponse, "
+            f"{stats.input_tokens} jeton(s) en entrée"
+            + (f", coût {stats.cost:.4f} crédit(s)" if stats.cost is not None else "")
+        )
     if written is not None:
         usage = _total_usage(written, written_letter)
         typer.echo(
@@ -453,8 +471,31 @@ def _total_usage(written: WriterResult, written_letter: LetterResult | None) -> 
     return usage
 
 
-def _prompt_versions(written_letter: LetterResult | None) -> str:
-    return PROMPT_VERSION + (f"+{LETTER_PROMPT_VERSION}" if written_letter else "")
+def _prompt_versions(
+    written_letter: LetterResult | None, with_llm: bool, relevance: RelevanceStats
+) -> str:
+    """Versions des prompts utilisés : rédaction, lettre, questions de pertinence (Jev)."""
+    parts = [PROMPT_VERSION] if with_llm else []
+    if with_llm and written_letter:
+        parts.append(LETTER_PROMPT_VERSION)
+    if relevance.provider == "jev":
+        parts.append(relevance.questions_version)
+    return "+".join(parts)
+
+
+def relevance_report(stats: RelevanceStats) -> dict[str, object]:
+    """Pertinence dans le rapport : compteurs seulement (la version datée du modèle y figure)."""
+    return {
+        "provider": stats.provider,
+        "model": stats.model,
+        "question": stats.question,
+        "calls": stats.calls,
+        "tokens_in": stats.input_tokens,
+        "cost": stats.cost,
+        "asked": stats.asked,
+        "cached": stats.cached,
+        "unanswered": stats.unanswered,
+    }
 
 
 def _llm_report(
@@ -465,7 +506,7 @@ def _llm_report(
     usage = _total_usage(written, written_letter)
     return {
         "model": cv_cfg.llm.model or "",
-        "prompt_version": _prompt_versions(written_letter),
+        "prompt_version": _prompt_versions(written_letter, True, RelevanceStats()),
         "calls": usage.calls,
         "tokens_in": usage.prompt_tokens,
         "tokens_out": usage.completion_tokens,
@@ -522,9 +563,6 @@ def _write(
         )
         if layout.page1_excess_lines:
             found.append(Rejection("page1", LAYOUT_CONTROL, "déborde"))
-        elif layout.free_lines is None:
-            element = f"{max(1, layout.page2_excess_lines)} ligne(s) en trop"
-            found.append(Rejection("achievements", LAYOUT_CONTROL, element))
         return Verification(found, layout)
 
     try:

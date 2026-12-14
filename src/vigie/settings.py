@@ -23,6 +23,7 @@ REQUIRED_BY_FEATURE: dict[str, tuple[str, ...]] = {
     "llm_openrouter": ("OPENROUTER_API_KEY",),
     "embeddings_openrouter": ("OPENROUTER_API_KEY",),
     "cv_llm": ("OPENROUTER_API_KEY",),
+    "cv_relevance": ("OPENROUTER_API_KEY",),  # pertinence par Jev, y compris sans LLM
 }
 
 
