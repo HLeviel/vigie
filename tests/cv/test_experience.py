@@ -13,10 +13,10 @@ from tests.cv.make_helpers import invoke, prepare_environment
 from tests.cv.test_config_and_cli import write_config
 from tests.cv.test_source import MINIMAL
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, check, draft, found, letter
+from vigie.career.source import CvSource, CvSourceError, load_cv_text
 from vigie.cv.draft_render import render_draft, to_markdown
 from vigie.cv.measure import LinesCache, measure
 from vigie.cv.render import experience_text, full_cv_pdf, page1_fits, reference_page1
-from vigie.cv.source import CvSource, CvSourceError, load_cv_text
 from vigie.radar.cli import root
 
 runner = CliRunner()

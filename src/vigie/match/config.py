@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 
 class _Strict(BaseModel):
@@ -135,3 +135,14 @@ class MatchConfig(_Strict):
     llm: LlmConfig = Field(default_factory=LlmConfig)
     digest: MatchDigestConfig = Field(default_factory=MatchDigestConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
+    # Chemin du CV de référence (``cv.source``) : recopié de la section ``cv`` au chargement de la
+    # configuration, jamais saisi dans la section ``match`` (spec ``match`` 1.6).
+    _cv_source: Path | None = PrivateAttr(default=None)
+
+    @property
+    def cv_source(self) -> Path | None:
+        return self._cv_source
+
+    def attach_cv_source(self, path: Path | None) -> Self:
+        self._cv_source = path
+        return self

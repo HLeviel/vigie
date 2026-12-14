@@ -31,8 +31,11 @@ vigie-run/                       # PRIVÉ
 3. Remplacer le contenu de `config/radar.yaml` par tes **vrais** critères (`searches`, `filters`) et tes
    **vraies** entreprises (`ats_companies`, avec le `token` de leur page carrières). Ce fichier est
    fourni par `--config` ; il ne doit jamais être commité dans le dépôt public.
-   Pour le module `match`, copier aussi `profile/profile.yaml` (fictif) et le remplacer par ton vrai
-   profil ; `vigie match check` le valide sans appel réseau.
+   Pour le module `match`, copier aussi `profile/profile.yaml` (fictif) et le remplacer par tes vraies
+   attentes (rôles visés, compétences, préférences) ; l'accroche et les missions viennent de
+   `profile/cv.yaml` (section `cv` de la configuration, obligatoire quand `match` est activé, même si
+   `cv.enabled` vaut `false`). `profile.yaml` ne contient plus ni `summary` ni `experiences` (refusés).
+   `vigie match check` valide le tout sans appel réseau.
 4. Activer *Secret scanning* et *Push protection* (Settings > Code security).
 
 ## 2. Bucket S3 d'état (privé, versionné, chiffré)
@@ -283,7 +286,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.16
+  VIGIE_REF: v0.8.17
 ```
 
 Seules les deux dernières releases restent installables : `cleanup-releases.yml` du dépôt public supprime les autres avec leur tag (spec radar 1.6, section 14). Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).

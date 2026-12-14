@@ -11,7 +11,10 @@ EXAMPLE_RADAR = Path(__file__).parents[2] / "config" / "radar.example.yaml"
 EXAMPLE_PROFILE = Path(__file__).parents[2] / "config" / "profile.example.yaml"
 runner = CliRunner()
 
-SEARCHES = "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
+_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"
+SEARCHES = (
+    f"searches:\n  - {{ name: s, keywords: [a], departments: ['69'] }}\ncv:\n  source: {_CV}\n"
+)
 
 
 def config_text(match_block: str) -> str:
@@ -126,11 +129,44 @@ def test_check_ok_prints_counters_only(tmp_path: Path, monkeypatch: pytest.Monke
     assert result.exit_code == 0, result.output
     assert "configuration match valide" in result.output
     assert "profil valide : 3 rôle(s) cible, 4 compétence(s) maîtrisée(s)" in result.output
+    assert "mission(s) du CV" in result.output
     assert "empreinte du profil :" in result.output
     assert "étage LLM : désactivé" in result.output
     # ni contenu du profil, ni modèle saisi
     for forbidden in ("AI engineer", "Exemple SAS", "modele-fictif", "python"):
         assert forbidden not in result.output
+
+
+def test_check_requires_the_cv_section_even_when_cv_is_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clear_env(monkeypatch, tmp_path)
+    cfg = tmp_path / "radar.yaml"
+    searches = SEARCHES.split("cv:")[0]
+    cfg.write_text(searches + f"match:\n  enabled: true\n  profile: {EXAMPLE_PROFILE}\n" + EMB)
+    result = runner.invoke(root, ["match", "check", "--config", str(cfg)])
+    assert result.exit_code == 1
+    assert "section cv absente" in result.output
+    # avec `cv.enabled: false`, la section existe : match lit quand même le CV
+    cfg.write_text(
+        SEARCHES.replace("cv:\n", "cv:\n  enabled: false\n")
+        + (f"match:\n  enabled: true\n  profile: {EXAMPLE_PROFILE}\n" + EMB)
+    )
+    assert runner.invoke(root, ["match", "check", "--config", str(cfg)]).exit_code == 0
+
+
+def test_check_refuses_a_profile_that_still_holds_the_career(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clear_env(monkeypatch, tmp_path)
+    old = tmp_path / "profile.yaml"
+    old.write_text(EXAMPLE_PROFILE.read_text() + "summary: Ancien texte.\n", encoding="utf-8")
+    result = runner.invoke(
+        root, ["match", "check", "--config", str(write_setup(tmp_path, EMB, old))]
+    )
+    assert result.exit_code == 1
+    assert "summary" in result.output and "cv.yaml" in result.output
+    assert "Ancien texte" not in result.output
 
 
 def test_check_reports_a_disabled_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

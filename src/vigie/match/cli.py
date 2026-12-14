@@ -31,7 +31,7 @@ from vigie.match.evaluation.runner import evaluate
 from vigie.match.judge.base import Judge, JudgeError, build_judge
 from vigie.match.judge.prompt import PROMPT_VERSION
 from vigie.match.llm_stage import llm_key
-from vigie.match.profile import Profile, ProfileError, load_profile_file
+from vigie.match.profile import Profile, ProfileError, load_match_profile
 from vigie.match.runner import run_match
 from vigie.match.scoring import ScoreDetails, scoring_key
 from vigie.match.store import EmbeddingStore, LabelStore, ScoreStore
@@ -66,7 +66,7 @@ def check(config: ConfigOption = None) -> None:
         raise _fail("section match absente de la configuration")
     typer.echo("configuration match valide" + ("" if match.enabled else " (désactivée)"))
     try:
-        profile = load_profile_file(match.profile)
+        profile = load_match_profile(match)
     except ProfileError as exc:
         raise _fail(str(exc)) from None
     skills = profile.skills
@@ -74,7 +74,7 @@ def check(config: ConfigOption = None) -> None:
         f"profil valide : {len(profile.target_roles)} rôle(s) cible, "
         f"{len(skills.must_have)} compétence(s) maîtrisée(s), "
         f"{len(skills.nice_to_have)} en acquisition, {len(skills.avoid)} à éviter, "
-        f"{len(profile.experiences)} expérience(s)"
+        f"{len(profile.career.achievements)} mission(s) du CV"
     )
     typer.echo(f"empreinte du profil : {profile.profile_hash[:12]}")
     typer.echo(f"embeddings : fournisseur {match.embeddings.provider}")
@@ -139,7 +139,7 @@ def _match_setup(config: Path | None) -> tuple[MatchConfig, Profile]:
     if cfg.match is None:
         raise _fail("section match absente de la configuration")
     try:
-        return cfg.match, load_profile_file(cfg.match.profile)
+        return cfg.match, load_match_profile(cfg.match)
     except ProfileError as exc:
         raise _fail(str(exc)) from None
 
@@ -204,7 +204,11 @@ def _print_details(label: str, score_: float, details_json: str) -> None:
     typer.echo("compétences souhaitées trouvées : " + ", ".join(details.found_nice_to_have))
     if details.closest_profile_text is not None:
         closest = details.closest_profile_text
-        typer.echo(f"texte du profil le plus proche : {closest.kind} n°{closest.index}")
+        where = {
+            "role": f" n°{closest.index + 1}",
+            "mission": f" {closest.mission_id} (version {closest.version_id})",
+        }.get(closest.kind, "")
+        typer.echo(f"texte du profil le plus proche : {closest.kind}{where}")
 
 
 @app.command()

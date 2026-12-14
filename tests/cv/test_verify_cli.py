@@ -6,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, pick
+from tests.match.helpers import example_cv
 from tests.radar.factories import NOW, make_offer
 from vigie.radar.cli import root
 from vigie.radar.store import Store
@@ -117,7 +118,7 @@ def test_database_is_not_read_without_a_letter(setup: dict[str, Path]) -> None:
 def test_profile_skills_complete_the_vocabulary(setup: dict[str, Path]) -> None:
     from vigie.match.profile import load_profile_file  # noqa: PLC0415
 
-    profile = load_profile_file(EXAMPLE_PROFILE)
+    profile = load_profile_file(EXAMPLE_PROFILE, example_cv())
     skill = next(s for s in profile.skills.must_have if s not in {"python"})
     text = f"Moteur RAG avec {skill}."
     draft = base_draft(achievements=[pick("ach.alpha-rag", summary=text)])

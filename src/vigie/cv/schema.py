@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from vigie.cv.source import Id
+from vigie.career.source import Id
 from vigie.llm.openrouter import inline_refs, strict_schema
 
 # Une source citée par une phrase : un `id` du CV de référence, ou « offer » (lettre seulement ;

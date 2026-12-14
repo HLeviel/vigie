@@ -12,7 +12,7 @@ from pydantic import SecretStr, ValidationError
 
 from tests.match.cli_helpers import SEARCHES, invoke, runner
 from tests.match.fakes import FakeEmbedder
-from tests.match.helpers import PROFILE_EXAMPLE
+from tests.match.helpers import PROFILE_EXAMPLE, example_cv
 from tests.match.llm_helpers import KEY
 from vigie.match.config import MatchConfig
 from vigie.match.embedders import base
@@ -591,9 +591,14 @@ def test_evaluation_reports_the_billed_tokens_of_an_openrouter_variant() -> None
     items = load_json(P(__file__).parent / "fixtures" / "eval_fictif.json")
     db = Store.open(":memory:")
     result = evaluate(
-        load_profile_file(PROFILE_EXAMPLE), match_config(PROFILE_EXAMPLE), items, [Billed()],
-        EmbeddingStore(db), draws=20, now=datetime(2026, 12, 1, tzinfo=UTC),
-    )  # fmt: skip
+        load_profile_file(PROFILE_EXAMPLE, example_cv()),
+        match_config(PROFILE_EXAMPLE),
+        items,
+        [Billed()],
+        EmbeddingStore(db),
+        draws=20,
+        now=datetime(2026, 12, 1, tzinfo=UTC),
+    )
     variant = next(r for r in result.variants if r.name.startswith("emb:"))
     assert variant.prompt_tokens == 5 * variant.offers_embedded > 0
     report = render_markdown(result)

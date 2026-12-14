@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.match.fakes import FakeEmbedder
-from tests.match.helpers import NOW, PROFILE_EXAMPLE, match_config
+from tests.match.helpers import NOW, PROFILE_EXAMPLE, example_cv, match_config
 from vigie.match.evaluation import variants as v
 from vigie.match.evaluation.dataset import (
     TUNING_SHARE,
@@ -177,7 +177,7 @@ def test_sampling_is_stratified_by_source_and_score_and_excludes_labeled(
     items: list[EvalItem],
 ) -> None:
     store = Store.open(":memory:")
-    profile = load_profile_file(PROFILE_EXAMPLE)
+    profile = load_profile_file(PROFILE_EXAMPLE, example_cv())
     key = scoring_key(match_config(PROFILE_EXAMPLE), profile, "local:fictif")
     scored: set[str] = set()
     for i, item in enumerate(items[:40]):
@@ -203,7 +203,9 @@ def test_sampling_skips_filtered_offers(items: list[EvalItem]) -> None:
     store.insert_offer(items[0].offer, NOW, filtered_reason="age")
     store.insert_offer(items[1].offer, NOW)
     key = scoring_key(
-        match_config(PROFILE_EXAMPLE), load_profile_file(PROFILE_EXAMPLE), "local:fictif"
+        match_config(PROFILE_EXAMPLE),
+        load_profile_file(PROFILE_EXAMPLE, example_cv()),
+        "local:fictif",
     )
     assert [o.uid for o in sample_for_labeling(store, key, 5, set())] == [items[1].uid]
 
@@ -212,7 +214,7 @@ def test_sampling_skips_filtered_offers(items: list[EvalItem]) -> None:
 
 
 def test_date_and_tfidf_variants(items: list[EvalItem]) -> None:
-    profile = load_profile_file(PROFILE_EXAMPLE)
+    profile = load_profile_file(PROFILE_EXAMPLE, example_cv())
     dates = v.date_scores(items)
     newest = max(items, key=lambda i: i.offer.published_at)
     assert dates[newest.uid] == max(dates.values())
@@ -233,7 +235,7 @@ def default_eval(items: list[EvalItem]):  # type: ignore[no-untyped-def]
 
 def run_eval(items: list[EvalItem], embedders: list[FakeEmbedder] | None = None):  # type: ignore[no-untyped-def]
     store = Store.open(":memory:")
-    profile = load_profile_file(PROFILE_EXAMPLE)
+    profile = load_profile_file(PROFILE_EXAMPLE, example_cv())
     return profile, evaluate(
         profile,
         match_config(PROFILE_EXAMPLE),
@@ -300,7 +302,7 @@ def test_comparisons_use_paired_intervals(default_eval) -> None:  # type: ignore
 
 def test_timing_is_reported_only_for_what_was_computed(items: list[EvalItem]) -> None:
     store = Store.open(":memory:")
-    profile = load_profile_file(PROFILE_EXAMPLE)
+    profile = load_profile_file(PROFILE_EXAMPLE, example_cv())
     cfg = match_config(PROFILE_EXAMPLE)
     embedder = FakeEmbedder(name="local:modele-a")
     first = evaluate(profile, cfg, items, [embedder], EmbeddingStore(store), draws=20, now=NOW)
@@ -369,7 +371,7 @@ def test_report_states_the_main_embedding_comparison_first(default_eval) -> None
 def test_a_single_embedding_model_has_no_embedding_pair(items: list[EvalItem]) -> None:
     store = Store.open(":memory:")
     result = evaluate(
-        load_profile_file(PROFILE_EXAMPLE),
+        load_profile_file(PROFILE_EXAMPLE, example_cv()),
         match_config(PROFILE_EXAMPLE),
         items,
         [FakeEmbedder(name="local:seul")],

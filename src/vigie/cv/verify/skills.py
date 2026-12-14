@@ -14,8 +14,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from vigie.cv.source import CvSource
-from vigie.match.profile import SYNONYMS, canonical_skill
+from vigie.career.skills import SYNONYMS, canonical_skill
+from vigie.career.source import CvSource
 from vigie.radar.normalize import strip_accents
 
 # Langues : (forme canonique, variantes). Les noms de langue ne figurent pas dans la table de

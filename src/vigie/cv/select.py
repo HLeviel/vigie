@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from vigie.career.source import Achievement, CvSource
 from vigie.cv.fail_closed import Order
 from vigie.cv.measure import Measures, Page2Budget
 from vigie.cv.render import (
@@ -28,7 +29,6 @@ from vigie.cv.render import (
     title_choices,
 )
 from vigie.cv.schema import Draft
-from vigie.cv.source import Achievement, CvSource
 from vigie.match.config import WeightsConfig
 from vigie.match.embedders.base import Embedder
 from vigie.match.embedders.cache import UsageRecorder, embed_cached

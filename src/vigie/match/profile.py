@@ -7,76 +7,31 @@ saisie.
 
 import hashlib
 import json
-import re
-from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Self
 
 import yaml
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     ValidationError,
     model_validator,
 )
 
+from vigie.career.skills import Skills
+from vigie.career.source import CvSource, CvSourceError, load_cv_file
 from vigie.errors import SafeMessageError
+from vigie.match.config import MatchConfig
 from vigie.radar.models import ContractType, RemoteMode
-from vigie.radar.normalize import normalize_spaces, strip_accents
+from vigie.radar.normalize import normalize_spaces
 
 DEFAULT_PROFILE_PATH = Path("profile/profile.yaml")
-
-# Table de synonymes (version 1) : chaque ligne donne une forme canonique, puis ses variantes.
-# Elle sert à la correspondance lexicale ; toutes les formes sont déjà normalisées (minuscules,
-# sans accents). Une modification de la table incrémente SYNONYMS_VERSION.
-SYNONYMS_VERSION = 1
-_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("machine learning", "ml", "apprentissage automatique"),
-    ("large language model", "llm", "llms"),
-    ("amazon web services", "aws"),
-    ("google cloud platform", "gcp"),
-    ("intelligence artificielle", "ia", "ai"),
-    ("natural language processing", "nlp", "traitement du langage naturel"),
-    ("retrieval augmented generation", "rag"),
-    ("kubernetes", "k8s"),
-    ("javascript", "js"),
-    ("typescript", "ts"),
-    ("postgresql", "postgres"),
-    ("continuous integration", "ci/cd", "ci cd"),
-)
-SYNONYMS: dict[str, str] = {variant: group[0] for group in _SYNONYM_GROUPS for variant in group}
 
 
 class ProfileError(SafeMessageError):
     """Profil absent ou invalide. Le message ne contient jamais de valeur saisie."""
-
-
-def normalize_skill(value: str) -> str:
-    """Minuscules, sans accents, espaces normalisés (sans appliquer les synonymes)."""
-    return normalize_spaces(strip_accents(value).lower())
-
-
-def canonical_skill(value: str) -> str:
-    """Forme normalisée puis forme canonique selon la table de synonymes."""
-    normalized = normalize_skill(value)
-    return SYNONYMS.get(normalized, normalized)
-
-
-def _canonical_list(values: list[str]) -> list[str]:
-    """Compétences canoniques, sans vide ni doublon, en conservant l'ordre."""
-    seen: dict[str, None] = {}
-    for value in values:
-        canonical = canonical_skill(value)
-        if not canonical:
-            raise ValueError("une compétence ne peut pas être vide")
-        seen.setdefault(canonical)
-    return list(seen)
-
-
-Skills = Annotated[list[str], AfterValidator(_canonical_list)]
-_Month = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 
 
 class _Strict(BaseModel):
@@ -97,34 +52,6 @@ class SkillsConfig(_Strict):
         return self
 
 
-def _month(value: object) -> str | None:
-    if value is None:
-        return None
-    # YAML lit ``2021-01`` comme une chaîne, mais un entier ou une date complète sont refusés.
-    if isinstance(value, date) or not isinstance(value, str) or not _Month.match(value):
-        raise ValueError("mois attendu au format AAAA-MM")
-    return value
-
-
-def _required_month(value: str) -> str:
-    return _month(value) or ""
-
-
-class Experience(_Strict):
-    title: str = Field(min_length=1)
-    company: str | None = None
-    start: Annotated[str, AfterValidator(_required_month)]
-    end: Annotated[str | None, AfterValidator(_month)] = None
-    description: str = ""
-    skills: Skills = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _ordered(self) -> Self:
-        if self.end is not None and self.end < self.start:
-            raise ValueError("end doit être postérieur ou égal à start")
-        return self
-
-
 class Preferences(_Strict):
     remote: list[RemoteMode] = Field(default_factory=list)
     contract_types: list[ContractType] = Field(default_factory=list)
@@ -132,32 +59,52 @@ class Preferences(_Strict):
     languages: list[Annotated[str, Field(pattern=r"^[a-z]{2}$")]] = Field(default_factory=list)
 
 
+_MOVED = (
+    "« {field} » n'est plus dans profile.yaml : il est dans cv.yaml (source unique du parcours, "
+    "spec cv 1.11) ; profile.yaml ne garde que les attentes (target_roles, skills, preferences)"
+)
+
+
 class Profile(_Strict):
-    summary: str = Field(min_length=1)
+    """Attentes de l'utilisateur ; le parcours vient de ``cv.yaml`` (``with_cv``)."""
+
     target_roles: list[str] = Field(min_length=1)
     skills: SkillsConfig
-    experiences: list[Experience] = Field(default_factory=list)
     preferences: Preferences = Field(default_factory=Preferences)
+    _cv: CvSource | None = PrivateAttr(default=None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _moved_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for field in ("summary", "experiences"):
+                if field in data:
+                    raise ValueError(_MOVED.format(field=field))
+        return data
 
     @model_validator(mode="after")
     def _clean_text(self) -> Self:
-        self.summary = normalize_spaces(self.summary)
         self.target_roles = [normalize_spaces(r) for r in self.target_roles]
-        if not self.summary or not all(self.target_roles):
-            raise ValueError("summary et target_roles ne peuvent pas être vides")
-        for exp in self.experiences:
-            exp.title = normalize_spaces(exp.title)
-            exp.company = normalize_spaces(exp.company) if exp.company else None
-            exp.description = normalize_spaces(exp.description)
+        if not all(self.target_roles):
+            raise ValueError("target_roles ne peut pas contenir de rôle vide")
         return self
 
+    def with_cv(self, cv: CvSource) -> Self:
+        """Rattache le CV de référence (source de l'accroche et des missions)."""
+        self._cv = cv
+        return self
+
+    @property
+    def career(self) -> CvSource:
+        if self._cv is None:
+            raise ProfileError("CV de référence non rattaché au profil (section cv absente)")
+        return self._cv
+
     def normalized_content(self) -> dict[str, Any]:
-        """Contenu normalisé, indépendant de la mise en forme du YAML et de l'ordre des listes
-        de compétences (l'ordre des expériences et des rôles, lui, est conservé)."""
+        """Contenu normalisé de ``profile.yaml``, indépendant de la mise en forme du YAML et de
+        l'ordre des listes de compétences (l'ordre des rôles est conservé)."""
         data = self.model_dump(mode="json")
         data["skills"] = {key: sorted(value) for key, value in data["skills"].items()}
-        for exp in data["experiences"]:
-            exp["skills"] = sorted(exp["skills"])
         prefs = data["preferences"]
         prefs["remote"] = sorted(prefs["remote"])
         prefs["contract_types"] = sorted(prefs["contract_types"])
@@ -166,9 +113,13 @@ class Profile(_Strict):
 
     @property
     def profile_hash(self) -> str:
-        """SHA-256 du contenu normalisé : identifie la version du profil utilisée pour un score."""
+        """SHA-256 du contenu normalisé de ``profile.yaml`` et du ``cv_hash`` : identifie la version
+        du couple utilisée pour un score."""
         payload = json.dumps(
-            self.normalized_content(), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+            {"profile": self.normalized_content(), "cv_hash": self.career.cv_hash},
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -181,7 +132,7 @@ def _format_errors(exc: ValidationError) -> str:
     return "Profil invalide :\n" + "\n".join(lines)
 
 
-def load_profile_text(text: str) -> Profile:
+def load_profile_text(text: str, cv: CvSource) -> Profile:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
@@ -191,14 +142,25 @@ def load_profile_text(text: str) -> Profile:
     if not isinstance(data, dict):
         raise ProfileError("Profil invalide : le document doit être un dictionnaire YAML")
     try:
-        return Profile.model_validate(data)
+        return Profile.model_validate(data).with_cv(cv)
     except ValidationError as exc:
         raise ProfileError(_format_errors(exc)) from None
 
 
-def load_profile_file(path: Path) -> Profile:
+def load_profile_file(path: Path, cv: CvSource) -> Profile:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ProfileError(f"Fichier de profil illisible : {exc.strerror}") from None
-    return load_profile_text(text)
+    return load_profile_text(text, cv)
+
+
+def load_match_profile(config: MatchConfig) -> Profile:
+    """Profil de la configuration ``match`` avec le CV de ``cv.source`` (section ``cv`` requise)."""
+    if config.cv_source is None:
+        raise ProfileError("section cv absente : match lit le CV de référence (cv.source)")
+    try:
+        cv = load_cv_file(config.cv_source)
+    except CvSourceError as exc:
+        raise ProfileError(str(exc)) from None
+    return load_profile_file(config.profile, cv)

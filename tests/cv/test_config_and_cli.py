@@ -78,33 +78,17 @@ def write_config(tmp_path: Path, cv_block: str, with_match: bool = True) -> Path
     return path
 
 
-def test_check_reports_counts_hash_and_consistency(tmp_path: Path) -> None:
+def test_check_reports_counts_and_hash(tmp_path: Path) -> None:
     config = write_config(tmp_path, f"cv:\n  enabled: true\n  source: {EXAMPLE_CV}\n")
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert "3 emploi(s), 17 accomplissement(s), 3 groupe(s) de compétences" in result.output
     assert "empreinte du CV :" in result.output
-    assert "divergence(s)" in result.output  # les exemples cv et profil sont indépendants
+    assert "profile.yaml" not in result.output  # plus de comparaison avec le profil
     assert "rédaction LLM : désactivée" in result.output
     # aucune valeur du CV dans la sortie
     for secret in ("Camille", "Exemple SAS", "example.com", "40 000", "Alpha Industrie"):
         assert secret not in result.output
-
-
-def test_check_without_match_section_skips_consistency(tmp_path: Path) -> None:
-    config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n", with_match=False)
-    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
-    assert result.exit_code == 0
-    assert "section match absente" in result.output
-    assert "(désactivée)" in result.output
-
-
-def test_check_with_unreadable_profile_does_not_fail(tmp_path: Path) -> None:
-    config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n")
-    config.write_text(config.read_text().replace(str(EXAMPLE_PROFILE), str(tmp_path / "absent")))
-    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
-    assert result.exit_code == 0
-    assert "non vérifiée" in result.output
 
 
 def test_check_fails_without_cv_section_or_file(tmp_path: Path) -> None:
@@ -157,19 +141,3 @@ def test_check_fails_when_page_1_overflows(tmp_path: Path) -> None:
     result = runner.invoke(root, ["cv", "check", "--config", str(config)])
     assert result.exit_code == 1 and "page 1 (fr) : déborde" in result.output
     assert "Très long" not in result.output
-
-
-def test_check_reports_no_divergence_when_the_profile_matches(tmp_path: Path) -> None:
-    profile = tmp_path / "profile.yaml"
-    profile.write_text(
-        "summary: s\ntarget_roles: [r]\nskills: {must_have: [python]}\nexperiences:\n"
-        "  - {title: Consultant data et IA indépendant, company: Indépendant, start: 2019-01}\n"
-        "  - {title: 'Co-fondateur, CTO', company: Exemple SAS, start: 2015-03, end: 2018-12}\n"
-        "  - {title: Data scientist, company: Modèle SA, start: 1970-01, end: 2015-02}\n",
-        encoding="utf-8",
-    )
-    config = write_config(tmp_path, f"cv:\n  source: {EXAMPLE_CV}\n")
-    config.write_text(config.read_text().replace(str(EXAMPLE_PROFILE), str(profile)))
-    result = runner.invoke(root, ["cv", "check", "--config", str(config)])
-    assert result.exit_code == 0, result.output
-    assert "aucune divergence" in result.output

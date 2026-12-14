@@ -7,6 +7,9 @@ from typing import Annotated
 
 import typer
 
+from vigie.career.source import (
+    UNKNOWN_MONTH,
+)
 from vigie.cv.cli.common import (
     DEFAULT_OUTPUT,
     ConfigOption,
@@ -22,9 +25,6 @@ from vigie.cv.render import (
     full_cv_pdf,
     page1_fits,
     period,
-)
-from vigie.cv.source import (
-    UNKNOWN_MONTH,
 )
 from vigie.files import write_private
 

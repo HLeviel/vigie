@@ -24,6 +24,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+from vigie.career.skills import canonical_skill
+from vigie.career.source import Achievement, Certification, CvSource, Education
 from vigie.cv.render import (
     AchievementView,
     Language,
@@ -33,9 +35,7 @@ from vigie.cv.render import (
     reference_page1,
 )
 from vigie.cv.schema import AchievementChoice, Draft, LetterParagraph
-from vigie.cv.source import Achievement, Certification, CvSource, Education
 from vigie.cv.verify import Rejection
-from vigie.match.profile import canonical_skill
 
 LAYOUT_CONTROL = "Mise en page"
 

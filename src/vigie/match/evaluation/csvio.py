@@ -13,9 +13,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from vigie.career.skills import normalize_skill
 from vigie.files import write_private
 from vigie.match.evaluation.dataset import SPLIT_SEED
-from vigie.match.profile import normalize_skill
 from vigie.match.text import clean_text, truncate
 from vigie.radar.digest import format_date
 from vigie.radar.models import Offer

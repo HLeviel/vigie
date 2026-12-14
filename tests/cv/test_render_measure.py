@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader
 
+from vigie.career.source import Achievement, CvSource, load_cv_file, load_cv_text
 from vigie.cv import measure as measure_module
 from vigie.cv.measure import LinesCache, measure, measure_views
 from vigie.cv.render import (
@@ -20,7 +21,6 @@ from vigie.cv.render import (
     query_marks,
     template_version,
 )
-from vigie.cv.source import Achievement, CvSource, load_cv_file, load_cv_text
 
 EXAMPLE_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"
 CV = load_cv_file(EXAMPLE_CV)

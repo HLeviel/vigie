@@ -7,7 +7,7 @@ import pytest
 
 from tests.match.cli_helpers import invoke
 from tests.match.fakes import FakeEmbedder
-from tests.match.helpers import PROFILE_EXAMPLE, match_config
+from tests.match.helpers import PROFILE_EXAMPLE, example_cv, match_config
 from tests.match.llm_helpers import MODEL, OTHER_MODEL, FakeJudge, assessment
 from vigie.match.evaluation.dataset import EvalItem, load_json
 from vigie.match.evaluation.report import render_markdown
@@ -19,7 +19,7 @@ from vigie.radar.store import Store
 
 FIXTURE = Path(__file__).parent / "fixtures" / "eval_fictif.json"
 NOW = datetime(2026, 11, 27, 6, 0, tzinfo=UTC)
-PROFILE = load_profile_file(PROFILE_EXAMPLE)
+PROFILE = load_profile_file(PROFILE_EXAMPLE, example_cv())
 
 
 @pytest.fixture(scope="module")

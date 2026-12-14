@@ -14,12 +14,12 @@ from tests.cv.test_points_layout import HEAD, TEXTS, draft_of
 from tests.cv.test_select import ranked
 from tests.cv.test_source import MINIMAL
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, draft, pick
+from vigie.career.source import CvSource, CvSourceError, load_cv_text
 from vigie.cv.context import build_context
 from vigie.cv.draft_render import check_layout, render_draft, to_markdown
 from vigie.cv.measure import measure
 from vigie.cv.render import RenderError, full_cv_pdf, page1_fits, reference_page1
 from vigie.cv.select import base_draft, select_base
-from vigie.cv.source import CvSource, CvSourceError, load_cv_text
 from vigie.cv.verify import verify_draft
 from vigie.cv.verify.checks import PINS
 from vigie.radar.cli import root

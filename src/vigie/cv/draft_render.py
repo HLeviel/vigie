@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
+from vigie.career.source import Achievement, CvSource
 from vigie.cv.fail_closed import (
     LAYOUT_CONTROL,
     Order,
@@ -53,7 +54,6 @@ from vigie.cv.render import (
     template_version,
 )
 from vigie.cv.schema import Draft, LetterParagraph
-from vigie.cv.source import Achievement, CvSource
 from vigie.cv.verify import Rejection
 
 

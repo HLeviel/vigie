@@ -13,6 +13,7 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from vigie.career.source import CvSource, load_cv_file
 from vigie.cv.letter import letter_pdf
 from vigie.cv.render import (
     AchievementView,
@@ -25,7 +26,6 @@ from vigie.cv.render import (
     query_marks,
 )
 from vigie.cv.schema import LetterParagraph
-from vigie.cv.source import CvSource, load_cv_file
 from vigie.cv.verify import OfferInfo
 from vigie.files import write_private
 

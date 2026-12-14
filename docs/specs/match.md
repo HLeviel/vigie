@@ -1,7 +1,7 @@
 # Spécification : module `vigie/match`
 
-> Version 1.5, 10 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
-> Prérequis : `docs/specs/radar.md` (1.6). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
+> Version 1.6, 11 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
+> Prérequis : `docs/specs/radar.md` (1.7) et, pour `cv.yaml`, `docs/specs/cv.md` (1.11). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si un modèle ou une API ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
@@ -32,27 +32,19 @@ Hors périmètre :
 
 ## 3. Profil
 
-### Fichier `profile.yaml`
-Source unique du profil, réutilisée plus tard par le module `cv`. Le vrai fichier vit **uniquement dans `vigie-run`** (`profile/profile.yaml`) ; le dépôt public contient `config/profile.example.yaml`, **entièrement fictif**.
+### Deux fichiers, deux rôles (1.6)
+- **`cv.yaml`** (CV de référence, spec `cv` section 3) : **ce que l'utilisateur a fait**. Source unique de l'accroche (`summary`), du parcours et des missions (`achievements`, avec leurs intitulés alternatifs). `match` le lit par le module commun `vigie.career`, au chemin `cv.source` de la configuration : la section `cv` doit donc exister quand `match` est activé, même si `cv.enabled` vaut `false`.
+- **`profile.yaml`** : **ce qu'il cherche**. Rôles visés, compétences recherchées et à éviter, préférences. Il ne contient plus ni `summary` ni `experiences` (#76) : un fichier qui en contient encore est refusé, avec un message qui nomme le déplacement vers `cv.yaml`.
+
+Les deux vrais fichiers vivent **uniquement dans `vigie-run`** (`profile/profile.yaml`, `profile/cv.yaml`) ; le dépôt public contient `config/profile.example.yaml` et `config/cv.example.yaml`, **entièrement fictifs**.
 
 ```yaml
-summary: >                      # 3 à 6 lignes : positionnement, années d'expérience, domaines
-  Ingénieur data et IA, 10 ans d'expérience...
 target_roles: ["AI engineer", "ML engineer", "data engineer"]
 
 skills:
   must_have: [python, rag, aws]          # compétences maîtrisées et revendiquées
   nice_to_have: [langchain, embeddings]  # en cours d'acquisition
   avoid: [sap, cobol]                    # technologies non souhaitées
-
-experiences:                    # du plus récent au plus ancien
-  - title: "Co-fondateur, CTO"
-    company: "Exemple SAS"
-    start: 2021-01
-    end: null                   # null = en cours
-    description: >
-      Plateforme de mise en relation par vidéo et IA...
-    skills: [python, aws, rag]
 
 preferences:
   remote: [FULL, PARTIAL]       # valeurs de Offer.remote acceptées
@@ -61,13 +53,13 @@ preferences:
   languages: [fr, en]
 ```
 - Schéma strict (pydantic, `extra=forbid`) ; mêmes règles d'erreur que la configuration de `radar` (jamais la valeur saisie dans un message).
-- Compétences normalisées (minuscules, sans accents) ; une table de **synonymes** versionnée dans le code (`SYNONYMS_VERSION`, version 1) sert à la correspondance lexicale. Contenu (forme canonique, puis variantes) : `machine learning` (`ml`, `apprentissage automatique`), `large language model` (`llm`, `llms`), `amazon web services` (`aws`), `google cloud platform` (`gcp`), `intelligence artificielle` (`ia`, `ai`), `natural language processing` (`nlp`, `traitement du langage naturel`), `retrieval augmented generation` (`rag`), `kubernetes` (`k8s`), `javascript` (`js`), `typescript` (`ts`), `postgresql` (`postgres`), `continuous integration` (`ci/cd`, `ci cd`). Toute modification incrémente la version.
-- Contrôles de cohérence : une compétence ne peut être à la fois recherchée et à éviter (après synonymes) ; `nice_to_have` est dédoublonné face à `must_have` ; `start`/`end` au format `AAAA-MM` ; `languages` en codes de 2 lettres ; `min_salary` > 0 ; `target_roles` non vide.
+- Compétences normalisées (minuscules, sans accents) ; une table de **synonymes** versionnée dans le code (`vigie.career.skills`, `SYNONYMS_VERSION`, version 1), commune à `match` et `cv`, sert à la correspondance lexicale. Contenu (forme canonique, puis variantes) : `machine learning` (`ml`, `apprentissage automatique`), `large language model` (`llm`, `llms`), `amazon web services` (`aws`), `google cloud platform` (`gcp`), `intelligence artificielle` (`ia`, `ai`), `natural language processing` (`nlp`, `traitement du langage naturel`), `retrieval augmented generation` (`rag`), `kubernetes` (`k8s`), `javascript` (`js`), `typescript` (`ts`), `postgresql` (`postgres`), `continuous integration` (`ci/cd`, `ci cd`). Toute modification incrémente la version.
+- Contrôles de cohérence : une compétence ne peut être à la fois recherchée et à éviter (après synonymes) ; `nice_to_have` est dédoublonné face à `must_have` ; `languages` en codes de 2 lettres ; `min_salary` > 0 ; `target_roles` non vide.
 - Chemin du profil (`match.profile`) : relatif au **dossier courant**, comme tous les chemins de la configuration (`vigie-run` s'exécute depuis sa racine).
-- `profile_hash` = SHA-256 du contenu normalisé : il identifie la version du profil utilisée pour un score. Un changement de profil invalide les scores et les embeddings du profil, pas ceux des offres.
+- `profile_hash` = SHA-256 du contenu normalisé de `profile.yaml` **et** du `cv_hash` (spec `cv`) : il identifie la version du couple utilisée pour un score. Un changement de l'un ou de l'autre invalide les scores et les embeddings du profil, pas ceux des offres.
 
 ### Option PDF
-Non incluse en M1 : le profil se saisit en YAML. L'extraction d'un CV PDF vers `profile.yaml` est une piste du module `cv`.
+Non incluse : le profil se saisit en YAML. Le parcours, lui, peut être importé d'un CV PDF vers un brouillon de `cv.yaml` (`vigie cv import`, spec `cv`).
 
 ## 4. Scoring
 
@@ -91,12 +83,15 @@ Raisons stockées sous forme de codes : `pref:contract`, `pref:remote`, `pref:sa
 ### Étage 1 : score hybride
 - **Texte de l'offre** pour les embeddings : `titre + entreprise + description`, nettoyé (caractères invisibles retirés, espaces normalisés), tronqué à la limite du modèle. La longueur de la description est conservée comme indicateur de **confiance**.
 - **Troncature** : chaque fournisseur déclare la limite de son modèle en jetons (`Embedder.max_tokens`, section 5) ; les textes de l'offre et du profil sont tronqués à `max_tokens × 4` caractères (estimation de 4 caractères par jeton, non vérifiée : #87). Aucune limite implicite : la limite est toujours celle de l'embedder utilisé, y compris pour chaque modèle comparé par l'évaluation.
-- **Textes du profil** : `summary`, chaque expérience (titre + description + compétences), et une ligne par rôle cible. Chacun a son embedding.
-- **Score sémantique** : similarité cosinus entre l'offre et chaque texte du profil ; score = moyenne des `k` meilleures similarités (`k` = 3 par défaut), ramenée sur 0-100 par une normalisation **fixée sur le jeu d'évaluation** (pas de normalisation par lot, pour que le score d'une offre ne dépende pas des autres offres du jour). **Provisoire** tant que l'évaluation n'a pas fixé les bornes : cosinus 0 → 0, 1 → 100 (`SEMANTIC_FLOOR`, `SEMANTIC_CEILING`) (#82).
+- **Textes du profil** (tirés de `cv.yaml` et de `profile.yaml`), chacun avec son embedding :
+  - l'accroche : les phrases de `summary` de `cv.yaml`, réunies en un texte ;
+  - chaque **version** de chaque mission : un intitulé (par défaut ou alternatif) + le résumé + les puces, en français ; une mission a autant de versions que d'intitulés (spec `cv`, section 5). Les intitulés alternatifs ne sont pas concaténés : un vecteur qui mélange « data scientist », « CTO » et « développeur back-end » ressemblerait un peu à chaque offre et beaucoup à aucune ;
+  - une ligne par rôle visé (`target_roles`).
+- **Score sémantique** : similarité cosinus entre l'offre et chaque texte du profil ; pour une mission, on ne garde que **sa meilleure version** (sinon trois versions d'une même mission pourraient occuper les `k` premières places) ; score = moyenne des `k` meilleures similarités parmi l'accroche, les missions et les rôles (`k` = 3 par défaut), ramenée sur 0-100 par une normalisation **fixée sur le jeu d'évaluation** (pas de normalisation par lot, pour que le score d'une offre ne dépende pas des autres offres du jour). **Provisoire** tant que l'évaluation n'a pas fixé les bornes : cosinus 0 → 0, 1 → 100 (`SEMANTIC_FLOOR`, `SEMANTIC_CEILING`) (#82).
 - **Score lexical** : couverture des compétences du profil retrouvées dans l'offre (titre et description, pas l'entreprise ; mots entiers, synonymes compris), pondérée `must_have` 1, `nice_to_have` 0,5. Un profil sans aucune compétence listée : score = sémantique seul.
 - **Score hybride** = `w_sem × sémantique + w_lex × lexical − pénalités`, borné à 0-100, sans renormalisation des poids. Poids par défaut fixés après l'évaluation (M2) ; valeurs initiales : `w_sem = 0,7`, `w_lex = 0,3` (#82).
 - **Pénalités** : une par compétence à éviter trouvée dans le titre (cumulatives) ; seul un `salary_max` connu déclenche `pref:salary` ; une liste vide de préférences (`contract_types`, `remote`) = aucune contrainte.
-- **Explication** : compétences trouvées, compétences `must_have` absentes, texte du profil le plus proche (stocké comme nature et rang, jamais comme texte), pénalités appliquées, niveau de confiance (`faible` si la description fait moins de 300 caractères).
+- **Explication** : compétences trouvées, compétences `must_have` absentes, texte du profil le plus proche (stocké comme nature et identifiant : `summary`, `role` et son rang, ou `mission` avec l'`id` de la mission et celui de la version, jamais comme texte), pénalités appliquées, niveau de confiance (`faible` si la description fait moins de 300 caractères).
 - **Clé du score hybride** : (`uid`, `profile_hash`, `stage`, `model`, `prompt_version`) ; pour l'étage `hybrid`, `prompt_version` porte l'empreinte du réglage (poids, pénalités, `k`, bornes, version du calcul). Un changement de profil, de modèle ou de réglage rescore les offres encore à notifier ; leurs embeddings restent en cache.
 
 ### Étage 2 : LLM (M3)
@@ -113,7 +108,7 @@ Raisons stockées sous forme de codes : `pref:contract`, `pref:remote`, `pref:sa
 - Aucun outil, aucune navigation, aucune URL suivie : le LLM ne peut que répondre au schéma.
 - Une offre `suspicious` (champ de `radar`) n'est **pas** envoyée au LLM : elle garde son score hybride, avec le marqueur `suspicious`.
 - Le texte de l'offre est nettoyé avant envoi (caractères invisibles et bidirectionnels retirés, longueur bornée) ; les chevrons `<` et `>` des données sont remplacés par `‹` et `›`, pour qu'une offre ne puisse ni fermer ni ouvrir une balise.
-- Le profil est envoyé **sans noms d'entreprise ni dates**.
+- Le profil est envoyé **sans noms d'entreprise, de client ni dates** : accroche, missions (intitulé par défaut, résumé, puces), rôles visés et compétences.
 - Tests avec des offres hostiles (fixture `linkedin_hostile.eml` de `radar` et cas dédiés) : la sortie doit rester conforme au schéma et le score ne doit pas être imposé par le texte de l'offre.
 
 ## 5. Fournisseurs
@@ -233,7 +228,7 @@ Les embeddings Bedrock n'ajoutent aucun secret (OIDC). Les embeddings OpenRouter
 Mêmes base (`radar.db`) et mécanisme de migrations que `radar` ; la base reste synchronisée avec S3 par `radar run`.
 
 Tables ajoutées :
-- `embeddings` (migration 2) : `owner` (`offer:<uid>`, `profile:<hash>:<n>` ou, pour le module `cv`, `cv:<id>`), `model`, `text_hash`, `dim`, `vector` (BLOB float32), `created_at`. Clé : (`owner`, `model`, `text_hash`). Pas de recalcul si le texte n'a pas changé.
+- `embeddings` (migration 2) : `owner` (`offer:<uid>`, `profile:<hash>:<n>`, `profile:<hash>:<id de version>` pour une version de mission, ou, pour le module `cv`, `cv:<id>`), `model`, `text_hash`, `dim`, `vector` (BLOB float32), `created_at`. Clé : (`owner`, `model`, `text_hash`). Pas de recalcul si le texte n'a pas changé.
 - `scores` (migration 3) : `uid`, `profile_hash`, `stage` (`hybrid` ou `llm`), `model`, `prompt_version`, `score`, `details` (JSON : raisons, compétences, confiance, sortie LLM validée), `created_at`. Clé : (`uid`, `profile_hash`, `stage`, `model`, `prompt_version`).
 - `labels` (M2, migration 4) : `uid`, `profile_hash`, `label` (`pertinent`, `peut-être`, `non pertinent`), `labeled_at`. Clé : (`uid`, `profile_hash`). Le `profile_hash` est **informatif** : l'évaluation retient la dernière étiquette de chaque offre, quelle que soit la version du profil (section 9).
 - `llm_calls` (M3, migration 5) : `id`, `run_id`, `uid`, `model`, `prompt_version`, `prompt_tokens`, `completion_tokens`, `outcome` (`ok`, `invalid`, `error`), `created_at`. Un enregistrement par appel au juge, réponses invalides et échecs compris ; jamais le texte envoyé ni la réponse.
@@ -341,7 +336,7 @@ src/vigie/llm/
 └── openrouter.py       # client OpenRouter commun à match et cv
 src/vigie/match/
 ├── config.py           # section `match` de la configuration
-├── profile.py          # schéma, normalisation, synonymes, profile_hash
+├── profile.py          # schéma de profile.yaml (attentes), profile_hash (avec cv_hash)
 ├── text.py             # préparation et troncature des textes offre et profil
 ├── embedders/          # base.py, cache.py, local.py, bedrock.py, openrouter.py
 ├── scoring.py          # étages 0 et 1, explication
@@ -359,7 +354,8 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 
 ## 12. Tests
 
-- Profil : schéma, synonymes, `profile_hash` stable, invalidation au changement.
+- Profil : schéma réduit (refus de `summary` et `experiences` avec message de déplacement), synonymes, `profile_hash` stable, invalidé par un changement de `profile.yaml` ou de `cv.yaml`.
+- Textes du profil depuis `cv.yaml` : une version par intitulé, meilleure version par mission avant la moyenne des `k` meilleures, explication par `id` de mission et de version, aucun nom d'entreprise, de client ni date envoyé au juge.
 - Scoring : préférences (exclusions et pénalités, valeurs inconnues jamais pénalisées), couverture lexicale, normalisation fixe, bornes 0-100, explication complète, confiance faible.
 - Embedders : faux fournisseur déterministe pour tous les tests ; `local` et `bedrock` testés avec des doubles (aucun téléchargement de modèle ni appel réseau en CI) ; pour `bedrock` : corps de requête Embed v4 (`input_type` selon `kind`, `embedding_types`, `output_dimension`), les deux formes de réponse, réponse au nombre ou à la dimension incorrects, découpage par 96, identifiants avec et sans préfixe de profil, refus de Titan et de Cohere v3 ; pour `openrouter`, avec un faux serveur (`respx`) : corps de requête (`model`, `input`, `dimensions`, `encoding_format`, type d'entrée si l'API le permet), dimension reçue incorrecte, erreur HTTP, usage enregistré, clé jamais journalisée ; vecteurs normalisés ; cache par `text_hash`.
 - Intégration : `radar run` avec `match` activé trie le digest par score ; panne de `match` : digest envoyé quand même et code 6.
@@ -395,7 +391,7 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 
 ## 14. Ordre d'implémentation suggéré
 
-1. `profile.py`, `config/profile.example.yaml`, section `match` de la configuration, `vigie match check`.
+1. `profile.py`, `config/profile.example.yaml`, section `match` de la configuration, `vigie match check`. (1.6 : profil réduit aux attentes, missions lues dans `cv.yaml`, voir l'étape 10.)
 2. `text.py`, interface `Embedder`, faux fournisseur, stockage des embeddings.
 3. `scoring.py` (étages 0 et 1) et explication, avec le faux fournisseur.
 4. Fournisseur `local`, puis fournisseur `bedrock` (permission IAM documentée dans `examples/vigie-run/`). Fait ; 1.3 : passage à Cohere Embed v4 (section 5), retrait de Titan et de Cohere v3, champs `region` et `dimensions`, mise à jour de la section Bedrock de `examples/vigie-run/README.md` (ARN du profil d'inférence et des régions de destination, activation Marketplace, localisation des données).
@@ -406,11 +402,13 @@ docs/eval/              # rapports d'évaluation publiés (agrégats seulement)
 7. Mise à jour de la spec avec les choix issus de l'évaluation. **À faire** (#82) : aucun rapport réel publié dans `docs/eval/` ; `match.enabled` vaut encore `false` dans `vigie-run`.
 8. M3 : interface `Judge` et fournisseur OpenRouter (modèle choisi par la configuration), prompt versionné, sortie structurée stricte, protections, cache et budget ; secret `OPENROUTER_API_KEY` documenté dans `examples/vigie-run/` ; évaluation `hybrid+llm` sur au moins deux modèles OpenRouter. Code fait (0.4.0) ; évaluation réelle sur deux modèles à faire.
 9. `vigie match score` et `vigie match explain` (section 10), troncature selon la limite de chaque fournisseur. Fait (0.8.10).
+10. Spec 1.6 (étape 7 sexies (a) de la spec `cv`) : module commun `vigie.career`, `profile.yaml` réduit aux attentes, textes du profil depuis `cv.yaml` avec une version par intitulé et meilleure version par mission. Les scores et embeddings du profil sont recalculés une fois ; l'évaluation et la calibration (#82) se font sur cette nouvelle méthode.
 
 Livrer par petites PR, une étape par PR, chacune avec ses tests ; décisions hors spec dans la description de la PR (section 18 de `radar`).
 
 ## Journal des modifications
 
+- **1.6 (11/12/2026)** : `cv.yaml` devient la source unique du parcours (#76) : `profile.yaml` ne garde que les attentes (rôles visés, compétences, préférences), `match` lit l'accroche et les missions de `cv.yaml` par le module commun `vigie.career`. Une version par intitulé de mission (intitulés alternatifs de la spec `cv` 1.10), meilleure version par mission avant la moyenne des `k` meilleures. `profile_hash` couvre aussi `cv_hash`. Explication par `id` de mission et de version. Profil envoyé au juge sans entreprises, clients ni dates.
 - **1.5 (10/12/2026)** : mise à jour sur le code existant (0.8.10), sans changement de comportement voulu. Report des décisions des PR #25 à #37 et #90 : table de synonymes et contrôles du profil ; chemins relatifs au dossier courant ; troncature par la limite déclarée de chaque fournisseur (`Embedder.max_tokens`, 4 caractères par jeton : #86, #87) ; normalisation sémantique et poids provisoires (#82) ; règles des pénalités et du score lexical ; clé du score hybride ; cache des embeddings ; embeddings OpenRouter (`input_type`, sans `require_parameters`, dimensions 1 à 8192) ; étage LLM (filtre avant tri, réponses tronquées, budget de jetons `max_total_tokens_per_run`, panne = code 6, refus de paramètres : #77, chevrons neutralisés, profil sans entreprises ni dates) ; tables `llm_calls` et `embedding_calls`, clés des tables (#71) ; étiquettes indépendantes de la version du profil, `--import` répétable, import en code 0 malgré les erreurs, minimum de 10 étiquettes ; offres sous le seuil marquées notifiées ; `--dry-run` payant (#81) ; méthode de réglage et métriques de l'évaluation ; `score` et `explain`.
 - **1.4 (01/12/2026)** : troisième fournisseur d'embeddings `openrouter` (Cohere Embed 5 Pro), comparé à Cohere Embed v4 sur Bedrock à dimension égale (1536) ; `dimensions` obligatoire pour OpenRouter ; section `evaluation` de la configuration documentée ; Mistral Large 4 retenu comme modèle de l'étage LLM dans `vigie-run` (configuration, pas code).
 - **1.3 (01/12/2026)** : embeddings Bedrock limités à Cohere Embed v4, Titan Text Embeddings V2 et Cohere Embed Multilingual v3 n'étant plus disponibles dans `us-west-1` ; profil d'inférence `us.cohere.embed-v4:0`, permissions IAM correspondantes ; champs `embeddings.region` et `embeddings.dimensions` ; nom d'embedder incluant la dimension.

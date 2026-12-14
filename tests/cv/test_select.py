@@ -6,6 +6,7 @@ from tests.cv.make_helpers import OFFER_DESCRIPTION, offer
 from tests.cv.test_points_layout import TEXTS, cv_of
 from tests.cv.verify_helpers import CV, OFFER
 from tests.match.fakes import FakeEmbedder
+from vigie.career.source import CvSource, load_cv_text
 from vigie.cv.draft_render import check_layout, render_draft
 from vigie.cv.measure import measure
 from vigie.cv.select import (
@@ -16,7 +17,6 @@ from vigie.cv.select import (
     relevance_scores,
     select_base,
 )
-from vigie.cv.source import CvSource, load_cv_text
 from vigie.cv.verify import verify_draft
 from vigie.match.config import WeightsConfig
 from vigie.match.store import EmbeddingStore

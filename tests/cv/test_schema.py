@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from vigie.career.source import load_cv_file
 from vigie.cv.schema import (
     DraftError,
     draft_json_schema,
@@ -13,7 +14,6 @@ from vigie.cv.schema import (
     load_draft_file,
     load_draft_text,
 )
-from vigie.cv.source import load_cv_file
 from vigie.radar.cli import root
 
 EXAMPLE_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"

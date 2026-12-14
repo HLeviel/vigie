@@ -81,6 +81,10 @@ def test_explain_shows_the_offer_and_the_score_details(setup: Setup) -> None:
     assert result.exit_code == 0, result.output
     assert "score hybride :" in result.output
     assert "compétences obligatoires" in result.output
+    assert "texte du profil le plus proche :" in result.output
+    closest = result.output.split("texte du profil le plus proche :")[1].splitlines()[0]
+    assert closest.split()[0] in {"summary", "mission", "role"}
+    assert "Conception" not in closest  # nature et identifiants, jamais le texte
     excluded = invoke(setup, "explain", "adzuna:D")
     assert excluded.exit_code == 0
     assert "exclue : oui" in excluded.output

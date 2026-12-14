@@ -11,7 +11,10 @@ from vigie.radar.cli import root
 from vigie.radar.store import Store
 
 runner = CliRunner()
-SEARCHES = "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
+_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"
+SEARCHES = (
+    f"searches:\n  - {{ name: s, keywords: [a], departments: ['69'] }}\ncv:\n  source: {_CV}\n"
+)
 
 
 def invoke(setup: dict[str, Path], command: str, *extra: str, input_: str | None = None) -> Any:

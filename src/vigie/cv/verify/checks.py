@@ -18,8 +18,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from vigie.cv.schema import AchievementChoice, Draft
-from vigie.cv.source import (
+from vigie.career.skills import canonical_skill
+from vigie.career.source import (
     UNKNOWN_MONTH,
     UNKNOWN_YEAR,
     Achievement,
@@ -29,10 +29,10 @@ from vigie.cv.source import (
     Job,
     SummarySource,
 )
+from vigie.cv.schema import AchievementChoice, Draft
 from vigie.cv.verify.entities import tokens, unknown_entities
 from vigie.cv.verify.numbers import all_months, all_values, duration_tokens, number_tokens
 from vigie.cv.verify.skills import SkillVocabulary
-from vigie.match.profile import canonical_skill
 from vigie.radar.normalize import normalize_spaces, strip_accents
 
 SOURCES = "Sources"

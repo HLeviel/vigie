@@ -3,8 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+from vigie.career.source import CvSource, load_cv_file
 from vigie.cv.schema import Draft
-from vigie.cv.source import CvSource, load_cv_file
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 
 EXAMPLE_CV = Path(__file__).parents[2] / "config" / "cv.example.yaml"

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.match.helpers import example_cv
 from tests.radar.factories import make_offer
 from vigie.match.profile import load_profile_file, load_profile_text
 from vigie.match.text import (
@@ -72,29 +73,62 @@ def test_offer_owner() -> None:
     assert offer_owner(make_offer(source="adzuna", source_id="42")) == "offer:adzuna:42"
 
 
-def test_profile_texts_cover_summary_experiences_and_roles() -> None:
-    profile = load_profile_file(EXAMPLE)
+def test_profile_texts_cover_summary_every_version_and_roles() -> None:
+    profile = load_profile_file(EXAMPLE, example_cv())
     items = profile_texts(profile, LIMIT)
-    # 1 résumé + 2 expériences + 3 rôles cibles
-    assert len(items) == 6
+    missions = [i for i in items if i.kind == "mission"]
+    versions = sum(1 + len(a.alt_titles) for a in profile.career.achievements)
+    # 1 accroche + une version par intitulé de chaque mission + 3 rôles visés
+    assert len(items) == 1 + versions + 3
+    assert len(missions) == versions
     prefix = f"profile:{profile.profile_hash}:"
-    assert [i.owner for i in items] == [f"{prefix}{n}" for n in range(6)]
-    assert items[0].text == profile.summary
-    assert "Responsable technique" in items[1].text
-    assert "python" in items[1].text  # compétences de l'expérience
-    assert [i.text for i in items[3:]] == ["AI engineer", "ML engineer", "data engineer"]
+    assert items[0].owner == f"{prefix}0" and items[0].kind == "summary"
+    assert items[0].text == (
+        "Ingénieur data et IA, 15 ans d'expérience en production. "
+        "Spécialisé en RAG et en déploiement sur AWS."
+    )
+    assert [i.text for i in items[-3:]] == ["AI engineer", "ML engineer", "data engineer"]
+    assert [i.owner for i in items[-3:]] == [f"{prefix}{n}" for n in (1, 2, 3)]
+    # une version par intitulé, jamais concaténés
+    rag = [i for i in missions if i.mission_id == "ach.alpha-rag"]
+    assert [i.version_id for i in rag] == [
+        "ach.alpha-rag",
+        "ach.alpha-rag.t-assistant",
+        "ach.alpha-rag.t-search",
+    ]
+    assert rag[0].owner == f"{prefix}ach.alpha-rag"
+    assert rag[0].text.startswith("Moteur de recherche documentaire RAG . ")
+    assert "Assistant de documentation technique" not in rag[0].text
+    assert rag[1].text.startswith("Assistant de documentation technique . ")
+    assert "Conception d'un moteur RAG" in rag[1].text  # le résumé accompagne chaque version
+    assert "Déploiement sur AWS Lambda" in rag[1].text  # et les puces
+    # ni l'employeur, ni le client, ni les dates
+    assert not any("Alpha Industrie" in i.text or "2024" in i.text for i in items)
 
 
-def test_profile_owners_change_with_the_profile() -> None:
-    base = "summary: s\ntarget_roles: [a]\nskills: {}\n"
-    first = profile_texts(load_profile_text(base), LIMIT)
-    second = profile_texts(load_profile_text(base.replace("[a]", "[b]")), LIMIT)
+def test_profile_owners_change_with_profile_yaml_and_with_cv_yaml() -> None:
+    base = "target_roles: [a]\nskills: {}\n"
+    first = profile_texts(load_profile_text(base, example_cv()), LIMIT)
+    second = profile_texts(load_profile_text(base.replace("[a]", "[b]"), example_cv()), LIMIT)
     assert first[0].owner != second[0].owner
+    cv = example_cv().model_copy(deep=True)
+    cv.summary[0].text = "Autre accroche."
+    third = profile_texts(load_profile_text(base, cv), LIMIT)
+    assert first[0].owner != third[0].owner
 
 
 def test_profile_texts_are_cleaned_and_truncated() -> None:
-    profile = load_profile_text("summary: " + "mot " * 1000 + "\ntarget_roles: [a]\nskills: {}\n")
+    cv = example_cv().model_copy(deep=True)
+    cv.summary[0].text = "mot " * 1000
+    profile = load_profile_text("target_roles: [a]\nskills: {}\n", cv)
     assert len(profile_texts(profile, max_chars=100)[0].text) <= 100
+
+
+def test_a_cv_without_summary_has_no_summary_text() -> None:
+    cv = example_cv().model_copy(deep=True)
+    cv.summary = []
+    profile = load_profile_text("target_roles: [a]\nskills: {}\n", cv)
+    assert "summary" not in {i.kind for i in profile_texts(profile, LIMIT)}
 
 
 def test_the_limit_comes_from_the_provider_in_tokens() -> None:

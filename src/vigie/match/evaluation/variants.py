@@ -4,8 +4,10 @@ import math
 import re
 from collections import Counter
 
+from vigie.career.skills import normalize_skill
+from vigie.career.versions import mission_body
 from vigie.match.evaluation.dataset import EvalItem
-from vigie.match.profile import Profile, normalize_skill
+from vigie.match.profile import Profile
 from vigie.match.text import clean_text, offer_text
 
 _TOKEN = re.compile(r"[a-z0-9+#]{2,}")
@@ -25,9 +27,9 @@ def _tokens(text: str) -> list[str]:
 
 
 def profile_document(profile: Profile) -> str:
-    parts = [profile.summary, *profile.target_roles]
-    for exp in profile.experiences:
-        parts += [exp.title, exp.description, *exp.skills]
+    parts = [*(item.text for item in profile.career.summary), *profile.target_roles]
+    for mission in profile.career.achievements:
+        parts += [mission.title, mission_body(mission), *mission.skills]
     parts += [*profile.skills.must_have, *profile.skills.nice_to_have]
     return " . ".join(p for p in parts if p)
 
