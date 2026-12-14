@@ -14,7 +14,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from vigie.cv.source import CvSource
+from vigie.career.source import CvSource
 from vigie.cv.template import example_cv
 from vigie.radar.models import Offer
 

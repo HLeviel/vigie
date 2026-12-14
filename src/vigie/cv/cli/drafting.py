@@ -8,6 +8,11 @@ from typing import Annotated
 
 import typer
 
+from vigie.career.source import (
+    CvSource,
+    CvSourceError,
+    load_cv_file,
+)
 from vigie.cv.cli.common import (
     DEFAULT_OUTPUT,
     ConfigOption,
@@ -46,11 +51,6 @@ from vigie.cv.schema import (
     LetterParagraph,
     ensure_matches_cv,
     load_draft_file,
-)
-from vigie.cv.source import (
-    CvSource,
-    CvSourceError,
-    load_cv_file,
 )
 from vigie.cv.store import CvRun, CvRunStore
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft

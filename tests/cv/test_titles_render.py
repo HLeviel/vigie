@@ -8,9 +8,9 @@ import pytest
 from tests.cv.test_draft_render import pages
 from tests.cv.test_titles import RAG, T_ASSISTANT, T_OTHER, T_SEARCH, titled
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, check
+from vigie.career.source import load_cv_text
 from vigie.cv.draft_render import layout_feedback, render_draft
 from vigie.cv.render import title_choices, title_text
-from vigie.cv.source import load_cv_text
 from vigie.cv.verify.checks import TITLES
 
 # --- mise en page : l'intitulé choisi est mesuré --------------------------------------------------

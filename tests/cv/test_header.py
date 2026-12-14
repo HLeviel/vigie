@@ -9,6 +9,7 @@ from pypdf import PdfReader
 
 from tests.cv.make_helpers import invoke, prepare_environment
 from tests.cv.verify_helpers import CV, check, draft
+from vigie.career.source import CvSource
 from vigie.cv.draft_render import render_draft, to_markdown
 from vigie.cv.measure import LinesCache
 from vigie.cv.render import (
@@ -19,7 +20,6 @@ from vigie.cv.render import (
     reference_page1,
     short_link,
 )
-from vigie.cv.source import CvSource
 
 GITHUB, LINKEDIN = "github.com/exemple", "linkedin.com/in/camille-exemple"
 LONG = [

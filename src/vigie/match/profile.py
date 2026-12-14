@@ -22,60 +22,18 @@ from pydantic import (
     model_validator,
 )
 
+from vigie.career.skills import SYNONYMS, SYNONYMS_VERSION, Skills, canonical_skill, normalize_skill  # noqa: F401
 from vigie.errors import SafeMessageError
 from vigie.radar.models import ContractType, RemoteMode
-from vigie.radar.normalize import normalize_spaces, strip_accents
+from vigie.radar.normalize import normalize_spaces
 
 DEFAULT_PROFILE_PATH = Path("profile/profile.yaml")
-
-# Table de synonymes (version 1) : chaque ligne donne une forme canonique, puis ses variantes.
-# Elle sert à la correspondance lexicale ; toutes les formes sont déjà normalisées (minuscules,
-# sans accents). Une modification de la table incrémente SYNONYMS_VERSION.
-SYNONYMS_VERSION = 1
-_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("machine learning", "ml", "apprentissage automatique"),
-    ("large language model", "llm", "llms"),
-    ("amazon web services", "aws"),
-    ("google cloud platform", "gcp"),
-    ("intelligence artificielle", "ia", "ai"),
-    ("natural language processing", "nlp", "traitement du langage naturel"),
-    ("retrieval augmented generation", "rag"),
-    ("kubernetes", "k8s"),
-    ("javascript", "js"),
-    ("typescript", "ts"),
-    ("postgresql", "postgres"),
-    ("continuous integration", "ci/cd", "ci cd"),
-)
-SYNONYMS: dict[str, str] = {variant: group[0] for group in _SYNONYM_GROUPS for variant in group}
 
 
 class ProfileError(SafeMessageError):
     """Profil absent ou invalide. Le message ne contient jamais de valeur saisie."""
 
 
-def normalize_skill(value: str) -> str:
-    """Minuscules, sans accents, espaces normalisés (sans appliquer les synonymes)."""
-    return normalize_spaces(strip_accents(value).lower())
-
-
-def canonical_skill(value: str) -> str:
-    """Forme normalisée puis forme canonique selon la table de synonymes."""
-    normalized = normalize_skill(value)
-    return SYNONYMS.get(normalized, normalized)
-
-
-def _canonical_list(values: list[str]) -> list[str]:
-    """Compétences canoniques, sans vide ni doublon, en conservant l'ordre."""
-    seen: dict[str, None] = {}
-    for value in values:
-        canonical = canonical_skill(value)
-        if not canonical:
-            raise ValueError("une compétence ne peut pas être vide")
-        seen.setdefault(canonical)
-    return list(seen)
-
-
-Skills = Annotated[list[str], AfterValidator(_canonical_list)]
 _Month = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 
 

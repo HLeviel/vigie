@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from tests.cv.verify_helpers import CV, EXAMPLE_CV, check, draft, found, pick
-from vigie.cv.source import load_cv_text
+from vigie.career.source import load_cv_text
 from vigie.cv.verify import verify_draft
 from vigie.cv.verify.checks import TITLES
 

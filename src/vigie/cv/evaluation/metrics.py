@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from vigie.career.source import CvSource
 from vigie.cv.draft_render import RenderedDraft
 from vigie.cv.evaluation.fixtures import EvalCase
 from vigie.cv.pipeline import Prepared
 from vigie.cv.schema import Draft
-from vigie.cv.source import CvSource
 from vigie.cv.verify.numbers import all_values, number_tokens
 from vigie.cv.writer import WriterResult
 from vigie.match.scoring import normalized_text, skill_in_text

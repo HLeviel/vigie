@@ -18,8 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from vigie.career.source import CvSource
 from vigie.cv.conversation import converse, defang
-from vigie.cv.source import CvSource
 from vigie.cv.verify import Rejection
 from vigie.cv.verify.numbers import all_values, number_tokens
 from vigie.llm.openrouter import OpenRouterClient, Usage, inline_refs, strict_schema

@@ -15,6 +15,7 @@ from tests.cv.make_helpers import prepare_environment
 from tests.cv.test_writer import KEY, MODEL, check_call, client, reply, submit, written
 from tests.cv.verify_helpers import EXAMPLE_CV
 from tests.match.fakes import FakeEmbedder
+from vigie.career.source import CvSource, load_cv_file
 from vigie.cv.cli import evaluation as cv_cli
 from vigie.cv.config import CvConfig, CvEvaluationConfig
 from vigie.cv.evaluation import runner
@@ -28,7 +29,6 @@ from vigie.cv.evaluation.metrics import (
 from vigie.cv.evaluation.report import VariantResult, key_section_summary, render_report
 from vigie.cv.evaluation.runner import Variant, prepare_cases, run_variant, variants
 from vigie.cv.render import RenderError
-from vigie.cv.source import CvSource, load_cv_file
 from vigie.llm.openrouter import CHAT_URL
 from vigie.match.config import MatchConfig, WeightsConfig
 from vigie.match.embedders import base

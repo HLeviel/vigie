@@ -6,17 +6,17 @@ from typing import Annotated
 
 import typer
 
+from vigie.career.source import (
+    CvSource,
+    CvSourceError,
+    load_cv_file,
+)
 from vigie.cv.config import CvConfig
 from vigie.cv.measure import DEFAULT_CACHE_PATH, LinesCache, Measures, measure
 from vigie.cv.pipeline import Prepared, prepare
 from vigie.cv.render import (
     Language,
     RenderError,
-)
-from vigie.cv.source import (
-    CvSource,
-    CvSourceError,
-    load_cv_file,
 )
 from vigie.cv.theme import ThemeError, check_template_folder, configure
 from vigie.exit_codes import EXIT_CONFIG

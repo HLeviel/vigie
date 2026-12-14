@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from vigie.career.source import CvSource
 from vigie.cv.config import CvConfig
 from vigie.cv.measure import Measures
 from vigie.cv.render import (
@@ -26,7 +27,6 @@ from vigie.cv.render import (
     year_for_llm,
 )
 from vigie.cv.select import Relevance, Selection
-from vigie.cv.source import CvSource
 from vigie.cv.verify.checks import MAX_EXPERIENCE_WORDS
 from vigie.match.scoring import ScoreDetails
 from vigie.match.text import clean_text, truncate

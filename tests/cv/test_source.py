@@ -2,8 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from vigie.cv.source import CvSourceError, compare_with_profile, load_cv_file, load_cv_text
-from vigie.match.profile import load_profile_file
+from vigie.career.source import CvSourceError, load_cv_file, load_cv_text
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE_CV = ROOT / "config" / "cv.example.yaml"
@@ -158,41 +157,6 @@ def test_unreadable_file_message_has_no_path(tmp_path: Path) -> None:
     with pytest.raises(CvSourceError) as err:
         load_cv_file(tmp_path / "secret-name.yaml")
     assert "secret-name" not in str(err.value)
-
-
-def test_compare_with_profile_reports_each_divergence() -> None:
-    cv = load_cv_text(MINIMAL)
-    profile = load_profile_file(EXAMPLE_PROFILE)
-    first = profile.experiences[0]
-    same = profile.model_copy(
-        update={
-            "experiences": [
-                first.model_copy(
-                    update={"title": "Dév", "company": "ACME", "start": "2020-01", "end": "2022-12"}
-                )
-            ]
-        }
-    )
-    assert compare_with_profile(cv, same) == []
-    shifted = same.model_copy(
-        update={
-            "experiences": [
-                same.experiences[0].model_copy(
-                    update={"title": "Autre", "start": "2019-01", "end": "2021-01"}
-                ),
-                first.model_copy(update={"company": "Ailleurs"}),
-            ]
-        }
-    )
-    assert compare_with_profile(cv, shifted) == [
-        "emploi 1 du CV (profil : 1) : intitulé différent",
-        "emploi 1 du CV (profil : 1) : début différent",
-        "emploi 1 du CV (profil : 1) : fin différente",
-        "expérience 2 du profil : absente du parcours du CV",
-    ]
-    assert compare_with_profile(cv, profile.model_copy(update={"experiences": []})) == [
-        "emploi 1 du CV : employeur absent du profil"
-    ]
 
 
 def test_skill_labels_keep_the_spelling_while_items_are_normalized() -> None:

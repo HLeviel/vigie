@@ -11,6 +11,7 @@ from tests.cv.make_helpers import offer
 from tests.cv.test_points_layout import draft_of
 from tests.cv.test_select import ranked
 from tests.cv.verify_helpers import CV, OFFER, check, draft, found, with_text
+from vigie.career.source import Certification, CvSource
 from vigie.cv.config import CvConfig
 from vigie.cv.context import build_context
 from vigie.cv.draft_render import LAYOUT_CONTROL, plan_draft, render_draft, to_markdown
@@ -18,7 +19,6 @@ from vigie.cv.measure import LinesCache, measure
 from vigie.cv.render import RenderError, reference_page1
 from vigie.cv.schema import Draft, LlmDraft, draft_json_schema, llm_draft_response_schema
 from vigie.cv.select import base_draft, select_base
-from vigie.cv.source import Certification, CvSource
 from vigie.cv.verify import verify_draft
 from vigie.cv.verify.checks import MODELS, PINS, SOURCES, summary_limit
 

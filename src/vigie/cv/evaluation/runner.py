@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+from vigie.career.source import CvSource
 from vigie.cv.config import CvConfig
 from vigie.cv.conversation import WriterError
 from vigie.cv.draft_render import layout_feedback, render_draft
@@ -20,7 +21,6 @@ from vigie.cv.measure import LinesCache
 from vigie.cv.pipeline import Prepared, prepare
 from vigie.cv.render import RenderError
 from vigie.cv.schema import Draft
-from vigie.cv.source import CvSource
 from vigie.cv.verify import OfferInfo, Rejection, verify_draft
 from vigie.cv.writer import PROMPT_VERSION, Verification, write_draft
 from vigie.llm.openrouter import OpenRouterClient

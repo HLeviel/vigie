@@ -13,12 +13,12 @@ from typing import Any
 
 import typst
 
+from vigie.career.source import CvSource
 from vigie.cv import theme
 from vigie.cv.draft_render import slug
 from vigie.cv.markdown import escape, markdown_contact
 from vigie.cv.render import Language, RenderError, header_items
 from vigie.cv.schema import LetterParagraph
-from vigie.cv.source import CvSource
 from vigie.cv.verify import OfferInfo
 
 LETTER_TEMPLATE = Path(__file__).parent / "templates" / "letter.typ"

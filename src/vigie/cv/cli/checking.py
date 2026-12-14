@@ -5,6 +5,11 @@ from typing import Annotated
 
 import typer
 
+from vigie.career.source import (
+    CvSource,
+    CvSourceError,
+    load_cv_file,
+)
 from vigie.cv.cli.common import (
     ConfigOption,
     app,
@@ -24,12 +29,6 @@ from vigie.cv.render import (
 from vigie.cv.schema import (
     draft_json_schema_text,
 )
-from vigie.cv.source import (
-    CvSource,
-    CvSourceError,
-    compare_with_profile,
-    load_cv_file,
-)
 from vigie.cv.template import (
     TemplateError,
     check_cv_template,
@@ -37,7 +36,6 @@ from vigie.cv.template import (
     copy_reference,
     example_cv,
 )
-from vigie.match.profile import ProfileError, load_profile_file
 from vigie.radar.config import ConfigError, resolve_config
 from vigie.settings import Settings
 
@@ -81,7 +79,6 @@ def check(config: ConfigOption = None) -> None:
     if unknown:
         noun = "date non renseignée" if unknown == 1 else "dates non renseignées"
         typer.echo(f"avertissement : {unknown} {noun}")
-    _check_profile_consistency(resolved.match.profile if resolved.match else None, source)
     typer.echo(f"gabarit : version {template_version()}")
     try:
         for language in target_languages(cv_cfg.language, None):
@@ -143,24 +140,6 @@ def _check_pinned_fit(source: CvSource, language: Language) -> None:
             "(avec les activités) ; en épingler moins ou raccourcir leur texte"
         )
     typer.echo(f"page 2 ({language}) : épinglés et activités tiennent")
-
-
-def _check_profile_consistency(profile_path: Path | None, source: CvSource) -> None:
-    if profile_path is None:
-        typer.echo("cohérence avec profile.yaml : non vérifiée (section match absente)")
-        return
-    try:
-        profile = load_profile_file(profile_path)
-    except ProfileError as exc:
-        typer.echo(f"cohérence avec profile.yaml : non vérifiée ({exc})")
-        return
-    divergences = compare_with_profile(source, profile)
-    if not divergences:
-        typer.echo("cohérence avec profile.yaml : aucune divergence")
-        return
-    typer.echo(f"cohérence avec profile.yaml : {len(divergences)} divergence(s)")
-    for line in divergences:
-        typer.echo(f"  - {line}")
 
 
 @app.command()

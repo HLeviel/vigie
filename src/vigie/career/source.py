@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from vigie.match.profile import Profile, Skills, canonical_skill, normalize_skill
+from vigie.career.skills import Skills, canonical_skill
 from vigie.radar.normalize import normalize_spaces
 
 _ID = re.compile(r"^[a-z0-9.-]+$")
@@ -368,36 +368,3 @@ def load_cv_file(path: Path) -> CvSource:
     except OSError as exc:
         raise CvSourceError(f"CV de référence illisible : {exc.strerror}") from None
     return load_cv_text(text)
-
-
-def compare_with_profile(cv: CvSource, profile: Profile) -> list[str]:
-    """Divergences entre le parcours (``career``) et les expériences de ``profile.yaml``.
-
-    Rapprochement par employeur (forme normalisée). Les messages désignent une position et un
-    champ, jamais une valeur saisie. Ne lève rien : ce sont des signalements, pas des erreurs.
-    """
-    divergences: list[str] = []
-    profile_by_company = {
-        normalize_skill(exp.company): (index, exp)
-        for index, exp in enumerate(profile.experiences, start=1)
-        if exp.company
-    }
-    matched: set[int] = set()
-    for position, job in enumerate(cv.career, start=1):
-        found = profile_by_company.get(normalize_skill(job.employer))
-        if found is None:
-            divergences.append(f"emploi {position} du CV : employeur absent du profil")
-            continue
-        index, other = found
-        matched.add(index)
-        where = f"emploi {position} du CV (profil : {index})"
-        if normalize_skill(job.title) != normalize_skill(other.title):
-            divergences.append(f"{where} : intitulé différent")
-        if job.start != other.start:
-            divergences.append(f"{where} : début différent")
-        if job.end != other.end:
-            divergences.append(f"{where} : fin différente")
-    for index in range(1, len(profile.experiences) + 1):
-        if index not in matched:
-            divergences.append(f"expérience {index} du profil : absente du parcours du CV")
-    return divergences

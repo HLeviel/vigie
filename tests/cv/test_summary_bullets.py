@@ -9,10 +9,10 @@ import respx
 from tests.cv.test_points_layout import HEAD
 from tests.cv.test_writer import LLM, env, make_ok, sent, submit, written  # noqa: F401
 from tests.cv.verify_helpers import CV, check, draft, found
+from vigie.career.source import CvSource, CvSourceError, load_cv_text
 from vigie.cv.draft_render import render_draft
 from vigie.cv.measure import LinesCache
 from vigie.cv.render import achievement_view
-from vigie.cv.source import CvSource, CvSourceError, load_cv_text
 from vigie.cv.verify.checks import BULLETS, LENGTH
 from vigie.llm.openrouter import CHAT_URL
 

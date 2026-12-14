@@ -4,8 +4,9 @@ import math
 import re
 from collections import Counter
 
+from vigie.career.skills import normalize_skill
 from vigie.match.evaluation.dataset import EvalItem
-from vigie.match.profile import Profile, normalize_skill
+from vigie.match.profile import Profile
 from vigie.match.text import clean_text, offer_text
 
 _TOKEN = re.compile(r"[a-z0-9+#]{2,}")

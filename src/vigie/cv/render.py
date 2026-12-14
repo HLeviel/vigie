@@ -16,8 +16,7 @@ from typing import Any, Literal
 
 import typst
 
-from vigie.cv import theme as theme_module
-from vigie.cv.source import (
+from vigie.career.source import (
     UNKNOWN_MONTH,
     UNKNOWN_YEAR,
     Achievement,
@@ -30,6 +29,7 @@ from vigie.cv.source import (
     Identity,
     Job,
 )
+from vigie.cv import theme as theme_module
 
 Language = Literal["fr", "en"]
 TEMPLATE = Path(__file__).parent / "templates" / "cv.typ"

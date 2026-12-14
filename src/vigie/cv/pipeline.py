@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from vigie.career.source import CvSource
 from vigie.cv.config import CvConfig
 from vigie.cv.context import build_context, evaluation_block, target_language
 from vigie.cv.measure import LinesCache, Measures, measure
 from vigie.cv.render import Language
 from vigie.cv.schema import Draft
 from vigie.cv.select import Relevance, Selection, base_draft, relevance_scores, select_base
-from vigie.cv.source import CvSource
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import Embedder
 from vigie.match.runner import key_for

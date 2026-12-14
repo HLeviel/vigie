@@ -5,11 +5,11 @@ import io
 from pypdf import PdfReader
 
 from tests.cv.verify_helpers import pick
+from vigie.career.source import CvSource, load_cv_text
 from vigie.cv.draft_render import check_layout, render_draft
 from vigie.cv.measure import Measures, measure
 from vigie.cv.render import Section, achievement_view, build_inputs, query_marks, reference_page1
 from vigie.cv.schema import Draft
-from vigie.cv.source import CvSource, load_cv_text
 
 HEAD = (
     "identity: {name: A, headline: B}\ncareer: [{id: j, title: T, employer: E, start: 2020-01}]\n"

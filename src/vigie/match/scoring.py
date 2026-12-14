@@ -14,10 +14,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from vigie.career.skills import SYNONYMS, normalize_skill
 from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import Embedder
 from vigie.match.embedders.cache import UsageRecorder, embed_cached
-from vigie.match.profile import SYNONYMS, Profile, normalize_skill
+from vigie.match.profile import Profile
 from vigie.match.store import EmbeddingStore, ScoringKey
 from vigie.match.text import (
     Confidence,

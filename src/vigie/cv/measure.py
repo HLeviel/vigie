@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from vigie.career.source import CvSource
 from vigie.cv.render import (
     AchievementView,
     Language,
@@ -34,7 +35,6 @@ from vigie.cv.render import (
     template_version,
     title_choices,
 )
-from vigie.cv.source import CvSource
 from vigie.files import replace_private
 
 DEFAULT_CACHE_PATH = Path("out/cv/lines-cache.json")
