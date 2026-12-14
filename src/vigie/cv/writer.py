@@ -56,7 +56,7 @@ from vigie.llm.openrouter import (
 )
 
 # À changer avec le fichier du prompt : le rapport et ``cv_runs`` l'enregistrent.
-PROMPT_VERSION = "cv_v5"
+PROMPT_VERSION = "cv_v6"
 PROMPT_FILE = f"prompts/{PROMPT_VERSION}.md"
 SCHEMA_NAME = "brouillon"
 LETTER_SCHEMA_NAME = "lettre"
@@ -180,9 +180,8 @@ def verification_result(result: Verification) -> dict[str, Any]:
             {"chemin": r.path, "contrôle": r.control, "élément": r.element}
             for r in result.rejections
         ],
-        "lignes_en_trop": {"page1": layout.page1_excess_lines, "page2": layout.page2_excess_lines},
-        "free_lines": layout.free_lines,
-        "lignes": dict(sorted(layout.lines.items())),
+        # La page 2 est choisie par le code : seule la page 1 concerne le modèle.
+        "lignes_en_trop": {"page1": layout.page1_excess_lines},
     }
 
 
@@ -220,12 +219,7 @@ def write_draft(
         if not isinstance(data, dict) or "brouillon" not in data:
             return None
         try:
-            return LlmDraft.model_validate(data["brouillon"]).to_draft(
-                offer_uid=base.offer_uid,
-                cv_hash=base.cv_hash,
-                language=base.language,
-                gaps=base.gaps,
-            )
+            return LlmDraft.model_validate(data["brouillon"]).to_draft(base)
         except ValidationError:
             return None
 

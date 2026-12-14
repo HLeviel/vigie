@@ -123,8 +123,9 @@ class Draft(_Strict):
 
 
 class LlmDraft(_Strict):
-    """Ce que le LLM rédige : le brouillon sans ce que le code impose (``offer_uid``, ``cv_hash``,
-    ``language``, ``letter`` à l'étape 6, ``gaps`` tirés de l'évaluation de ``match``)."""
+    """Ce que le LLM rédige : la page 1 seulement. La page 2 (``layout``, ``key_achievements``,
+    ``achievements``) et ``rationale`` sont écrits par le code ; ``offer_uid``, ``cv_hash``,
+    ``language``, ``letter`` (étape 6) et ``gaps`` aussi."""
 
     headline: str = Field(min_length=1, description="Titre de la page 1.")
     summary: list[SummaryLine]
@@ -139,26 +140,10 @@ class LlmDraft(_Strict):
     )
     highlights: Highlights
     skills: list[SkillsLine]
-    layout: Literal["chronological", "key_first"]
-    key_achievements: list[AchievementChoice] = Field(
-        description="Section « Expériences clés » ; vide si `layout` vaut `chronological`."
-    )
-    achievements: list[AchievementChoice]
-    rationale: str = Field(
-        description="Pourquoi cette présentation et ce choix ; affiché dans le rapport seulement."
-    )
 
-    def to_draft(
-        self, *, offer_uid: str, cv_hash: str, language: Literal["fr", "en"], gaps: list[str]
-    ) -> Draft:
-        return Draft(
-            offer_uid=offer_uid,
-            cv_hash=cv_hash,
-            language=language,
-            letter=[],
-            gaps=gaps,
-            **self.model_dump(),
-        )
+    def to_draft(self, base: Draft) -> Draft:
+        """Brouillon complet : page 1 du LLM, tout le reste (dont la page 2) de ``base``."""
+        return Draft.model_validate({**base.model_dump(), **self.model_dump()})
 
 
 class LlmLetter(_Strict):

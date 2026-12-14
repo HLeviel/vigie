@@ -291,12 +291,14 @@ def render_draft(
     cache: LinesCache | None = None,
     relevance: Mapping[str, float] | None = None,
     llm: Mapping[str, Any] | None = None,
+    relevance_report: Mapping[str, Any] | None = None,
 ) -> RenderedDraft:
     """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV.
 
     ``llm`` (``model``, ``prompt_version``, ``calls``, ``tokens_in``, ``tokens_out``,
     ``verifications``, ``outcome``, ``cost``) alimente les clés ``llm`` et ``tokens`` du rapport ;
-    ``None`` sans LLM.
+    ``None`` sans LLM. ``relevance_report`` : compteurs de la pertinence (fournisseur, modèle,
+    appels, jetons, coût, non répondues), jamais de texte.
     """
     language: Language = draft.language
     plan = plan_draft(draft, cv, rejections, key_max=key_max, letter_max_words=letter_max_words)
@@ -387,6 +389,7 @@ def render_draft(
             if llm is not None
             else None
         ),
+        "relevance": dict(relevance_report) if relevance_report is not None else None,
         "template": template_version(),
     }
     return RenderedDraft(
