@@ -20,6 +20,8 @@ from vigie.radar.http import SourceHttpClient, SourceHttpError
 
 CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings"
+# API Decisions (alpha) : modèles de décision, par exemple Jev de TypeSafe (spec ``cv`` section 5).
+DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 # Paramètres exigés à chaque requête de conversation : nommés dans le message si le modèle ne les
 # permet pas.
 REQUIRED_CHAT_PARAMETERS = (
