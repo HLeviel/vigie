@@ -74,13 +74,17 @@ digest:
 #   order: recent_first          # ordre chronologique de la page 2 : recent_first ou oldest_first
 #   key_max: 3                   # accomplissements au plus dans « Expériences clés pour ce poste »
 #   experience_max: 4            # lignes d'expérience au plus en page 1
-#   weights: { semantic: 0.7, lexical: 0.3 }
+#   relevance:                   # pertinence des missions et des puces pour l'offre (obligatoire)
+#     provider: jev              # jev (API Decisions d'OpenRouter, alpha) ou embeddings (variante)
+#     model: "typesafe/jev-1.14" # identifiant épinglé, sans alias « latest » (provider: jev)
+#     question: noul             # noul (probabilité du oui) ou score (échelle ordonnée)
+#     # weights: { semantic: 0.7, lexical: 0.3 }   # provider: embeddings seulement
 #   letter: { enabled: true, max_words: 250 }
 #   llm:                         # rédaction par LLM (OpenRouter), désactivée par défaut ; modèle libre
 #     enabled: false
 #     model: "<fournisseur>/<modèle>"   # identifiant OpenRouter, obligatoire si enabled
 #     temperature: 0.2
-#     max_tokens: 8000              # par appel ; réponse coupée = erreur (jamais de repli)
+#     max_tokens: 4000              # par appel ; réponse coupée = erreur (jamais de repli)
 #     max_tool_calls: 4              # appels de verifier_brouillon au plus
 #     max_total_tokens: 40000        # jetons cumulés au plus sur toute la boucle
 #   verify: { llm_check: false }

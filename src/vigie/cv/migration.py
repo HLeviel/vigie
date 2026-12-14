@@ -24,3 +24,26 @@ CREATE TABLE cv_runs (
 );
 CREATE INDEX idx_cv_runs_uid ON cv_runs (uid);
 """
+
+# Migration 8 (spec ``cv`` 1.11) : cache de la pertinence par modèle de décision et compteurs de
+# pertinence dans ``cv_runs``. Aucun texte n'est stocké.
+RELEVANCE_MIGRATION = """
+CREATE TABLE relevance (
+    uid TEXT NOT NULL,
+    item TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    model TEXT NOT NULL,
+    question TEXT NOT NULL,
+    questions_version TEXT NOT NULL,
+    value REAL NOT NULL,
+    confidence REAL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (uid, item, text_hash, model, question, questions_version)
+);
+ALTER TABLE cv_runs ADD COLUMN relevance_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE cv_runs ADD COLUMN relevance_model TEXT NOT NULL DEFAULT '';
+ALTER TABLE cv_runs ADD COLUMN relevance_calls INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cv_runs ADD COLUMN relevance_tokens INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cv_runs ADD COLUMN relevance_cost REAL;
+ALTER TABLE cv_runs ADD COLUMN relevance_unanswered INTEGER NOT NULL DEFAULT 0;
+"""

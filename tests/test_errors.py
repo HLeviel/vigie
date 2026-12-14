@@ -12,6 +12,8 @@ EXPECTED = {
     "JudgeUnavailable",
     "JudgeError",
     "ProfileError",
+    "DecisionsError",
+    "RelevanceError",
 }
 
 
@@ -24,6 +26,8 @@ def test_safe_message_errors_are_exactly_the_historical_list() -> None:
         "vigie.match.embedders.base",
         "vigie.match.judge.base",
         "vigie.match.profile",
+        "vigie.llm.decisions",
+        "vigie.cv.relevance",
     ):
         importlib.import_module(module)
     assert {n for n in safe_error_names() if not n.startswith("_Test")} == EXPECTED
