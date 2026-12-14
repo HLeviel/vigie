@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tests.match.helpers import PROFILE_EXAMPLE
+from tests.match.helpers import PROFILE_EXAMPLE, example_cv
 from tests.match.llm_helpers import MODEL, OTHER_MODEL, FakeJudge, assessment
 from tests.radar.factories import make_offer
 from vigie.match.config import LlmConfig
@@ -23,7 +23,7 @@ from vigie.radar.models import Offer
 from vigie.radar.store import Store
 
 NOW = datetime(2026, 11, 27, 6, 0, tzinfo=UTC)
-PROFILE = load_profile_file(PROFILE_EXAMPLE)
+PROFILE = load_profile_file(PROFILE_EXAMPLE, example_cv())
 LONG = "texte de description " * 30  # confiance normale (≥ 300 caractères)
 HYBRID_KEY = ScoringKey("p" * 64, "local:fictif", "sig", 0.0)
 
@@ -171,7 +171,7 @@ def test_changing_the_profile_or_the_prompt_version_reassesses(
     stage(store, FakeJudge())
     judge = FakeJudge()
     candidates = [(o, 90.0) for o in pool]
-    changed_profile = PROFILE.model_copy(update={"summary": "Un autre profil."})
+    changed_profile = PROFILE.model_copy(update={"target_roles": ["Un autre rôle"]})
     assert changed_profile.profile_hash != PROFILE.profile_hash
     report = assess_candidates(
         candidates, judge, changed_profile, llm_config(), llm_key(llm_config(), changed_profile),

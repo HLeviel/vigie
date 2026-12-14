@@ -9,6 +9,7 @@ import json
 from importlib import resources
 from typing import Any
 
+from vigie.career.versions import mission_body
 from vigie.match.judge.base import MAX_PROFILE_TEXT, OfferView
 from vigie.match.profile import Profile
 from vigie.match.text import clean_text, truncate
@@ -28,22 +29,24 @@ def _defang(text: str) -> str:
 
 
 def profile_data(profile: Profile) -> dict[str, Any]:
-    """Profil envoyé : sans noms d'entreprise ni dates (limite ce qui quitte le dépôt privé)."""
+    """Profil envoyé : sans entreprises, clients ni dates (limite ce qui quitte le dépôt privé)."""
     return {
-        "resume": truncate(clean_text(profile.summary), MAX_PROFILE_TEXT),
+        "resume": truncate(
+            clean_text(" ".join(item.text for item in profile.career.summary)), MAX_PROFILE_TEXT
+        ),
         "roles_cibles": [clean_text(role) for role in profile.target_roles],
         "competences": {
             "maitrisees": profile.skills.must_have,
             "en_acquisition_ou_secondaires": profile.skills.nice_to_have,
             "a_eviter": profile.skills.avoid,
         },
-        "experiences": [
+        "missions": [
             {
-                "titre": clean_text(exp.title),
-                "description": truncate(clean_text(exp.description), MAX_PROFILE_TEXT),
-                "competences": exp.skills,
+                "titre": clean_text(item.title),
+                "description": truncate(clean_text(mission_body(item)), MAX_PROFILE_TEXT),
+                "competences": item.skills,
             }
-            for exp in profile.experiences
+            for item in profile.career.achievements
         ],
         "preferences": {
             "contrats": [c.value for c in profile.preferences.contract_types],

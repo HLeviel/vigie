@@ -17,7 +17,7 @@ from vigie.match.embedders.base import Embedder, build_embedder
 from vigie.match.embedders.cache import embed_cached
 from vigie.match.judge.base import Judge, build_judge
 from vigie.match.llm_stage import LlmReport, llm_key, run_llm_stage
-from vigie.match.profile import Profile, load_profile_file
+from vigie.match.profile import Profile, load_match_profile
 from vigie.match.scoring import Scorer, scoring_key
 from vigie.match.store import EmbeddingCallStore, EmbeddingStore, ScoreStore, ScoringKey
 from vigie.match.text import max_chars_for, offer_owner, offer_text
@@ -172,7 +172,7 @@ def _run(
     run_id: str = "",
     all_offers: bool = False,
 ) -> tuple[Profile, ScoringKey]:
-    profile = load_profile_file(config.profile)
+    profile = load_match_profile(config)
     embedder = embedder_factory(
         config.embeddings.provider, config.embeddings.model, **config.embeddings.options()
     )
@@ -219,7 +219,7 @@ def key_for(config: MatchConfig, embedder_name: str | None = None) -> ScoringKey
 
     Le nom d'un embedder : ``local:<modèle>`` ou ``bedrock:<modèle>@<dimension>``.
     """
-    profile = load_profile_file(config.profile)
+    profile = load_match_profile(config)
     name = embedder_name or config.embeddings.embedder_name
     key = scoring_key(config, profile, name)
     if config.llm.enabled and config.llm.model is not None:  # score final : LLM s'il existe

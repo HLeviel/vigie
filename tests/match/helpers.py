@@ -6,11 +6,19 @@ from typing import Any
 
 from tests.match.fakes import FakeEmbedder
 from tests.radar.factories import make_offer
+from vigie.career.source import CvSource, load_cv_file
 from vigie.match.config import MatchConfig
 from vigie.radar.models import Offer
 
 NOW = datetime(2026, 11, 24, 6, 0, tzinfo=UTC)
 PROFILE_EXAMPLE = Path(__file__).parents[2] / "config" / "profile.example.yaml"
+CV_EXAMPLE = Path(__file__).parents[2] / "config" / "cv.example.yaml"
+
+
+def example_cv() -> CvSource:
+    """CV de référence fictif : source de l'accroche et des missions du profil."""
+    return load_cv_file(CV_EXAMPLE)
+
 
 # Poids : lexical seul, pour des scores prévisibles (le faux fournisseur est pseudo-aléatoire).
 LEXICAL_ONLY = "  weights: { semantic: 0, lexical: 1 }\n"
@@ -21,6 +29,7 @@ def match_config(profile: Path, extra: str = LEXICAL_ONLY) -> MatchConfig:
 
     text = (
         "searches:\n  - { name: s, keywords: [a], departments: ['69'] }\n"
+        f"cv:\n  source: {CV_EXAMPLE}\n"
         f"match:\n  enabled: true\n  profile: {profile}\n"
         "  embeddings: { provider: local, model: fictif }\n" + extra
     )

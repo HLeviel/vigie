@@ -43,8 +43,12 @@ Stage = Literal["hybrid"]
 
 
 class ClosestProfileText(BaseModel):
-    kind: Literal["summary", "experience", "role"]
-    index: int
+    """Nature et identifiants du texte le plus proche, jamais le texte lui-même."""
+
+    kind: Literal["summary", "mission", "role", "experience"]  # « experience » : anciens scores
+    index: int = 0  # rang du rôle (``role``)
+    mission_id: str | None = None
+    version_id: str | None = None
 
 
 class ScoreDetails(BaseModel):
@@ -207,13 +211,31 @@ class Scorer:
         return got / total * 100.0, found_must, found_nice, missing
 
     def _semantic(self, vector: list[float]) -> tuple[float, ClosestProfileText]:
-        sims = [_dot(vector, v) for v in self._vectors]
+        # Une mission n'entre qu'une fois, par sa meilleure version : trois versions d'une même
+        # mission ne doivent pas occuper les k premières places.
+        sims: list[float] = []
+        candidates: list[ProfileText] = []
+        best_of_mission: dict[str, int] = {}
+        for text, profile_vector in zip(self._texts, self._vectors, strict=True):
+            sim = _dot(vector, profile_vector)
+            if text.mission_id is None:
+                sims.append(sim)
+                candidates.append(text)
+            elif text.mission_id not in best_of_mission:
+                best_of_mission[text.mission_id] = len(sims)
+                sims.append(sim)
+                candidates.append(text)
+            elif sim > sims[best_of_mission[text.mission_id]]:
+                sims[best_of_mission[text.mission_id]] = sim
+                candidates[best_of_mission[text.mission_id]] = text
         k = min(self._config.top_k_profile, len(sims))
         best = sorted(sims, reverse=True)[:k]
         closest = max(range(len(sims)), key=lambda i: sims[i])
-        text = self._texts[closest]
+        text = candidates[closest]
         score = semantic_score(sum(best) / k, self._floor, self._ceiling)
-        return score, ClosestProfileText(kind=text.kind, index=text.index)
+        return score, ClosestProfileText(
+            kind=text.kind, index=text.index, mission_id=text.mission_id, version_id=text.version_id
+        )
 
     def semantic(self, vector: list[float]) -> float:
         """Score sémantique seul (0-100), sans préférences ni lexical : variante d'évaluation."""

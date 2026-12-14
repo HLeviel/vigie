@@ -7,7 +7,7 @@ import pytest
 
 from tests.match.cli_helpers import SEARCHES, fill_offers, invoke, runner, stored_labels
 from tests.match.fakes import FakeEmbedder
-from tests.match.helpers import NOW, PROFILE_EXAMPLE
+from tests.match.helpers import NOW, PROFILE_EXAMPLE, example_cv
 from vigie.match.embedders import base
 from vigie.match.evaluation.dataset import load_json
 from vigie.match.profile import load_profile_file
@@ -66,7 +66,7 @@ def test_label_needs_a_database_and_a_match_section(setup: dict[str, Path]) -> N
 
 
 def label_fixture(setup: dict[str, Path], count: int | None = None, profile_hash: str = "") -> None:
-    hash_ = profile_hash or load_profile_file(setup["profile"]).profile_hash
+    hash_ = profile_hash or load_profile_file(setup["profile"], example_cv()).profile_hash
     with Store.open(setup["db"]) as store:
         for item in load_json(FIXTURE)[:count]:
             store.insert_offer(item.offer, NOW)

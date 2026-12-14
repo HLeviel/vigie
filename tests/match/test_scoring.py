@@ -3,7 +3,9 @@ from datetime import UTC, datetime
 import pytest
 
 from tests.match.fakes import FakeEmbedder
+from tests.match.helpers import example_cv
 from tests.radar.factories import make_offer
+from vigie.career.source import CvSource
 from vigie.match.config import MatchConfig
 from vigie.match.profile import Profile, load_profile_text
 from vigie.match.scoring import Scorer, semantic_score
@@ -14,14 +16,11 @@ from vigie.radar.store import Store
 NOW = datetime(2026, 11, 24, 6, 0, tzinfo=UTC)
 
 PROFILE = """
-summary: Ingénieur data et IA.
 target_roles: [data engineer, ml engineer]
 skills:
   must_have: [python, ML, AWS]
   nice_to_have: [langchain]
   avoid: [SAP, cobol]
-experiences:
-  - {title: CTO, start: 2021-01, description: Plateforme IA, skills: [python]}
 preferences:
   remote: [FULL, PARTIAL]
   contract_types: [CDI, FREELANCE]
@@ -39,14 +38,23 @@ def unit(*values: float) -> list[float]:
     return [v / norm for v in values]
 
 
+def one_mission_cv() -> CvSource:
+    """CV fictif réduit à une mission à trois intitulés (trois versions)."""
+    cv = example_cv()
+    return cv.model_copy(update={"achievements": cv.achievements[:1]})
+
+
 def make_scorer(profile_text: str = PROFILE, cfg: MatchConfig | None = None) -> Scorer:
-    """Vecteurs du profil écrits à la main : 4 textes (résumé, expérience, 2 rôles), dimension 3."""
+    """Vecteurs du profil écrits à la main, dimension 3 : l'accroche e1, la première version de la
+    mission e2, ses deux autres versions (0, 1, 1), les rôles e3 et (1, 1, 0)."""
     from vigie.match.text import profile_texts
 
-    profile = load_profile_text(profile_text)
+    profile = load_profile_text(profile_text, one_mission_cv())
     texts = profile_texts(profile, 2000)
-    basis = [unit(1, 0, 0), unit(0, 1, 0), unit(0, 0, 1), unit(1, 1, 0)]
-    vectors = {t.owner: basis[i % len(basis)] for i, t in enumerate(texts)}
+    missions = iter([unit(0, 1, 0), unit(0, 1, 1), unit(0, 1, 1)])
+    roles = iter([unit(0, 0, 1), unit(1, 1, 0)])
+    by_kind = {"summary": iter([unit(1, 0, 0)]), "mission": missions, "role": roles}
+    vectors = {t.owner: next(by_kind[t.kind]) for t in texts}
     return Scorer(profile, cfg or config(), texts, vectors)
 
 
@@ -126,7 +134,7 @@ def test_penalties_are_configurable() -> None:
 
 
 def test_no_preferences_means_no_exclusion_and_no_penalty() -> None:
-    scorer = make_scorer("summary: s\ntarget_roles: [a]\nskills: {}\n")
+    scorer = make_scorer("target_roles: [a]\nskills: {}\n")
     result = scorer.score(make_offer(contract_type="CDD", remote="NONE"), unit(1, 0, 0))
     assert not result.excluded and result.details.penalties == {}
 
@@ -165,7 +173,7 @@ def test_lexical_matching_is_whole_word_and_accent_insensitive() -> None:
 
 
 def test_profile_without_skills_scores_on_semantics_alone() -> None:
-    scorer = make_scorer("summary: s\ntarget_roles: [a]\nskills: {}\n")
+    scorer = make_scorer("target_roles: [a]\nskills: {}\n")
     result = scorer.score(make_offer(), unit(1, 0, 0))
     assert result.details.lexical is None
     assert result.score == result.details.semantic
@@ -192,11 +200,36 @@ def test_k_larger_than_the_number_of_texts_is_reduced() -> None:
 
 def test_closest_text_reports_kind_and_rank_without_the_text() -> None:
     scorer = make_scorer()
-    # résumé = e1, expérience = e2, rôle 0 = e3, rôle 1 = e1+e2
+    # accroche = e1, mission = e2 / (0, 1, 1), rôle 0 = e3, rôle 1 = e1+e2
     result = scorer.score(make_offer(), unit(0, 0, 1))
     closest = result.details.closest_profile_text
     assert closest is not None and (closest.kind, closest.index) == ("role", 0)
     assert "Ingénieur" not in result.details.model_dump_json()
+
+
+def test_a_mission_counts_once_through_its_best_version() -> None:
+    scorer = make_scorer(cfg=config(top_k_profile=3))
+    # (0, 1, 1) : la mission vaut 1 par sa version `t-assistant`, 0.7071 par la première ;
+    # sans « meilleure version », ses deux versions identiques occuperaient deux des 3 places.
+    result = scorer.score(make_offer(description="x"), unit(0, 1, 1))
+    expected = (1 + 0.70710678 + 0.5) / 3 * 100  # mission, rôle 0 (e3) et rôle 1 (1, 1, 0)
+    assert result.details.semantic == pytest.approx(expected, abs=0.01)
+    closest = result.details.closest_profile_text
+    assert closest is not None and closest.kind == "mission"
+    assert (closest.mission_id, closest.version_id) == (
+        "ach.alpha-rag",
+        "ach.alpha-rag.t-assistant",
+    )
+    dumped = result.details.model_dump_json()
+    assert "Assistant de documentation" not in dumped and "Conception" not in dumped
+
+
+def test_an_earlier_version_is_kept_when_it_is_the_best() -> None:
+    scorer = make_scorer(cfg=config(top_k_profile=1))
+    result = scorer.score(make_offer(description="x"), unit(0, 1, 0))
+    closest = result.details.closest_profile_text
+    assert closest is not None and closest.version_id == "ach.alpha-rag"
+    assert result.details.semantic == pytest.approx(100.0)
 
 
 def test_hybrid_is_the_weighted_sum_minus_penalties_and_bounded() -> None:
@@ -252,7 +285,7 @@ def test_missing_or_invalid_vector_is_refused() -> None:
 
 
 def test_scorer_needs_a_vector_for_every_profile_text() -> None:
-    profile = load_profile_text(PROFILE)
+    profile = load_profile_text(PROFILE, example_cv())
     texts = [ProfileText(owner="profile:x:0", text="t", kind="summary", index=0)]
     with pytest.raises(ValueError):
         Scorer(profile, config(), texts, {})
@@ -267,14 +300,15 @@ def build(profile: Profile, store: Store, fake: FakeEmbedder) -> Scorer:
 
 def test_build_embeds_the_profile_once_and_prunes_old_versions() -> None:
     store, fake = Store.open(":memory:"), FakeEmbedder()
-    old = load_profile_text(PROFILE)
+    old = load_profile_text(PROFILE, example_cv())
     build(old, store, fake)
     first_calls = fake.texts_embedded
-    assert first_calls == 4  # résumé + 1 expérience + 2 rôles cibles
+    versions = sum(1 + len(a.alt_titles) for a in example_cv().achievements)
+    assert first_calls == 1 + versions + 2  # accroche + une version par intitulé + 2 rôles
     build(old, store, fake)
     assert fake.texts_embedded == first_calls  # cache
 
-    new = load_profile_text(PROFILE.replace("data engineer", "analytics engineer"))
+    new = load_profile_text(PROFILE.replace("data engineer", "analytics engineer"), example_cv())
     emb = EmbeddingStore(store)
     before = emb.count()
     scorer = build(new, store, fake)

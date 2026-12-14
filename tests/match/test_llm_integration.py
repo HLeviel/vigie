@@ -11,6 +11,7 @@ from tests.match.helpers import (
     NOW,
     PROFILE_EXAMPLE,
     counting_factory,
+    example_cv,
     make_offers,
     match_config,
 )
@@ -197,7 +198,7 @@ def test_without_llm_scores_the_digest_is_the_hybrid_ranking() -> None:
 def test_an_offer_keeps_its_hybrid_score_when_its_llm_details_are_unreadable() -> None:
     store = filled()
     run(store, FakeJudge(default=assessment(5, "passer")))
-    llm = llm_key(config(LLM).llm, load_profile_file(PROFILE_EXAMPLE))
+    llm = llm_key(config(LLM).llm, load_profile_file(PROFILE_EXAMPLE, example_cv()))
     uid = "adzuna:A"
     ScoreStore(store).put(uid, llm, 5.0, "pas du json", NOW)
     result = digest(store)
@@ -208,7 +209,7 @@ def test_an_offer_keeps_its_hybrid_score_when_its_llm_details_are_unreadable() -
 def test_an_unknown_recommendation_is_ignored() -> None:
     store = filled()
     run(store, None, extra="")
-    llm = llm_key(config(LLM).llm, load_profile_file(PROFILE_EXAMPLE))
+    llm = llm_key(config(LLM).llm, load_profile_file(PROFILE_EXAMPLE, example_cv()))
     bad = json.dumps({"assessment": {"recommendation": "<script>alert(1)</script>"}})
     ScoreStore(store).put("adzuna:A", llm, 99.0, bad, NOW)
     result = digest(store)
@@ -218,7 +219,7 @@ def test_an_unknown_recommendation_is_ignored() -> None:
 def test_excluded_offers_never_get_an_llm_verdict() -> None:
     store = filled()
     run(store, None, extra="")
-    llm = llm_key(config(LLM).llm, load_profile_file(PROFILE_EXAMPLE))
+    llm = llm_key(config(LLM).llm, load_profile_file(PROFILE_EXAMPLE, example_cv()))
     good = json.dumps({"assessment": {"recommendation": "postuler"}})
     ScoreStore(store).put("adzuna:D", llm, 100.0, good, NOW)  # D : exclue (contrat CDD)
     assert "adzuna:D" in digest(store).below_uids

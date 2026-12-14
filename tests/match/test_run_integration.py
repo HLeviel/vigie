@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from tests.match.fakes import FakeEmbedder
-from tests.match.helpers import PROFILE_EXAMPLE, make_offers
+from tests.match.helpers import CV_EXAMPLE, PROFILE_EXAMPLE, make_offers
 from tests.radar.factories import FakeSource
 from tests.radar.test_cli_m2 import CONFIG, Env, env  # noqa: F401  (fixture)
 from vigie.match.embedders import base
@@ -16,6 +16,8 @@ from vigie.radar import cli
 from vigie.radar.http import SourceHttpError
 
 MATCH_BLOCK = """
+cv:
+  source: {cv}
 match:
   enabled: true
   profile: {profile}
@@ -32,7 +34,7 @@ def menv(env: Env, monkeypatch: pytest.MonkeyPatch) -> Env:  # noqa: F811
     profile.write_text(PROFILE_EXAMPLE.read_text())
     env.config.write_text(
         CONFIG.replace("require_any: [data]", "require_any: []")
-        + MATCH_BLOCK.format(profile=profile)
+        + MATCH_BLOCK.format(profile=profile, cv=CV_EXAMPLE)
     )
     env.profile = profile  # type: ignore[attr-defined]
     env.embedder = FakeEmbedder(name="local:fictif")  # type: ignore[attr-defined]

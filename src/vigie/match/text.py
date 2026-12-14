@@ -8,6 +8,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Literal
 
+from vigie.career.versions import all_mission_versions
 from vigie.match.embedders.base import Embedder
 from vigie.match.profile import Profile
 from vigie.radar.models import Offer
@@ -67,30 +68,40 @@ class ProfileText:
 
     owner: str
     text: str
-    kind: Literal["summary", "experience", "role"]
-    index: int  # rang parmi les textes de même nature (0 pour le résumé)
+    kind: Literal["summary", "mission", "role"]
+    index: int  # rang d'un rôle (0 pour l'accroche et les missions)
+    mission_id: str | None = None  # ``kind == "mission"`` : mission et version
+    version_id: str | None = None
 
 
 def profile_texts(profile: Profile, max_chars: int) -> list[ProfileText]:
-    """Textes du profil : ``summary``, chaque expérience, une ligne par rôle cible.
+    """Textes du profil : l'accroche, chaque version de chaque mission, un rôle par ligne.
 
-    Le propriétaire contient l'empreinte du profil : un changement de profil donne d'autres
-    propriétaires, donc invalide les embeddings du profil sans toucher à ceux des offres.
+    Les textes viennent de ``cv.yaml`` (accroche, missions) et de ``profile.yaml`` (rôles). Le
+    propriétaire contient l'empreinte du profil (``profile.yaml`` et ``cv.yaml``) : un changement
+    de l'un ou de l'autre donne d'autres propriétaires, donc invalide les embeddings du profil sans
+    toucher à ceux des offres.
     """
-    entries: list[tuple[Literal["summary", "experience", "role"], int, str]] = [
-        ("summary", 0, profile.summary)
-    ]
-    for rank, experience in enumerate(profile.experiences):
-        parts = [experience.title, experience.description, ", ".join(experience.skills)]
-        entries.append(("experience", rank, " . ".join(part for part in parts if part)))
-    entries.extend(("role", rank, role) for rank, role in enumerate(profile.target_roles))
     prefix = f"profile:{profile.profile_hash}"
-    return [
-        ProfileText(
-            owner=f"{prefix}:{n}",
-            text=truncate(clean_text(text), max_chars),
-            kind=kind,
-            index=rank,
+    out: list[ProfileText] = []
+    summary = " ".join(item.text for item in profile.career.summary)
+    if clean_text(summary):
+        out.append(
+            ProfileText(f"{prefix}:0", truncate(clean_text(summary), max_chars), "summary", 0)
         )
-        for n, (kind, rank, text) in enumerate(entries)
-    ]
+    for version in all_mission_versions(profile.career):
+        out.append(
+            ProfileText(
+                f"{prefix}:{version.version_id}",
+                truncate(clean_text(version.text), max_chars),
+                "mission",
+                0,
+                version.mission_id,
+                version.version_id,
+            )
+        )
+    for rank, role in enumerate(profile.target_roles):
+        out.append(
+            ProfileText(f"{prefix}:{rank + 1}", truncate(clean_text(role), max_chars), "role", rank)
+        )
+    return out

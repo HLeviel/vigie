@@ -66,7 +66,7 @@ from vigie.cv.writer import (
 from vigie.exit_codes import EXIT_REJECTIONS, EXIT_TYPST
 from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient, Usage
-from vigie.match.profile import ProfileError, load_profile_file
+from vigie.match.profile import ProfileError, load_match_profile
 from vigie.radar.config import ConfigError, RadarConfig, resolve_config
 from vigie.radar.database import open_database
 from vigie.settings import Settings
@@ -114,7 +114,7 @@ def _verify(
     extra: list[str] = []
     if resolved.match is not None:
         try:
-            extra = profile_skills(load_profile_file(resolved.match.profile))
+            extra = profile_skills(load_match_profile(resolved.match))
         except ProfileError:
             typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
     return verify_draft(

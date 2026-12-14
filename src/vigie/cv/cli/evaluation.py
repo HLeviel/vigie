@@ -18,7 +18,7 @@ from vigie.exit_codes import EXIT_CONFIG, EXIT_REJECTIONS, EXIT_TYPST
 from vigie.files import write_private
 from vigie.llm.openrouter import OpenRouterClient
 from vigie.match.embedders.base import EmbedderError, build_embedder
-from vigie.match.profile import ProfileError, load_profile_file
+from vigie.match.profile import ProfileError, load_match_profile
 from vigie.radar.config import ConfigError, resolve_config
 from vigie.settings import Settings
 
@@ -59,7 +59,7 @@ def evaluation(
             typer.echo("avertissement : la spec demande au moins deux modèles")
     extra: list[str] = []
     try:
-        extra = profile_skills(load_profile_file(match_cfg.profile))
+        extra = profile_skills(load_match_profile(match_cfg))
     except ProfileError:
         typer.echo("profil non lu : vocabulaire de compétences réduit au CV et aux synonymes")
     today = date.today()

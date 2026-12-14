@@ -1,10 +1,10 @@
 """Chargement et validation de la configuration YAML de radar (section 8 de la spec)."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from vigie.cv.config import CvConfig
 from vigie.match.config import MatchConfig
@@ -77,6 +77,13 @@ class RadarConfig(_Strict):
     digest: DigestConfig = Field(default_factory=DigestConfig)
     match: MatchConfig | None = None
     cv: CvConfig | None = None
+
+    @model_validator(mode="after")
+    def _share_cv_source(self) -> Self:
+        # `match` lit le CV de référence : le chemin vient de la section `cv` (source unique).
+        if self.match is not None:
+            self.match.attach_cv_source(self.cv.source if self.cv is not None else None)
+        return self
 
 
 def _format_errors(exc: ValidationError) -> str:
