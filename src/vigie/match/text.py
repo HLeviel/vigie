@@ -87,12 +87,12 @@ def profile_texts(profile: Profile, max_chars: int) -> list[ProfileText]:
     summary = " ".join(item.text for item in profile.career.summary)
     if clean_text(summary):
         out.append(
-            ProfileText(f"{prefix}:0", truncate(clean_text(summary), max_chars), "summary", 0)
+            ProfileText(f"{prefix}:summary", truncate(clean_text(summary), max_chars), "summary", 0)
         )
     for version in all_mission_versions(profile.career):
         out.append(
             ProfileText(
-                f"{prefix}:{version.version_id}",
+                f"{prefix}:version:{version.version_id}",
                 truncate(clean_text(version.text), max_chars),
                 "mission",
                 0,
@@ -102,6 +102,8 @@ def profile_texts(profile: Profile, max_chars: int) -> list[ProfileText]:
         )
     for rank, role in enumerate(profile.target_roles):
         out.append(
-            ProfileText(f"{prefix}:{rank + 1}", truncate(clean_text(role), max_chars), "role", rank)
+            ProfileText(
+                f"{prefix}:role:{rank}", truncate(clean_text(role), max_chars), "role", rank
+            )
         )
     return out

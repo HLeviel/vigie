@@ -1,7 +1,7 @@
 # Spécification : module `vigie/match`
 
-> Version 1.6, 11 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
-> Prérequis : `docs/specs/radar.md` (1.7) et, pour `cv.yaml`, `docs/specs/cv.md` (1.11). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
+> Version 1.7, 14 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
+> Prérequis : `docs/specs/radar.md` (1.7) et, pour `cv.yaml`, `docs/specs/cv.md` (1.12). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si un modèle ou une API ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
@@ -228,7 +228,7 @@ Les embeddings Bedrock n'ajoutent aucun secret (OIDC). Les embeddings OpenRouter
 Mêmes base (`radar.db`) et mécanisme de migrations que `radar` ; la base reste synchronisée avec S3 par `radar run`.
 
 Tables ajoutées :
-- `embeddings` (migration 2) : `owner` (`offer:<uid>`, `profile:<hash>:<n>`, `profile:<hash>:<id de version>` pour une version de mission, ou, pour le module `cv`, `cv:<id>`), `model`, `text_hash`, `dim`, `vector` (BLOB float32), `created_at`. Clé : (`owner`, `model`, `text_hash`). Pas de recalcul si le texte n'a pas changé.
+- `embeddings` (migration 2) : `owner` (`offer:<uid>`, `profile:<hash>:summary`, `profile:<hash>:role:<n>`, `profile:<hash>:version:<id de version>`, ou, pour le module `cv`, `cv:<id>` ; le type est toujours préfixé, pour qu'un `id` numérique ne puisse pas se confondre avec un rang, #104), `model`, `text_hash`, `dim`, `vector` (BLOB float32), `created_at`. Clé : (`owner`, `model`, `text_hash`). Pas de recalcul si le texte n'a pas changé.
 - `scores` (migration 3) : `uid`, `profile_hash`, `stage` (`hybrid` ou `llm`), `model`, `prompt_version`, `score`, `details` (JSON : raisons, compétences, confiance, sortie LLM validée), `created_at`. Clé : (`uid`, `profile_hash`, `stage`, `model`, `prompt_version`).
 - `labels` (M2, migration 4) : `uid`, `profile_hash`, `label` (`pertinent`, `peut-être`, `non pertinent`), `labeled_at`. Clé : (`uid`, `profile_hash`). Le `profile_hash` est **informatif** : l'évaluation retient la dernière étiquette de chaque offre, quelle que soit la version du profil (section 9).
 - `llm_calls` (M3, migration 5) : `id`, `run_id`, `uid`, `model`, `prompt_version`, `prompt_tokens`, `completion_tokens`, `outcome` (`ok`, `invalid`, `error`), `created_at`. Un enregistrement par appel au juge, réponses invalides et échecs compris ; jamais le texte envoyé ni la réponse.
@@ -408,6 +408,7 @@ Livrer par petites PR, une étape par PR, chacune avec ses tests ; décisions ho
 
 ## Journal des modifications
 
+- **1.7 (14/12/2026)** : propriétaires des embeddings du profil préfixés par type (`summary`, `role:<n>`, `version:<id>`) (#104).
 - **1.6 (11/12/2026)** : `cv.yaml` devient la source unique du parcours (#76) : `profile.yaml` ne garde que les attentes (rôles visés, compétences, préférences), `match` lit l'accroche et les missions de `cv.yaml` par le module commun `vigie.career`. Une version par intitulé de mission (intitulés alternatifs de la spec `cv` 1.10), meilleure version par mission avant la moyenne des `k` meilleures. `profile_hash` couvre aussi `cv_hash`. Explication par `id` de mission et de version. Profil envoyé au juge sans entreprises, clients ni dates.
 - **1.5 (10/12/2026)** : mise à jour sur le code existant (0.8.10), sans changement de comportement voulu. Report des décisions des PR #25 à #37 et #90 : table de synonymes et contrôles du profil ; chemins relatifs au dossier courant ; troncature par la limite déclarée de chaque fournisseur (`Embedder.max_tokens`, 4 caractères par jeton : #86, #87) ; normalisation sémantique et poids provisoires (#82) ; règles des pénalités et du score lexical ; clé du score hybride ; cache des embeddings ; embeddings OpenRouter (`input_type`, sans `require_parameters`, dimensions 1 à 8192) ; étage LLM (filtre avant tri, réponses tronquées, budget de jetons `max_total_tokens_per_run`, panne = code 6, refus de paramètres : #77, chevrons neutralisés, profil sans entreprises ni dates) ; tables `llm_calls` et `embedding_calls`, clés des tables (#71) ; étiquettes indépendantes de la version du profil, `--import` répétable, import en code 0 malgré les erreurs, minimum de 10 étiquettes ; offres sous le seuil marquées notifiées ; `--dry-run` payant (#81) ; méthode de réglage et métriques de l'évaluation ; `score` et `explain`.
 - **1.4 (01/12/2026)** : troisième fournisseur d'embeddings `openrouter` (Cohere Embed 5 Pro), comparé à Cohere Embed v4 sur Bedrock à dimension égale (1536) ; `dimensions` obligatoire pour OpenRouter ; section `evaluation` de la configuration documentée ; Mistral Large 4 retenu comme modèle de l'étage LLM dans `vigie-run` (configuration, pas code).
