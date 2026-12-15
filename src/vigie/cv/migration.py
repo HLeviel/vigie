@@ -47,3 +47,24 @@ ALTER TABLE cv_runs ADD COLUMN relevance_tokens INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE cv_runs ADD COLUMN relevance_cost REAL;
 ALTER TABLE cv_runs ADD COLUMN relevance_unanswered INTEGER NOT NULL DEFAULT 0;
 """
+
+# Migration 9 (spec ``cv`` 1.13) : l'empreinte du texte de l'offre envoyé à Jev entre dans la clé du
+# cache de pertinence (la table est recréée : c'est un cache) ; ``cv_runs`` garde si l'offre
+# disposait d'une description complète fournie.
+DESCRIPTIONS_CV_MIGRATION = """
+DROP TABLE relevance;
+CREATE TABLE relevance (
+    uid TEXT NOT NULL,
+    offer_hash TEXT NOT NULL,
+    item TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    model TEXT NOT NULL,
+    question TEXT NOT NULL,
+    questions_version TEXT NOT NULL,
+    value REAL NOT NULL,
+    confidence REAL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (uid, offer_hash, item, text_hash, model, question, questions_version)
+);
+ALTER TABLE cv_runs ADD COLUMN offer_description TEXT NOT NULL DEFAULT '';
+"""

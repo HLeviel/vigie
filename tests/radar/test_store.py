@@ -6,7 +6,7 @@ import pytest
 
 from tests.radar.factories import NOW, make_offer
 from vigie.radar.models import SourceReport
-from vigie.radar.store import SCHEMA_VERSION, Store, StoreError
+from vigie.radar.store import MIGRATIONS, SCHEMA_VERSION, Store, StoreError
 
 
 @pytest.fixture
@@ -176,3 +176,77 @@ def test_database_created_by_a_concurrent_process_is_opened(
 
     monkeypatch.setattr(store_module, "write_private", raced)
     Store.open(tmp_path / "radar.db").close()
+
+
+# --- migration 9 (spec radar 1.8) -------------------------------------------------------------
+
+
+def test_migration_9_adds_the_description_columns_and_recreates_the_relevance_cache(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "radar.db"
+    conn = sqlite3.connect(path)
+    for index, script in enumerate(MIGRATIONS[:8]):  # base de la version 0.8.21
+        conn.executescript(script)
+        conn.execute(f"PRAGMA user_version = {index + 1}")
+    conn.execute(
+        "INSERT INTO relevance (uid, item, text_hash, model, question, questions_version, value, "
+        "created_at) VALUES ('u', 'i', 'h', 'm', 'noul', 'v1', 0.5, 'now')"
+    )
+    conn.commit()
+    conn.close()
+    with Store.open(path) as store:
+        assert store.version == SCHEMA_VERSION == 9
+        columns = {r[1] for r in store.connection.execute("PRAGMA table_info(offers)")}
+        assert {
+            "description_full",
+            "description_full_hash",
+            "description_full_etag",
+            "description_full_loaded_at",
+        } <= columns
+        # cache de pertinence recréé : vide, avec l'empreinte de l'offre dans la clé
+        assert store.connection.execute("SELECT COUNT(*) FROM relevance").fetchone()[0] == 0
+        keys = [
+            r[1]
+            for r in sorted(
+                store.connection.execute("PRAGMA table_info(relevance)"), key=lambda r: r[5]
+            )
+            if r[5]
+        ]
+        assert keys == [
+            "uid",
+            "offer_hash",
+            "item",
+            "text_hash",
+            "model",
+            "question",
+            "questions_version",
+        ]
+        cv_columns = {r[1] for r in store.connection.execute("PRAGMA table_info(cv_runs)")}
+        assert "offer_description" in cv_columns
+
+
+def test_a_migrated_database_is_refused_by_an_older_schema(tmp_path: Path) -> None:
+    path = tmp_path / "radar.db"
+    Store.open(path).close()
+    conn = sqlite3.connect(path)
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    conn.commit()
+    conn.close()
+    with pytest.raises(StoreError, match="plus récente"):
+        Store.open(path)
+
+
+def test_provided_description_state_round_trip() -> None:
+    store = Store.open(":memory:")
+    offer = make_offer()
+    store.insert_offer(offer, datetime(2026, 12, 15, tzinfo=UTC))
+    assert store.provided_etag(offer.uid) is None and store.provided_hash(offer.uid) is None
+    assert store.provided_etag("autre:uid") is None
+    store.set_provided_description(
+        offer.uid, "texte", "hash", '"e"', datetime(2026, 12, 15, tzinfo=UTC)
+    )
+    assert (store.provided_etag(offer.uid), store.provided_hash(offer.uid)) == ('"e"', "hash")
+    [loaded] = store.offers_by_uid([offer.uid])
+    assert loaded.description_full == "texte" and loaded.usage_description == "texte"
+    assert not store.is_notified(offer.uid) and not store.is_notified("autre:uid")

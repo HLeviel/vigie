@@ -21,6 +21,7 @@ from vigie.cv.relevance import (
     items_of,
     jev_relevance,
     load_questions,
+    offer_hash,
 )
 from vigie.cv.store import RelevanceStore
 from vigie.llm.decisions import DecisionsClient
@@ -143,7 +144,15 @@ def test_a_new_dated_model_version_asks_again_cached_items_too() -> None:
         # base déjà remplie avec l'ancienne version datée pour un seul accomplissement
         item = items_of(CV.achievements[0], "fr")[0]
         relevance.put(
-            offer().uid, item.id, item.text_hash, DATED, "noul", "relevance_v1", 0.5, None
+            offer().uid,
+            offer_hash(offer()),
+            item.id,
+            item.text_hash,
+            DATED,
+            "noul",
+            "relevance_v1",
+            0.5,
+            None,
         )
         result = run(store)
     assert first == len(CV.achievements)
