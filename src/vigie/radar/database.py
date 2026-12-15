@@ -27,10 +27,11 @@ def state_for(settings: Settings) -> S3State | None:
 
 
 @contextmanager
-def open_database(db: Path | None, *, write: bool) -> Iterator[Store]:
+def open_database(db: Path | None, *, write: bool, err: bool = False) -> Iterator[Store]:
     """Ouvre la base ; avec ``VIGIE_STATE_BUCKET``, l'état est lu depuis S3 d'abord et, si
     ``write``, réécrit après une commande réussie (écriture conditionnelle, comme ``radar run``).
-    Une commande qui échoue ne renvoie rien."""
+    Une commande qui échoue ne renvoie rien. ``err`` : messages sur la sortie d'erreur (export vers
+    la sortie standard)."""
     settings = Settings()
     path = db or settings.vigie_db_path or DEFAULT_DB_PATH
     state = state_for(settings)
@@ -41,7 +42,7 @@ def open_database(db: Path | None, *, write: bool) -> Iterator[Store]:
         except StateSyncError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(EXIT_STATE) from None
-        typer.echo("état S3 : " + ("téléchargé" if remote.etag else "aucun état"))
+        typer.echo("état S3 : " + ("téléchargé" if remote.etag else "aucun état"), err=err)
     if not path.exists():
         raise _fail("aucune base : lancer d'abord `vigie radar run`")
     try:
@@ -60,4 +61,4 @@ def open_database(db: Path | None, *, write: bool) -> Iterator[Store]:
         except StateSyncError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(EXIT_STATE) from None
-        typer.echo("état S3 : synchronisé")
+        typer.echo("état S3 : synchronisé", err=err)
