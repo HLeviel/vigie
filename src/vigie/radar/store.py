@@ -430,6 +430,34 @@ class Store:
             ),
         )
 
+    def last_run_id(self) -> str | None:
+        row = self._conn.execute(
+            "SELECT run_id FROM runs ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def merge_run_source(self, run_id: str, report: SourceReport) -> None:
+        """Ajoute les compteurs de ``report`` à la ligne existante de la même source de la même
+        exécution (créée sinon). Le message d'erreur est celui de la passe la plus récente : un
+        scoring réussi après un échec efface l'échec. Sert aux étapes qui reprennent la dernière
+        exécution (`match score`, `notify`)."""
+        row = self._conn.execute(
+            "SELECT fetched, new, duplicates, filtered, duration_ms FROM run_sources "
+            "WHERE run_id = ? AND source = ?",
+            (run_id, report.source),
+        ).fetchone()
+        if row is not None:
+            report = report.model_copy(
+                update={
+                    "fetched": report.fetched + int(row[0]),
+                    "new": report.new + int(row[1]),
+                    "duplicates": report.duplicates + int(row[2]),
+                    "filtered": report.filtered + int(row[3]),
+                    "duration_ms": report.duration_ms + int(row[4]),
+                }
+            )
+        self.add_run_source(run_id, report)
+
     def new_offers_of_run(
         self, run: str, *, include_complete: bool
     ) -> list[tuple[str, str, str, bool]] | None:

@@ -27,6 +27,8 @@ from vigie.match.config import MatchConfig
 from vigie.match.embedders.base import Embedder, EmbedderError, build_embedder
 from vigie.match.profile import Profile, ProfileError
 from vigie.radar.config import DEFAULT_CONFIG_PATH, ConfigError, RadarConfig, resolve_config
+from vigie.radar.database import description_source
+from vigie.radar.descriptions import describe, load_provided_descriptions
 from vigie.radar.store import Store
 from vigie.settings import Settings
 
@@ -147,6 +149,12 @@ def prepare_offer(
     found = store.offers_by_uid([uid])
     if not found:
         raise fail("offre introuvable dans la base")
+    # Description fournie : chargée pour cette offre seulement ; l'état S3 n'est pas réécrit (spec
+    # cv section 13), le chargement vaut donc pour l'exécution.
+    loaded = load_provided_descriptions(store, description_source(), only=[uid])
+    if loaded is not None:
+        typer.echo(describe(loaded), err=True)
+        found = store.offers_by_uid([uid])
     try:
         embedder, decisions = relevance_clients(cv_cfg, match_cfg)
         return prepare(

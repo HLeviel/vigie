@@ -165,10 +165,11 @@ def load_provided_descriptions(
     store: Store,
     source: DescriptionSource | None,
     *,
-    extra_uids: Iterable[str] = (),
+    only: Iterable[str] | None = None,
     now: datetime | None = None,
 ) -> DescriptionsReport | None:
-    """Charge les descriptions fournies des offres en attente (et de ``extra_uids``).
+    """Charge les descriptions fournies des offres en attente, ou seulement celles de ``only``
+    (`cv` : l'offre demandée, notifiée ou non).
 
     ``None`` si aucune source de descriptions n'est configurée. Une description qui change efface
     les scores de ``match`` de l'offre si elle n'est pas notifiée (elle sera rescorée). Une erreur
@@ -179,7 +180,7 @@ def load_provided_descriptions(
     moment = now or datetime.now(UTC)
     report = DescriptionsReport()
     scores = ScoreStore(store)
-    uids = list(dict.fromkeys([*store.pending_uids(), *extra_uids]))
+    uids = list(dict.fromkeys(store.pending_uids() if only is None else only))
     known = store.existing_uids(uids)
     uids = [uid for uid in uids if uid in known]
     for uid in uids:

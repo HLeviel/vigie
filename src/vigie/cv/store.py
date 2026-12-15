@@ -35,6 +35,7 @@ class CvRun:
     relevance_tokens: int = 0  # `usage.input_tokens` cumulés
     relevance_cost: float | None = None  # `usage.cost` cumulé, ``None`` si jamais renvoyé
     relevance_unanswered: int = 0  # questions non répondues (jamais écrites en cache)
+    offer_description: str = ""  # « complète » (fournie) ou « extrait » (migration 9)
 
 
 class CvRunStore:
@@ -47,8 +48,8 @@ class CvRunStore:
             "INSERT INTO cv_runs (uid, cv_hash, mode, model, prompt_version, created_at, layout, "
             "achievements, lines_free, trimmed, rejections_first, rejections_final, tokens_in, "
             "tokens_out, relevance_provider, relevance_model, relevance_calls, relevance_tokens, "
-            "relevance_cost, relevance_unanswered) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "relevance_cost, relevance_unanswered, offer_description) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run.uid,
                 run.cv_hash,
@@ -70,6 +71,7 @@ class CvRunStore:
                 run.relevance_tokens,
                 run.relevance_cost,
                 run.relevance_unanswered,
+                run.offer_description,
             ),
         )
 
@@ -78,7 +80,8 @@ class CvRunStore:
             "SELECT uid, cv_hash, mode, model, prompt_version, layout, achievements, lines_free, "
             "trimmed, rejections_first, rejections_final, tokens_in, tokens_out, "
             "relevance_provider, relevance_model, relevance_calls, relevance_tokens, "
-            "relevance_cost, relevance_unanswered FROM cv_runs WHERE uid = ? ORDER BY id",
+            "relevance_cost, relevance_unanswered, offer_description "
+            "FROM cv_runs WHERE uid = ? ORDER BY id",
             (uid,),
         ).fetchall()
         return [CvRun(**dict(row)) for row in rows]

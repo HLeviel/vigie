@@ -307,3 +307,59 @@ def test_english_offers_use_the_english_text() -> None:
             CV, offer(), "en", embedder, EmbeddingStore(store), WeightsConfig(), now=NOW
         )
     assert any("Built a RAG engine" in text for text in embedder.calls[1][0])
+
+
+# --- empreinte du texte de l'offre dans la clé du cache (spec cv 1.13, migration 9) -----------
+
+
+@respx.mock
+def test_a_completed_offer_is_asked_again_once_then_served_from_the_cache() -> None:
+    route = serve()
+    extract = offer()
+    complete = extract.model_copy(
+        update={"description_full": "Description complète fournie. " * 20}
+    )
+    assert offer_hash(extract) != offer_hash(complete)
+    with Store.open(":memory:") as store:
+        relevance = RelevanceStore(store)
+
+        def evaluate(item: Any) -> Any:
+            return jev_relevance(CV, item, "fr", config(), client(), relevance, now=NOW)
+
+        first = evaluate(extract)
+        calls = route.call_count
+        assert first.stats.calls == len(CV.achievements)
+        assert evaluate(extract).stats.calls == 0 and route.call_count == calls  # en cache
+        second = evaluate(complete)  # l'offre a été complétée : réévaluée une fois
+        assert second.stats.calls == len(CV.achievements) and second.stats.cached == 0
+        assert route.call_count == 2 * calls
+        third = evaluate(complete)  # ... puis plus aucun appel
+        assert third.stats.calls == 0 and route.call_count == 2 * calls
+        assert third.stats.cached == sum(len(items_of(a, "fr")) for a in CV.achievements)
+        assert evaluate(extract).stats.calls == 0  # l'ancienne version reste en cache
+
+
+def test_offer_hash_follows_the_text_sent_to_the_model() -> None:
+    base = offer()
+    assert offer_hash(base) == offer_hash(offer())  # stable
+    assert offer_hash(base) != offer_hash(offer(title="Autre titre"))
+    assert offer_hash(base) != offer_hash(offer(company="Autre société"))
+    assert offer_hash(base) != offer_hash(offer(description="Autre description"))
+    # un espace de plus ou un caractère invisible ne change pas le texte envoyé
+    assert offer_hash(base) == offer_hash(offer(description=base.description + " ​ "))
+    # au-delà de 8 000 caractères, la suite n'est jamais envoyée : même empreinte
+    long = "mot " * 3000
+    assert offer_hash(offer(description=long)) == offer_hash(offer(description=long + "fin"))
+
+
+def test_the_relevance_table_is_keyed_by_the_offer_hash() -> None:
+    with Store.open(":memory:") as store:
+        relevance = RelevanceStore(store)
+        args = ("u", "i", "t", DATED, "noul", "relevance_v1")
+        relevance.put(args[0], "h1", *args[1:], 0.2, None, NOW)
+        relevance.put(args[0], "h2", *args[1:], 0.8, 0.5, NOW)
+        assert relevance.count() == 2
+        key = {"model": DATED, "question": "noul", "questions_version": "relevance_v1"}
+        assert relevance.get_many("u", "h1", [("i", "t")], **key)["i"].value == 0.2
+        assert relevance.get_many("u", "h2", [("i", "t")], **key)["i"].confidence == 0.5
+        assert relevance.get_many("u", "h3", [("i", "t")], **key) == {}

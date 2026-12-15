@@ -296,7 +296,7 @@ def _record_descriptions(
     report = load_provided_descriptions(store, _description_source(state, directory), now=now)
     if report is None:
         return None
-    store.add_run_source(run_id, report.as_source_report())
+    store.merge_run_source(run_id, report.as_source_report())
     store.commit()
     return describe(report)
 
