@@ -196,7 +196,7 @@ class Scorer:
 
     def _lexical(self, offer: Offer) -> tuple[float | None, list[str], list[str], list[str]]:
         skills = self._profile.skills
-        text = _normalized(f"{offer.title} . {offer.description}")
+        text = _normalized(f"{offer.title} . {offer.usage_description}")
         found_must = [s for s in skills.must_have if _contains(text, s)]
         found_nice = [s for s in skills.nice_to_have if _contains(text, s)]
         missing = [s for s in skills.must_have if s not in found_must]

@@ -89,7 +89,7 @@ class OfferView:
             contract=offer.contract_type.value,
             remote=offer.remote.value,
             salary=truncate(clean_text(offer.salary_label or ""), MAX_FIELD),
-            description=truncate(clean_text(offer.description), MAX_DESCRIPTION),
+            description=truncate(clean_text(offer.usage_description), MAX_DESCRIPTION),
         )
 
 

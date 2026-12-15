@@ -239,7 +239,7 @@ def base_draft(
 ) -> Draft:
     """Brouillon sans LLM : textes sources recopiés, compétences de l'offre en tête."""
     by_id = {item.id: item for item in cv.achievements}
-    text = normalized_text(f"{offer.title} . {offer.description}")
+    text = normalized_text(f"{offer.title} . {offer.usage_description}")
     shown = [*selection.key, *selection.others]
     top_jobs: list[str] = []
     for item_id in sorted(shown, key=lambda i: relevance[i].rank)[:key_max]:

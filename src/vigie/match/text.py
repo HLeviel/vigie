@@ -48,14 +48,15 @@ def text_hash(text: str) -> str:
 
 def offer_text(offer: Offer, max_chars: int) -> str:
     """``titre + entreprise + description``, nettoyé puis tronqué."""
-    parts = [offer.title, offer.company or "", offer.description]
+    parts = [offer.title, offer.company or "", offer.usage_description]
     text = clean_text(" . ".join(part for part in (clean_text(p) for p in parts) if part))
     return truncate(text, max_chars)
 
 
 def offer_confidence(offer: Offer) -> Confidence:
     """``faible`` si la description fait moins de 300 caractères (une fois nettoyée)."""
-    return "faible" if len(clean_text(offer.description)) < LOW_CONFIDENCE_CHARS else "normale"
+    length = len(clean_text(offer.usage_description))
+    return "faible" if length < LOW_CONFIDENCE_CHARS else "normale"
 
 
 def offer_owner(offer: Offer) -> str:

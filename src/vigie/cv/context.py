@@ -65,7 +65,7 @@ def detect_language(title: str, description: str) -> Language:
 def target_language(configured: str, offer: Offer) -> Language:
     if configured in ("fr", "en"):
         return "fr" if configured == "fr" else "en"
-    return detect_language(offer.title, offer.description)
+    return detect_language(offer.title, offer.usage_description)
 
 
 def evaluation_block(hybrid_json: str | None, llm_json: str | None) -> dict[str, Any] | None:
@@ -117,7 +117,7 @@ def build_context(
             "location": clean_text(offer.location_label or "") or None,
             "contract": offer.contract_type.value,
             "remote": offer.remote.value,
-            "description": truncate(clean_text(offer.description), MAX_OFFER_CHARS),
+            "description": truncate(clean_text(offer.usage_description), MAX_OFFER_CHARS),
             "suspicious": offer.suspicious,
         },
         "match": None if evaluation is None else {"score": score, **evaluation},

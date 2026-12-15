@@ -54,7 +54,7 @@ class FilterSet:
             if pattern.search(company):
                 return f"company:{term}"
         if self._require_any:
-            text = normalize_for_key(f"{offer.title} {offer.description}")
+            text = normalize_for_key(f"{offer.title} {offer.usage_description}")
             if not any(pattern.search(text) for _, pattern in self._require_any):
                 return "require_any"
         return None

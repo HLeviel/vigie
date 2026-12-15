@@ -72,7 +72,7 @@ def _row(offer: Offer) -> list[str]:
         neutralize(offer.contract_type.value),
         format_date(offer.published_at),
         neutralize(offer.source),
-        neutralize(truncate(clean_text(offer.description), EXCERPT_CHARS)),
+        neutralize(truncate(clean_text(offer.usage_description), EXCERPT_CHARS)),
         neutralize(str(offer.url)),
     ]
 
