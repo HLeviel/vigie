@@ -377,6 +377,7 @@ def make(
                 relevance={i: r.score for i, r in prepared.relevance.items()},
                 llm=_llm_report(cv_cfg, written, written_letter),
                 relevance_report=relevance_report(prepared.relevance_stats),
+                offer_description=prepared.description_kind,
             )
         except RenderError as exc:
             raise fail(str(exc), EXIT_TYPST) from None
@@ -424,6 +425,7 @@ def make(
                 relevance_tokens=prepared.relevance_stats.input_tokens,
                 relevance_cost=prepared.relevance_stats.cost,
                 relevance_unanswered=prepared.relevance_stats.unanswered,
+                offer_description=prepared.description_kind,
             )
         )
     typer.echo(

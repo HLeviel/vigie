@@ -304,6 +304,7 @@ def render_draft(
     relevance: Mapping[str, float] | None = None,
     llm: Mapping[str, Any] | None = None,
     relevance_report: Mapping[str, Any] | None = None,
+    offer_description: str | None = None,
 ) -> RenderedDraft:
     """CV de deux pages exactement, ne contenant que des éléments vérifiés ou recopiés du CV.
 
@@ -403,6 +404,8 @@ def render_draft(
             else None
         ),
         "relevance": dict(relevance_report) if relevance_report is not None else None,
+        # « complète » (description fournie) ou « extrait » ; ``None`` quand l'offre n'est pas lue.
+        "description": offer_description,
         "template": template_version(),
     }
     return RenderedDraft(
