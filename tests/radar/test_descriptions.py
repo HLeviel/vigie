@@ -157,7 +157,7 @@ def test_a_notified_offer_is_not_checked_unless_requested_and_keeps_its_scores()
     s3.put_file(f"offres/{offer_file_name(uid)}", LONG.encode())
     assert load_provided_descriptions(store, s3_source(s3), now=NOW) == DescriptionsReport()
     ScoreStore(store).put(uid, KEY, 70.0, "{}", NOW)
-    report = load_provided_descriptions(store, s3_source(s3), extra_uids=[uid], now=NOW)
+    report = load_provided_descriptions(store, s3_source(s3), only=[uid], now=NOW)
     assert report is not None and (report.checked, report.loaded, report.rescored) == (1, 1, 0)
     assert ScoreStore(store).get_many([uid], KEY) != {}  # elle ne sera pas rescorée
 
@@ -166,7 +166,7 @@ def test_filtered_offers_and_unknown_uids_are_never_read() -> None:
     store = Store.open(":memory:")
     store.insert_offer(make_offer(source_id="f"), NOW, filtered_reason="age")
     s3 = FakeS3()
-    report = load_provided_descriptions(store, s3_source(s3), extra_uids=["x:inconnu"], now=NOW)
+    report = load_provided_descriptions(store, s3_source(s3), only=["x:inconnu"], now=NOW)
     assert report == DescriptionsReport() and s3.file_gets == []
 
 

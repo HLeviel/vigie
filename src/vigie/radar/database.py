@@ -11,6 +11,7 @@ from pathlib import Path
 import typer
 
 from vigie.exit_codes import EXIT_CONFIG, EXIT_STATE
+from vigie.radar.descriptions import DescriptionSource, S3Descriptions
 from vigie.radar.state import S3State, StateSyncError
 from vigie.radar.store import DEFAULT_DB_PATH, Store, StoreError
 from vigie.settings import Settings
@@ -24,6 +25,12 @@ def _fail(message: str) -> typer.Exit:
 def state_for(settings: Settings) -> S3State | None:
     """L'état S3 configuré, ou ``None`` (base locale seule)."""
     return S3State(settings.vigie_state_bucket) if settings.vigie_state_bucket else None
+
+
+def description_source(settings: Settings | None = None) -> DescriptionSource | None:
+    """Descriptions fournies dans le bucket de l'état, ou ``None`` sans ``VIGIE_STATE_BUCKET``."""
+    state = state_for(settings or Settings())
+    return S3Descriptions(state) if state is not None else None
 
 
 @contextmanager

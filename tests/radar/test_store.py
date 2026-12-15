@@ -250,3 +250,17 @@ def test_provided_description_state_round_trip() -> None:
     [loaded] = store.offers_by_uid([offer.uid])
     assert loaded.description_full == "texte" and loaded.usage_description == "texte"
     assert not store.is_notified(offer.uid) and not store.is_notified("autre:uid")
+
+
+def test_last_run_id_and_merge_run_source(store: Store) -> None:
+    assert store.last_run_id() is None
+    store.start_run("r1", NOW)
+    store.start_run("r2", NOW + timedelta(days=1))
+    assert store.last_run_id() == "r2"
+    store.merge_run_source("r2", SourceReport(source="descriptions", fetched=2, new=1))
+    store.merge_run_source(
+        "r2",
+        SourceReport(source="descriptions", fetched=1, filtered=1, duration_ms=5, errors=1),
+    )
+    [row] = [s for s in store.recent_runs(1)[0]["sources"] if s["source"] == "descriptions"]
+    assert (row["fetched"], row["new"], row["filtered"], row["duration_ms"]) == (3, 1, 1, 5)

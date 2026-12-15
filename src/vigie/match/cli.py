@@ -37,7 +37,8 @@ from vigie.match.scoring import ScoreDetails, scoring_key
 from vigie.match.store import EmbeddingStore, LabelStore, ScoreStore
 from vigie.match.text import clean_text, truncate
 from vigie.radar.config import ConfigError, resolve_config
-from vigie.radar.database import open_database
+from vigie.radar.database import description_source, open_database
+from vigie.radar.descriptions import describe, load_provided_descriptions
 from vigie.radar.models import Offer
 from vigie.settings import Settings
 
@@ -185,11 +186,24 @@ def score(
     match, _profile = _match_setup(config)
     with open_database(db, write=not dry_run) as store:
         target = store.memory_copy() if dry_run else store
-        report = run_match(match, target, run_id=uuid.uuid4().hex, all_offers=all_)
+        # Les lignes de rapport sont rattachées à la dernière exécution de radar (spec match 10).
+        run_id = target.last_run_id() or uuid.uuid4().hex
+        now = datetime.now(UTC)
+        loaded = load_provided_descriptions(target, description_source(), now=now)
+        report = run_match(match, target, run_id=run_id, all_offers=all_)
+        if run_id == target.last_run_id():
+            if loaded is not None:
+                target.merge_run_source(run_id, loaded.as_source_report())
+            target.merge_run_source(run_id, report.as_source_report())
+            for extra_row in (report.embeddings_source_report(), report.llm_source_report()):
+                if extra_row is not None:
+                    target.add_run_source(run_id, extra_row)  # totaux de l'exécution : remplacés
         if dry_run:
             target.close()
         else:
             store.commit()
+    if loaded is not None:
+        typer.echo(describe(loaded))
     typer.echo(describe_match(report))
     if dry_run:
         typer.echo("dry-run : rien n'a été écrit")
