@@ -18,7 +18,6 @@ from typing import Any, Literal, Protocol
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from vigie.errors import SafeMessageError
 from vigie.match.store import ScoreStore
 from vigie.radar.models import SourceReport
 from vigie.radar.normalize import html_to_text, normalize_spaces, strip_invisible
@@ -37,8 +36,9 @@ _ABSENT = {"NoSuchKey", "404", "NotFound"}
 _NOT_MODIFIED = {"304", "NotModified"}
 
 
-class DescriptionReadError(SafeMessageError):
-    """Lecture impossible d'une description fournie. Le message est fixe."""
+class DescriptionReadError(Exception):
+    """Lecture impossible d'une description fournie. Comptée, jamais affichée (le message est fixe
+    et reste hors de la liste des exceptions affichables, spec radar section 7)."""
 
 
 def offer_file_key(uid: str) -> str:
