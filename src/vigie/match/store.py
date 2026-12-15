@@ -97,6 +97,10 @@ class ScoreStore:
             ),
         )
 
+    def delete_for(self, uid: str) -> int:
+        """Supprime tous les scores d'une offre (hybride et LLM) ; renvoie leur nombre."""
+        return self._conn.execute("DELETE FROM scores WHERE uid = ?", (uid,)).rowcount
+
     def get_many(self, uids: list[str], key: ScoringKey) -> dict[str, tuple[float, str]]:
         """``uid -> (score, details JSON)`` pour les offres déjà scorées avec cette clé."""
         found: dict[str, tuple[float, str]] = {}
