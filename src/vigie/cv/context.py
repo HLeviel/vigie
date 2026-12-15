@@ -35,6 +35,15 @@ from vigie.radar.models import Offer
 from vigie.radar.normalize import strip_accents
 
 MAX_OFFER_CHARS = 8000  # description tronquée dans le contexte (caractères)
+DESCRIPTION_COMPLETE = "complète"  # description complète fournie (spec radar 1.8, section 6 bis)
+DESCRIPTION_EXTRACT = "extrait"  # extrait de la source
+
+
+def description_kind(offer: Offer) -> str:
+    """``complète`` si la description d'usage est une description fournie, sinon ``extrait``."""
+    return DESCRIPTION_COMPLETE if offer.has_full_description else DESCRIPTION_EXTRACT
+
+
 MIN_FUNCTION_WORDS = 5  # en dessous, la détection n'est pas fiable : français
 ENGLISH_SHARE = 0.6  # part de mots outils anglais au-delà de laquelle l'offre est anglaise
 
@@ -65,7 +74,7 @@ def detect_language(title: str, description: str) -> Language:
 def target_language(configured: str, offer: Offer) -> Language:
     if configured in ("fr", "en"):
         return "fr" if configured == "fr" else "en"
-    return detect_language(offer.title, offer.description)
+    return detect_language(offer.title, offer.usage_description)
 
 
 def evaluation_block(hybrid_json: str | None, llm_json: str | None) -> dict[str, Any] | None:
@@ -117,7 +126,8 @@ def build_context(
             "location": clean_text(offer.location_label or "") or None,
             "contract": offer.contract_type.value,
             "remote": offer.remote.value,
-            "description": truncate(clean_text(offer.description), MAX_OFFER_CHARS),
+            "description": truncate(clean_text(offer.usage_description), MAX_OFFER_CHARS),
+            "description_kind": description_kind(offer),
             "suspicious": offer.suspicious,
         },
         "match": None if evaluation is None else {"score": score, **evaluation},

@@ -113,7 +113,8 @@ peut donc apparaître masqué si un secret porte le même nom) : c'est sans dang
 ancien dont le `sub` n'a pas d'identifiants (`repo:HLeviel/vigie-run:environment:radar`), utilise ce
 format-là. Retire l'étape de debug une fois le rôle fonctionnel.
 
-Politique de permissions (`state-access.json`), limitée à l'objet d'état :
+Politique de permissions (`state-access.json`), limitée à l'objet d'état et au préfixe des
+descriptions fournies (`offres/`, voir la section 6 bis) :
 
 ```json
 {
@@ -122,13 +123,13 @@ Politique de permissions (`state-access.json`), limitée à l'objet d'état :
     {
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
-      "Resource": "arn:aws:s3:::<BUCKET>/radar.db"
+      "Resource": ["arn:aws:s3:::<BUCKET>/radar.db", "arn:aws:s3:::<BUCKET>/offres/*"]
     },
     {
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::<BUCKET>",
-      "Condition": {"StringEquals": {"s3:prefix": "radar.db"}}
+      "Condition": {"StringLike": {"s3:prefix": ["radar.db", "offres/*"]}}
     }
   ]
 }
@@ -136,7 +137,10 @@ Politique de permissions (`state-access.json`), limitée à l'objet d'état :
 
 `s3:ListBucket` (au-delà des deux actions habituelles) est nécessaire pour que S3 réponde « objet
 absent » (404) à la première exécution au lieu de « accès refusé » (403) ; sans lui, une première
-exécution est indiscernable d'une erreur d'accès, et Vigie s'arrête par prudence.
+exécution est indiscernable d'une erreur d'accès, et Vigie s'arrête par prudence. Pour une offre
+sans fichier dans `offres/`, un 403 serait compté comme une erreur de lecture (avertissement fixe,
+l'exécution continue) : la condition `s3:prefix` du préfixe `offres/*` est **non vérifiée** sur un
+bucket réel (issue `à-vérifier`).
 
 ```bash
 aws iam create-role --role-name vigie-radar --assume-role-policy-document file://trust.json
@@ -286,7 +290,7 @@ Le workflow installe Vigie depuis un **tag** du dépôt public, fixé par `VIGIE
 
 ```yaml
 env:
-  VIGIE_REF: v0.8.21
+  VIGIE_REF: v0.8.23
 ```
 
 Seules les deux dernières releases restent installables : `cleanup-releases.yml` du dépôt public supprime les autres avec leur tag (spec radar 1.6, section 14). Mettre à jour Vigie, c'est changer cette ligne (à la main, ou avec Renovate configuré dans `vigie-run`).
@@ -299,6 +303,45 @@ Actions > radar > Run workflow. Le journal ne montre que des compteurs. La premi
 `radar.db` dans le bucket. La planification (`schedule`, 05:17 UTC) est déjà dans le modèle : elle
 s'exécute une fois ce dépôt prêt ; avant que les secrets existent, `check` échoue tôt et rien n'est
 collecté.
+
+## 6 bis. Compléter une offre par sa description complète
+
+Les sources ne donnent souvent qu'un extrait de l'offre. Vigie ne va jamais chercher la page
+d'origine : il **lit** la description complète que tu déposes toi-même, ce qui améliore le scoring
+(`match`) et le choix des accomplissements du CV (`cv`). Un fichier de moins de 300 caractères, de
+plus de 100 Ko ou qui n'est pas de l'UTF-8 est ignoré.
+
+1. Le digest indique, pour chaque offre, « description complète » ou « extrait seulement · fichier :
+   `<clé>.md` » (la clé vient de l'`uid` de l'offre : `email:linkedin:4012345678` donne
+   `email_linkedin_4012345678.md`).
+2. Dans `vigie-run`, interface web de GitHub : **Add file > Upload files**, dépose le fichier dans le
+   dossier `offres/` de la branche `main`, sous exactement ce nom. Texte brut ou Markdown, UTF-8.
+3. Le workflow `offres-sync.yml` (déclenché par ce dépôt, ou à la main) copie le fichier dans
+   `s3://<bucket>/offres/` (chiffrement SSE-S3), remplace la version précédente, puis lance
+   `vigie match score` si `match` est activé. Aucun nom de fichier ni contenu n'apparaît dans les
+   journaux.
+4. À l'exécution suivante (`radar run` ou `radar notify`), Vigie charge la description : une offre
+   dont la description change est rescorée, les embeddings se recalculent par l'empreinte du texte.
+
+Copie `.github/workflows/offres-sync.yml` du modèle dans `vigie-run`, comme les autres workflows, et
+vérifie que la politique IAM de la section 3 couvre `offres/*`.
+
+## 6 ter. Commandes séparées
+
+`vigie radar run` enchaîne la collecte, le chargement des descriptions fournies, le scoring et
+l'envoi du digest dans un seul processus et un seul aller-retour de l'état S3. Pour insérer un
+traitement propre à `vigie-run` entre la collecte et le scoring, remplace l'étape `run` par :
+
+```bash
+vigie radar collect --config config/radar.yaml   # collecte, dédoublonnage, filtres, stockage
+# ... ton traitement privé ...
+vigie match score --config config/radar.yaml     # scoring
+vigie radar notify --config config/radar.yaml    # descriptions, digest, envoi, marquage
+```
+
+Chaque commande lit et réécrit elle-même l'état S3. `vigie radar export --output offres.jsonl`
+écrit, pour les offres nouvelles de la dernière exécution et sans description complète, un fichier
+JSON Lines (`uid`, `source`, `url`, `key`, `has_full_description`), sans titre ni description.
 
 ## 7. Annoter sans environnement de développement (module `match`)
 

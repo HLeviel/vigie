@@ -11,6 +11,7 @@ from pathlib import Path
 import typer
 
 from vigie.exit_codes import EXIT_CONFIG, EXIT_STATE
+from vigie.radar.descriptions import DescriptionSource, S3Descriptions
 from vigie.radar.state import S3State, StateSyncError
 from vigie.radar.store import DEFAULT_DB_PATH, Store, StoreError
 from vigie.settings import Settings
@@ -26,11 +27,18 @@ def state_for(settings: Settings) -> S3State | None:
     return S3State(settings.vigie_state_bucket) if settings.vigie_state_bucket else None
 
 
+def description_source(settings: Settings | None = None) -> DescriptionSource | None:
+    """Descriptions fournies dans le bucket de l'état, ou ``None`` sans ``VIGIE_STATE_BUCKET``."""
+    state = state_for(settings or Settings())
+    return S3Descriptions(state) if state is not None else None
+
+
 @contextmanager
-def open_database(db: Path | None, *, write: bool) -> Iterator[Store]:
+def open_database(db: Path | None, *, write: bool, err: bool = False) -> Iterator[Store]:
     """Ouvre la base ; avec ``VIGIE_STATE_BUCKET``, l'état est lu depuis S3 d'abord et, si
     ``write``, réécrit après une commande réussie (écriture conditionnelle, comme ``radar run``).
-    Une commande qui échoue ne renvoie rien."""
+    Une commande qui échoue ne renvoie rien. ``err`` : messages sur la sortie d'erreur (export vers
+    la sortie standard)."""
     settings = Settings()
     path = db or settings.vigie_db_path or DEFAULT_DB_PATH
     state = state_for(settings)
@@ -41,7 +49,7 @@ def open_database(db: Path | None, *, write: bool) -> Iterator[Store]:
         except StateSyncError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(EXIT_STATE) from None
-        typer.echo("état S3 : " + ("téléchargé" if remote.etag else "aucun état"))
+        typer.echo("état S3 : " + ("téléchargé" if remote.etag else "aucun état"), err=err)
     if not path.exists():
         raise _fail("aucune base : lancer d'abord `vigie radar run`")
     try:
@@ -60,4 +68,4 @@ def open_database(db: Path | None, *, write: bool) -> Iterator[Store]:
         except StateSyncError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(EXIT_STATE) from None
-        typer.echo("état S3 : synchronisé")
+        typer.echo("état S3 : synchronisé", err=err)

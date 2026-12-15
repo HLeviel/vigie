@@ -10,7 +10,7 @@ from typing import Any
 
 from vigie.career.source import CvSource
 from vigie.cv.config import CvConfig
-from vigie.cv.context import build_context, evaluation_block, target_language
+from vigie.cv.context import build_context, description_kind, evaluation_block, target_language
 from vigie.cv.measure import LinesCache, Measures, measure
 from vigie.cv.relevance import (
     Relevance,
@@ -43,6 +43,11 @@ class Prepared:
     draft: Draft  # brouillon de base : page 2 choisie par le code, page 1 de la source
     context: dict[str, Any]
     relevance_stats: RelevanceStats = field(default_factory=RelevanceStats)
+
+    @property
+    def description_kind(self) -> str:
+        """``complète`` (description fournie) ou ``extrait`` : contexte, rapport et ``cv_runs``."""
+        return description_kind(self.offer)
 
 
 def _evaluation(

@@ -45,6 +45,14 @@ class S3State:
         self._key = key
         self._client = client
 
+    @property
+    def bucket(self) -> str:
+        return self._bucket
+
+    def client(self) -> Any:
+        """Client S3 partagé (créé à la première utilisation)."""
+        return self._s3()
+
     def _s3(self) -> Any:
         if self._client is None:
             import boto3  # import tardif : inutile hors des exécutions avec S3

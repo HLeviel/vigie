@@ -35,6 +35,7 @@ class CvRun:
     relevance_tokens: int = 0  # `usage.input_tokens` cumulés
     relevance_cost: float | None = None  # `usage.cost` cumulé, ``None`` si jamais renvoyé
     relevance_unanswered: int = 0  # questions non répondues (jamais écrites en cache)
+    offer_description: str = ""  # « complète » (fournie) ou « extrait » (migration 9)
 
 
 class CvRunStore:
@@ -47,8 +48,8 @@ class CvRunStore:
             "INSERT INTO cv_runs (uid, cv_hash, mode, model, prompt_version, created_at, layout, "
             "achievements, lines_free, trimmed, rejections_first, rejections_final, tokens_in, "
             "tokens_out, relevance_provider, relevance_model, relevance_calls, relevance_tokens, "
-            "relevance_cost, relevance_unanswered) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "relevance_cost, relevance_unanswered, offer_description) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run.uid,
                 run.cv_hash,
@@ -70,6 +71,7 @@ class CvRunStore:
                 run.relevance_tokens,
                 run.relevance_cost,
                 run.relevance_unanswered,
+                run.offer_description,
             ),
         )
 
@@ -78,7 +80,8 @@ class CvRunStore:
             "SELECT uid, cv_hash, mode, model, prompt_version, layout, achievements, lines_free, "
             "trimmed, rejections_first, rejections_final, tokens_in, tokens_out, "
             "relevance_provider, relevance_model, relevance_calls, relevance_tokens, "
-            "relevance_cost, relevance_unanswered FROM cv_runs WHERE uid = ? ORDER BY id",
+            "relevance_cost, relevance_unanswered, offer_description "
+            "FROM cv_runs WHERE uid = ? ORDER BY id",
             (uid,),
         ).fetchall()
         return [CvRun(**dict(row)) for row in rows]
@@ -124,6 +127,7 @@ class RelevanceStore:
     def get_many(
         self,
         uid: str,
+        offer_hash: str,
         items: Iterable[tuple[str, str]],
         *,
         model: str,
@@ -134,9 +138,10 @@ class RelevanceStore:
         found: dict[str, CachedValue] = {}
         for item, text_hash in items:
             row = self._conn.execute(
-                "SELECT value, confidence FROM relevance WHERE uid = ? AND item = ? AND "
-                "text_hash = ? AND model = ? AND question = ? AND questions_version = ?",
-                (uid, item, text_hash, model, question, questions_version),
+                "SELECT value, confidence FROM relevance WHERE uid = ? AND offer_hash = ? AND "
+                "item = ? AND text_hash = ? AND model = ? AND question = ? "
+                "AND questions_version = ?",
+                (uid, offer_hash, item, text_hash, model, question, questions_version),
             ).fetchone()
             if row is not None:
                 found[item] = CachedValue(float(row[0]), None if row[1] is None else float(row[1]))
@@ -145,6 +150,7 @@ class RelevanceStore:
     def put(
         self,
         uid: str,
+        offer_hash: str,
         item: str,
         text_hash: str,
         model: str,
@@ -156,9 +162,21 @@ class RelevanceStore:
     ) -> None:
         when = (now or datetime.now(UTC)).astimezone(UTC).isoformat()
         self._conn.execute(
-            "INSERT OR REPLACE INTO relevance (uid, item, text_hash, model, question, "
-            "questions_version, value, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (uid, item, text_hash, model, question, questions_version, value, confidence, when),
+            "INSERT OR REPLACE INTO relevance (uid, offer_hash, item, text_hash, model, question, "
+            "questions_version, value, confidence, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                uid,
+                offer_hash,
+                item,
+                text_hash,
+                model,
+                question,
+                questions_version,
+                value,
+                confidence,
+                when,
+            ),
         )
 
     def count(self) -> int:

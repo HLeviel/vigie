@@ -1,6 +1,6 @@
 # Spécification : module `vigie/radar`
 
-> Version 1.7, 10 décembre 2026 (voir le journal des modifications en fin de document). Document destiné à l'implémentation par Claude Code.
+> Version 1.8, 15 décembre 2026 (voir le journal des modifications en fin de document). Document destiné à l'implémentation par Claude Code.
 > En cas d'ambiguïté ou de contradiction avec la documentation officielle d'une API, **s'arrêter et poser la question** plutôt que deviner.
 > Points encore à vérifier : issues GitHub étiquetées `à-vérifier` (référencées ci-dessous par leur numéro).
 
@@ -73,6 +73,7 @@ vigie/
 │       ├── filters.py
 │       ├── store.py             # SQLite, sans dépendance AWS
 │       ├── state.py             # synchronisation de la base avec S3
+│       ├── descriptions.py      # descriptions complètes fournies (section 6 bis)
 │       ├── digest.py            # rendu HTML / Markdown / texte
 │       ├── notify.py            # envoi SMTP
 │       ├── pipeline.py
@@ -118,7 +119,7 @@ vigie-run/                       # PRIVÉ
 | `remote` | enum | `FULL`, `PARTIAL`, `NONE`, `UNKNOWN` |
 | `salary_min` / `salary_max` | float \| None | annuel brut en euros ; `salary_min` ≤ `salary_max` |
 | `salary_label` | str \| None | texte brut de la source |
-| `description` | str | texte brut, HTML supprimé ; `""` par défaut ; peut être partiel |
+| `description` | str | texte brut, HTML supprimé ; `""` par défaut ; peut être partiel (extrait de la source) |
 | `url` | HttpUrl | obligatoire |
 | `published_at` / `fetched_at` | datetime | **avec fuseau**, convertie en UTC ; une datetime naïve est refusée |
 | `dedup_key` | str | **calculé**, voir section 9 |
@@ -126,6 +127,8 @@ vigie-run/                       # PRIVÉ
 | `raw` | dict | données brutes utiles au débogage (voir chaque source) |
 
 La description est une **entrée non fiable** : elle sera lue par un LLM dans `match`. `radar` la stocke sans jamais l'interpréter.
+
+En base, une offre porte aussi une **description complète fournie** facultative (section 6 bis) : `description_full`, `description_full_hash`, `description_full_etag`, `description_full_loaded_at`. La description d'**usage** d'une offre est `description_full` si elle existe, sinon `description`.
 
 ### Règles de normalisation (`normalize.py`)
 - **HTML** : balises supprimées, `script` et `style` ignorés, retours à la ligne aux balises de bloc. Les caractères invisibles sont **conservés** dans la description (ils servent à la détection ; le nettoyage relève de `match` et du digest).
@@ -224,6 +227,25 @@ class StoreAware(Protocol):  # sources qui ont besoin du stockage (alertes email
 - Une requête par couple mot-clé/département ; pages `0-149` à `900-1049` puis `1000-1149` ; plafond atteint : fenêtre de dates coupée en deux jusqu'à 1 h.
 - **Mapping, codes de contrat, format des dates et fixture : non vérifiés** (#19).
 
+## 6 bis. Descriptions complètes fournies (1.8)
+
+Les sources ne donnent souvent qu'un extrait (Adzuna : environ 500 caractères ; alertes email : quelques lignes). `radar` ne va **jamais** chercher la page d'origine (section 2, « Exclus »). L'utilisateur peut en revanche **fournir** la description complète d'une offre, par un fichier qu'il dépose lui-même dans le stockage privé.
+
+### Fichier
+- Emplacement : `s3://<VIGIE_STATE_BUCKET>/offres/<clé>.md`.
+- **Clé** d'une offre (`offer_file_key(uid)`) : l'`uid` dont chaque `:` devient `_` et chaque caractère hors de `[A-Za-z0-9._-]` devient `-` (par exemple `email:linkedin:4012345678` → `email_linkedin_4012345678`). Le digest affiche le nom exact du fichier à créer (section 12).
+- Contenu : texte brut ou Markdown, UTF-8. C'est une **entrée non fiable**, au même titre que les descriptions des sources : décodage UTF-8 strict (sinon ignoré), **100 Ko au plus** (`MAX_PROVIDED_BYTES`, sinon ignoré), balises HTML retirées par la même fonction que les sources, caractères invisibles retirés, détection `suspicious` recalculée sur la description d'usage. Un fichier de moins de 300 caractères après nettoyage est ignoré (un extrait n'est pas une description complète).
+- `radar` ne dit jamais d'où vient le fichier : il « lit une description fournie ».
+
+### Chargement (`descriptions.py`, `load_provided_descriptions`)
+- Appelé, sans commande dédiée, par : `vigie radar run` (entre la collecte et le scoring), `vigie match score` (avant le scoring), `vigie radar notify` (avant le digest) et `vigie cv make` / `context` / `draft` (pour l'offre concernée, voir la spec `cv`).
+- Offres concernées : non filtrées et non notifiées (plus l'offre demandée par `cv`). Pour chacune, un `GetObject` conditionnel : `If-None-Match` avec l'ETag déjà chargé. `404` : rien ; `304` : déjà chargée, rien ; `200` : nouvelle version, chargée. Une offre déjà chargée n'est donc relue que si le fichier a changé (une correction manuelle remplace la version précédente).
+- Une description qui change efface les scores de `match` de cette offre si elle n'est pas notifiée (elle sera rescorée) ; les embeddings et la pertinence de `cv` se recalculent par l'empreinte du texte.
+- Erreur S3 autre que 404 et 304 (droits, réseau) : la description n'est pas chargée, un compteur d'erreurs est incrémenté et un avertissement fixe est affiché ; l'exécution continue (code de sortie inchangé). Jamais de nom d'offre ni de contenu dans les journaux.
+- Sans `VIGIE_STATE_BUCKET` (usage local) : les fichiers sont lus dans `--descriptions DIR` s'il est donné (`<clé>.md`), sinon rien.
+- `--dry-run` : chargement en mémoire seulement.
+- Rapport d'exécution : ligne `descriptions` dans `run_sources` et la console (vérifiées, chargées, inchangées, ignorées, erreurs).
+
 ## 7. Gestion des secrets et des clés d'API
 
 ### Secrets
@@ -249,7 +271,7 @@ Variables non secrètes : `VIGIE_DB_PATH`, `FT_SCOPE` ; dans `vigie-run`, `AWS_R
 ### Dans GitHub Actions
 - **Le dépôt public n'a aucun secret** ; un test vérifie que ses seuls workflows sont `ci.yml`, `release.yml` et `cleanup-releases.yml`, sans autre secret que `GITHUB_TOKEN` ni OIDC.
 - Les secrets vivent dans `vigie-run`, environnement `radar`, limité à `main` par ses **branches de déploiement**. Ils ne sont exposés qu'aux deux étapes qui en ont besoin, jamais au job entier.
-- OIDC sans clé AWS : la politique de confiance du rôle vise le `sub` **avec identifiants numériques** `repo:HLeviel@<OWNER_ID>/vigie-run@<REPO_ID>:environment:radar` (le README du modèle explique comment lire le `sub` réel). Droits : `s3:GetObject` et `s3:PutObject` sur l'objet `radar.db`, plus `s3:ListBucket` limité au préfixe `radar.db` (sans lui, S3 répond 403 au lieu de 404 au premier lancement).
+- OIDC sans clé AWS : la politique de confiance du rôle vise le `sub` **avec identifiants numériques** `repo:HLeviel@<OWNER_ID>/vigie-run@<REPO_ID>:environment:radar` (le README du modèle explique comment lire le `sub` réel). Droits : `s3:GetObject` et `s3:PutObject` sur l'objet `radar.db` et sur le préfixe `offres/*`, plus `s3:ListBucket` limité aux préfixes `radar.db` et `offres/` (sans lui, S3 répond 403 au lieu de 404 pour un objet absent).
 - Actions épinglées par SHA ; `persist-credentials: false` partout sauf la variante « état dans le dépôt » ; aucun artefact ni cache ; seul `echo` autorisé : l'ajout du dossier des outils `uv` au `PATH` ; `pull_request_target` interdit (contrôlé par un test).
 
 ### Fichiers privés
@@ -326,9 +348,9 @@ Après dédoublonnage, dans l'ordre : ancienneté, contrat, exclusions de titre,
 
 ## 11. Stockage et état
 
-SQLite `radar.db`, migrations par `PRAGMA user_version`. Tables `offers` (champs de `Offer` + `first_seen_at`, `last_seen_at`, `filtered_reason`, `notified_at` ; `raw` en JSON, dates en ISO UTC), `offer_aliases`, `processed_emails`, `runs`, `run_sources`.
+SQLite `radar.db`, migrations par `PRAGMA user_version`. Tables `offers` (champs de `Offer` + `first_seen_at`, `last_seen_at`, `filtered_reason`, `notified_at`, et depuis la migration 9 `description_full`, `description_full_hash`, `description_full_etag`, `description_full_loaded_at` ; `raw` en JSON, dates en ISO UTC), `offer_aliases`, `processed_emails`, `runs`, `run_sources`.
 
-**État S3 (`state.py`, appelé par `run`)** :
+**État S3 (`state.py`, appelé par `run`, `collect`, `notify` et les commandes de `match` et `cv`)** :
 - Téléchargement au début ; « objet absent » = premier lancement ; **tout autre échec de lecture arrête l'exécution (code 5) avant la collecte**, jamais de départ sur un état vide.
 - Renvoi après **toute exécution terminée** (codes 0, 2, 3, 4), pas après une erreur de configuration ou un plantage.
 - Écriture conditionnelle (`If-Match` avec l'ETag lu, `If-None-Match: *` au premier envoi), chiffrement SSE-S3 demandé ; conflit : code 5.
@@ -339,8 +361,8 @@ SQLite `radar.db`, migrations par `PRAGMA user_version`. Tables `offers` (champs
 ## 12. Digest
 
 - Offres **nouvelles, non filtrées, non notifiées**, triées par date de publication décroissante, limitées à `max_items`.
-- Par offre : titre (200 caractères max), entreprise et lieu (100), contrat (omis si `AUTRE`), salaire s'il est connu (« 45 000 – 55 000 € brut/an », « à partir de… », « jusqu'à… »), date en heure de Paris (jj/mm/aaaa), source, lien. Ni description, ni télétravail. Une offre `suspicious` est affichée avec un avertissement.
-- Pied : la dernière exécution enregistrée (statut, compteurs par source, type d'exception en cas d'échec).
+- Par offre : titre (200 caractères max), entreprise et lieu (100), contrat (omis si `AUTRE`), salaire s'il est connu (« 45 000 – 55 000 € brut/an », « à partir de… », « jusqu'à… »), date en heure de Paris (jj/mm/aaaa), source, lien, `uid`, et la mention **« description complète »** ou **« extrait seulement · fichier : `<clé>.md` »** (section 6 bis). Ni description, ni télétravail. Une offre `suspicious` est affichée avec un avertissement.
+- Pied : la dernière exécution enregistrée (statut, compteurs par source, type d'exception en cas d'échec), et le nombre d'offres listées avec une description complète.
 - Sécurité : HTML en autoescape Jinja, sans aucune ressource externe (styles en ligne) ; Markdown avec échappement des textes d'offres et URL encodées ; caractères invisibles, bidirectionnels et de contrôle retirés.
 - Aucune offre et aucun échec : rien n'est produit ni envoyé. Échec d'une source sans offre : digest d'alerte court, à chaque exécution tant que l'échec dure.
 - **Fichier** (`vigie radar digest`) : `digest.html` ou `digest.md` du dossier courant, permissions 0600, sortie standard seulement avec `--output -` ; ne marque rien comme notifié, sauf `--mark-notified`.
@@ -349,13 +371,21 @@ SQLite `radar.db`, migrations par `PRAGMA user_version`. Tables `offers` (champs
 ## 13. CLI
 
 ```
-vigie radar run    [--config PATH] [--db PATH] [--dry-run] [--source NAME] [--since AAAA-MM-JJ] [--email/--no-email]
-vigie radar digest [--config PATH] [--db PATH] [--output PATH|-] [--mark-notified]
+vigie radar run     [--config PATH] [--db PATH] [--dry-run] [--source NAME] [--since AAAA-MM-JJ] [--email/--no-email] [--descriptions DIR]
+vigie radar collect [--config PATH] [--db PATH] [--dry-run] [--source NAME] [--since AAAA-MM-JJ]
+vigie radar notify  [--config PATH] [--db PATH] [--email/--no-email] [--descriptions DIR]
+vigie radar export  [--config PATH] [--db PATH] [--run last|RUN_ID] [--all] --output PATH|-
+vigie radar digest  [--config PATH] [--db PATH] [--output PATH|-] [--mark-notified] [--descriptions DIR]
 vigie radar stats  [--db PATH] [--limit N]
 vigie radar check  [--config PATH] [--ci]
 vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret ni critère)
 ```
-- `run` envoie le digest si les cinq variables SMTP existent, sinon l'envoi est ignoré avec un message ; une configuration SMTP partielle est une erreur (code 1) avant toute collecte ; jamais d'envoi en `--dry-run`.
+- **`run` = `collect`, chargement des descriptions fournies, scoring de `match` (s'il est activé), puis `notify`**, dans un seul processus et un seul aller-retour de l'état S3 ; comportement et codes de sortie inchangés. Les trois commandes séparées permettent d'insérer un traitement privé entre la collecte et le scoring ; chacune lit et réécrit l'état S3 elle-même :
+  - `collect` : collecte, dédoublonnage, filtres, stockage, `run` enregistré ; ni scoring ni digest. Codes 0, 1, 2, 3, 5.
+  - `notify` : chargement des descriptions fournies, digest, envoi, marquage. Le pied et le statut sont ceux de la dernière exécution enregistrée ; le code de sortie reprend son statut (2 ou 3) et y ajoute 4, 5 ou 6 selon la priorité. Ne relance jamais la collecte.
+  - `export` : écrit en JSON Lines (une offre par ligne, permissions 0600 ; sortie standard seulement avec `--output -`) les offres **nouvelles** d'une exécution (`--run last` par défaut), non filtrées et **sans description complète** (toutes avec `--all`) : `uid`, `source`, `url`, `key` (nom du fichier `offres/<key>.md`), `has_full_description`. Sans titre, entreprise ni description. Console : compteurs seulement.
+  - Le scoring de `match` (`vigie match score`) rattache ses lignes de rapport à la dernière exécution enregistrée.
+- `run` et `notify` envoient le digest si les cinq variables SMTP existent, sinon l'envoi est ignoré avec un message ; une configuration SMTP partielle est une erreur (code 1) avant toute collecte ; jamais d'envoi en `--dry-run`.
 - `--dry-run` : travaille sur une copie en mémoire de la base ; rien n'est écrit, historique compris. Avec `match` activé, le scoring s'exécute aussi sur cette copie : les appels d'embeddings et de LLM ont lieu et peuvent être payants (#81).
 - `--since` : minuit UTC ; par défaut, dernier run `success` moins 1 jour, sinon la plus grande ancienneté des recherches.
 - `--source` : uniquement une source activée dans la configuration (sinon code 1).
@@ -378,7 +408,8 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 
 ### Dépôt privé (`examples/vigie-run/.github/workflows/radar.yml`)
 - `schedule` (05:17 UTC) et `workflow_dispatch` ; le modèle étant dans `examples/`, GitHub ne l'exécute jamais dans le dépôt public. `concurrency` sans annulation, `timeout-minutes: 30`.
-- Étapes : checkout de `vigie-run` ; `uv tool install "git+https://github.com/HLeviel/vigie@${VIGIE_REF}"` (tag, jamais `main` ; un SHA est encore plus sûr) ; OIDC AWS ; `vigie radar check --ci` ; `vigie radar run`, qui gère lui-même l'état S3 et l'envoi.
+- Étapes : checkout de `vigie-run` ; `uv tool install "git+https://github.com/HLeviel/vigie@${VIGIE_REF}"` (tag, jamais `main` ; un SHA est encore plus sûr) ; OIDC AWS ; `vigie radar check --ci` ; `vigie radar run`, qui gère lui-même l'état S3, les descriptions fournies et l'envoi. Le README indique qu'on peut remplacer `run` par `collect`, un traitement propre au dépôt privé, `match score` et `notify`.
+- **`offres-sync.yml`** (modèle) : déclenché par un push sur `offres/*.md` de `main`, ou à la main. Pour compléter une offre sans outil, l'utilisateur dépose `offres/<clé>.md` dans `vigie-run` par l'interface web (« Add file > Upload files ») ; le workflow le copie dans `s3://<bucket>/offres/` (remplace la version précédente : le dépôt manuel fait foi), chiffrement SSE-S3, puis lance `vigie match score` si `match` est activé. Mêmes garde-fous que les autres workflows ; aucun contenu dans les journaux.
 - `README.md` du modèle : création du dépôt privé, de l'environnement et de ses secrets, du rôle IAM et du bucket, lecture du `sub` OIDC.
 
 ## 15. Tests
@@ -387,7 +418,8 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 - Sources avec `respx` : pagination, erreurs (401, 404, 429 avec `Retry-After`, 5xx), réponses vides, éligibilité géographique ATS.
 - Alertes email : faux serveur IMAP (seules `SEARCH` et `FETCH` admises), un parseur par expéditeur, liste blanche, From strict, taille, messages déjà traités, format inconnu, aucune requête HTTP émise ; liens refusés : `http`, hôte imité dans le chemin, sous-domaine piégé, identifiants, port, schéma `javascript:` ; lien reconstruit sans la suite du chemin.
 - Fichiers privés : mode 0600, refus d'un lien symbolique, droits corrigés sur un fichier existant, écriture exclusive, aucun fichier temporaire laissé.
-- Pipeline et CLI : deux exécutions successives sans doublon, panne d'une source, codes de sortie, SMTP et S3 simulés (écritures conditionnelles comprises).
+- Pipeline et CLI : deux exécutions successives sans doublon, panne d'une source, codes de sortie, SMTP et S3 simulés (écritures conditionnelles comprises) ; `collect` puis `notify` équivalents à `run` ; `export` (offres nouvelles sans description, champs exacts, aucun titre).
+- Descriptions fournies : clé de fichier, `GetObject` conditionnel (404, 304, 200), taille, UTF-8 invalide, HTML retiré, fichier trop court, `suspicious`, rescoring après changement, erreur S3 sans arrêt, marque du digest, dossier local `--descriptions`.
 - Workflows et versions : contrôles statiques (secrets, `echo`, `pull_request_target`, `VIGIE_REF` = version), bloc `run:` de `release.yml` exécuté avec un faux `gh`, `cleanup-releases.yml` sans action tierce, gardant 2 releases hors brouillons et pré-versions, avec `concurrency` et `timeout-minutes`, aucune version en clair dans `src/`.
 - **Fixtures** : structure réelle, **toutes les valeurs fictives** ; marquées « synthétiques » quand aucune donnée réelle n'a été vue ; un test refuse tout `.eml` contenant des données personnelles. Les vraies réponses et les vrais emails ne sont jamais commités.
 - Couverture visée : 85 % sur `src/vigie/radar` (98 % au 24/11/2026).
@@ -420,6 +452,7 @@ vigie [-v|--verbose] radar …      # journaux détaillés (toujours sans secret
 
 ## Journal des modifications
 
+- **1.8 (15/12/2026)** : descriptions complètes **fournies** par l'utilisateur dans `s3://<bucket>/offres/<clé>.md` (section 6 bis), chargées par `GetObject` conditionnel sans commande dédiée, utilisées comme description d'usage, marquées dans le digest avec le nom du fichier à créer ; `radar` ne va toujours chercher aucune page d'origine. `run` découpé en `collect` et `notify` (plus `match score`), et `export` des nouvelles offres sans description. Migration 9 (colonnes de `offers`). Droits IAM sur le préfixe `offres/`. Workflow modèle `offres-sync.yml`.
 - **1.7 (10/12/2026)** : durcissement de sécurité (0.8.12, PR #96) : liens des alertes en `https` sur hôtes exacts par expéditeur, motif ancré sur le chemin, lien reconstruit sans la suite du chemin ni identifiants ni port ; From strict ; messages de plus de 2 Mo non téléchargés ; nom du dossier IMAP échappé ; module commun des fichiers privés (0600, `O_NOFOLLOW`, écriture atomique), `radar.db` en 0600 ; `cleanup-releases.yml` sans brouillons ni pré-versions, avec `concurrency` et délai (#95) ; issue #94 (DMARC/DKIM).
 - **1.6 (10/12/2026)** : mise à jour sur le code existant (0.8.10). Troisième workflow public `cleanup-releases.yml` (2 releases conservées, tags des autres supprimés), donc seules les 2 dernières versions restent installables (#63) ; exceptions à message affichable étendues aux 4 exceptions de `match` (#67) ; code de sortie 6 et sa priorité ; `--dry-run` payant avec `match` activé (#81).
 - **1.5 (24/11/2026)** : lot M2 vérifié en réel (`vigie-run` privé avec état S3 : digest reçu, deuxième exécution sans renvoi d'offres, logs limités aux compteurs) ; critères d'acceptation correspondants cochés.

@@ -61,6 +61,9 @@ class Offer(BaseModel):
     salary_max: float | None = None
     salary_label: str | None = None
     description: str = ""
+    # Description complète fournie par l'utilisateur (spec radar 1.8, section 6 bis) : chargée par
+    # ``vigie.radar.descriptions``, jamais renseignée par une source.
+    description_full: str | None = None
     url: HttpUrl
     published_at: AwareDatetime
     fetched_at: AwareDatetime
@@ -98,6 +101,18 @@ class Offer(BaseModel):
             raise ValueError("salary_min doit être inférieur ou égal à salary_max")
         return self
 
+    @property
+    def usage_description(self) -> str:
+        """Description d'usage : la description complète fournie si elle existe, sinon l'extrait.
+
+        Seul point de lecture de la description d'une offre (``match``, ``cv``, digest).
+        """
+        return self.description_full or self.description
+
+    @property
+    def has_full_description(self) -> bool:
+        return bool(self.description_full)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def uid(self) -> str:
@@ -111,8 +126,8 @@ class Offer(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def suspicious(self) -> bool:
-        """Titre ou description contenant des caractères invisibles ou un motif d'injection."""
-        return is_suspicious(self.title) or is_suspicious(self.description)
+        """Titre ou description d'usage contenant des invisibles ou un motif d'injection."""
+        return is_suspicious(self.title) or is_suspicious(self.usage_description)
 
 
 class SearchQuery(BaseModel):

@@ -23,12 +23,39 @@ class FakeS3:
         self.puts: list[dict[str, Any]] = []
         self.get_error: Exception | None = None
         self.put_error: Exception | None = None
+        # Descriptions fournies : `offres/<clé>.md` -> contenu ; ETag par version.
+        self.files: dict[str, bytes] = {}
+        self.file_versions: dict[str, int] = {}
+        self.file_error: Exception | None = None
+        self.file_gets: list[tuple[str, str | None]] = []
+
+    def put_file(self, key: str, data: bytes) -> None:
+        self.files[key] = data
+        self.file_versions[key] = self.file_versions.get(key, 0) + 1
+
+    def file_etag(self, key: str) -> str:
+        return f'"f{self.file_versions[key]}"'
 
     @property
     def etag(self) -> str:
         return f'"v{self.version}"'
 
-    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(
+        self,
+        Bucket: str,  # noqa: N803
+        Key: str,  # noqa: N803
+        IfNoneMatch: str | None = None,  # noqa: N803
+    ) -> dict[str, Any]:
+        if Key.startswith("offres/"):  # description fournie (spec radar 1.8, section 6 bis)
+            assert Bucket == BUCKET
+            self.file_gets.append((Key, IfNoneMatch))
+            if self.file_error:
+                raise self.file_error
+            if Key not in self.files:
+                raise client_error("NoSuchKey")
+            if IfNoneMatch == self.file_etag(Key):
+                raise client_error("304")
+            return {"Body": io.BytesIO(self.files[Key]), "ETag": self.file_etag(Key)}
         if self.get_error:
             raise self.get_error
         assert (Bucket, Key) == (BUCKET, KEY)

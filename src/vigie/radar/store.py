@@ -12,7 +12,11 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
-from vigie.cv.migration import CV_RUNS_MIGRATION, RELEVANCE_MIGRATION
+from vigie.cv.migration import (
+    CV_RUNS_MIGRATION,
+    DESCRIPTIONS_CV_MIGRATION,
+    RELEVANCE_MIGRATION,
+)
 from vigie.files import write_private
 from vigie.match.schema import (
     EMBEDDING_CALLS_MIGRATION,
@@ -24,6 +28,13 @@ from vigie.match.schema import (
 from vigie.radar.models import Offer, SourceReport
 
 DEFAULT_DB_PATH = Path.home() / ".local" / "share" / "vigie" / "radar.db"
+
+DESCRIPTIONS_OFFERS_MIGRATION = """
+ALTER TABLE offers ADD COLUMN description_full TEXT;
+ALTER TABLE offers ADD COLUMN description_full_hash TEXT;
+ALTER TABLE offers ADD COLUMN description_full_etag TEXT;
+ALTER TABLE offers ADD COLUMN description_full_loaded_at TEXT;
+"""
 
 # Migration n° i+1 : MIGRATIONS[i]. Versionnées par ``PRAGMA user_version``.
 MIGRATIONS: list[str] = [
@@ -92,6 +103,8 @@ MIGRATIONS: list[str] = [
     EMBEDDING_CALLS_MIGRATION,
     CV_RUNS_MIGRATION,
     RELEVANCE_MIGRATION,
+    # Migration 9 (spec radar 1.8) : descriptions complètes fournies, clé du cache de pertinence.
+    DESCRIPTIONS_OFFERS_MIGRATION + DESCRIPTIONS_CV_MIGRATION,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -100,6 +113,8 @@ _OFFER_COLUMNS = (
     "contract_type, remote, salary_min, salary_max, salary_label, description, url, "
     "published_at, fetched_at, dedup_key, suspicious, raw"
 )
+# Colonnes lues : celles de l'insertion, plus la description complète fournie.
+_SELECT_COLUMNS = _OFFER_COLUMNS + ", description_full"
 
 
 class StoreError(Exception):
@@ -263,7 +278,7 @@ class Store:
     def pending_offers(self, limit: int | None = None) -> list[Offer]:
         """Offres non filtrées et non notifiées, de la plus récente à la plus ancienne."""
         sql = (
-            f"SELECT {_OFFER_COLUMNS} FROM offers "  # noqa: S608 (colonnes constantes)
+            f"SELECT {_SELECT_COLUMNS} FROM offers "  # noqa: S608 (colonnes constantes)
             "WHERE filtered_reason IS NULL AND notified_at IS NULL "
             "ORDER BY published_at DESC, uid"
         )
@@ -289,7 +304,7 @@ class Store:
     def retained_offers(self) -> list[Offer]:
         """Toutes les offres non filtrées par radar (notifiées ou non), pour l'évaluation."""
         sql = (
-            f"SELECT {_OFFER_COLUMNS} FROM offers "  # noqa: S608 (colonnes constantes)
+            f"SELECT {_SELECT_COLUMNS} FROM offers "  # noqa: S608 (colonnes constantes)
             "WHERE filtered_reason IS NULL ORDER BY uid"
         )
         return [self._offer_from_row(row) for row in self._conn.execute(sql)]
@@ -300,11 +315,47 @@ class Store:
             chunk = uids[start : start + 500]
             marks = ",".join("?" * len(chunk))
             sql = (
-                f"SELECT {_OFFER_COLUMNS} FROM offers "  # noqa: S608 (marqueurs constants)
+                f"SELECT {_SELECT_COLUMNS} FROM offers "  # noqa: S608 (marqueurs constants)
                 f"WHERE uid IN ({marks}) ORDER BY uid"
             )
             found.extend(self._offer_from_row(r) for r in self._conn.execute(sql, tuple(chunk)))
         return found
+
+    # --- descriptions complètes fournies (spec radar 1.8, section 6 bis) ---------------------
+
+    def pending_uids(self) -> list[str]:
+        """``uid`` des offres non filtrées et non notifiées."""
+        rows = self._conn.execute(
+            "SELECT uid FROM offers WHERE filtered_reason IS NULL AND notified_at IS NULL "
+            "ORDER BY published_at DESC, uid"
+        ).fetchall()
+        return [str(r[0]) for r in rows]
+
+    def is_notified(self, uid: str) -> bool:
+        row = self._conn.execute("SELECT notified_at FROM offers WHERE uid = ?", (uid,)).fetchone()
+        return bool(row and row[0])
+
+    def provided_etag(self, uid: str) -> str | None:
+        """ETag de la description fournie déjà chargée, ``None`` si aucune."""
+        row = self._conn.execute(
+            "SELECT description_full_etag FROM offers WHERE uid = ?", (uid,)
+        ).fetchone()
+        return str(row[0]) if row and row[0] else None
+
+    def provided_hash(self, uid: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT description_full_hash FROM offers WHERE uid = ?", (uid,)
+        ).fetchone()
+        return str(row[0]) if row and row[0] else None
+
+    def set_provided_description(
+        self, uid: str, text: str, text_hash: str, etag: str | None, now: datetime
+    ) -> None:
+        self._conn.execute(
+            "UPDATE offers SET description_full = ?, description_full_hash = ?, "
+            "description_full_etag = ?, description_full_loaded_at = ? WHERE uid = ?",
+            (text, text_hash, etag, _iso(now), uid),
+        )
 
     def count_pending(self) -> int:
         row = self._conn.execute(
@@ -361,9 +412,11 @@ class Store:
         )
 
     def add_run_source(self, run_id: str, report: SourceReport) -> None:
+        # INSERT OR REPLACE : `notify` ou `match score` peuvent reprendre la dernière exécution et
+        # y réécrire leur propre ligne.
         self._conn.execute(
-            "INSERT INTO run_sources (run_id, source, fetched, new, duplicates, filtered, errors, "
-            "duration_ms, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO run_sources (run_id, source, fetched, new, duplicates, "
+            "filtered, errors, duration_ms, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 report.source,
@@ -376,6 +429,64 @@ class Store:
                 report.error_message,
             ),
         )
+
+    def last_run_id(self) -> str | None:
+        row = self._conn.execute(
+            "SELECT run_id FROM runs ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def merge_run_source(self, run_id: str, report: SourceReport) -> None:
+        """Ajoute les compteurs de ``report`` à la ligne existante de la même source de la même
+        exécution (créée sinon). Le message d'erreur est celui de la passe la plus récente : un
+        scoring réussi après un échec efface l'échec. Sert aux étapes qui reprennent la dernière
+        exécution (`match score`, `notify`)."""
+        row = self._conn.execute(
+            "SELECT fetched, new, duplicates, filtered, duration_ms FROM run_sources "
+            "WHERE run_id = ? AND source = ?",
+            (run_id, report.source),
+        ).fetchone()
+        if row is not None:
+            report = report.model_copy(
+                update={
+                    "fetched": report.fetched + int(row[0]),
+                    "new": report.new + int(row[1]),
+                    "duplicates": report.duplicates + int(row[2]),
+                    "filtered": report.filtered + int(row[3]),
+                    "duration_ms": report.duration_ms + int(row[4]),
+                }
+            )
+        self.add_run_source(run_id, report)
+
+    def new_offers_of_run(
+        self, run: str, *, include_complete: bool
+    ) -> list[tuple[str, str, str, bool]] | None:
+        """(uid, source, url, description complète ?) des offres nouvelles d'une exécution, non
+        filtrées ; ``run`` : ``last`` ou un identifiant. ``None`` si l'exécution n'existe pas.
+
+        Une offre est nouvelle pour l'exécution si elle a été vue pour la première fois entre son
+        début et sa fin. Sans ``include_complete``, celles qui ont déjà une description complète
+        sont omises.
+        """
+        if run == "last":
+            row = self._conn.execute(
+                "SELECT started_at, finished_at FROM runs ORDER BY started_at DESC LIMIT 1"
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                "SELECT started_at, finished_at FROM runs WHERE run_id = ?", (run,)
+            ).fetchone()
+        if row is None:
+            return None
+        sql = (
+            "SELECT uid, source, url, description_full IS NOT NULL FROM offers "
+            "WHERE filtered_reason IS NULL AND first_seen_at >= ? "
+            "AND (? IS NULL OR first_seen_at <= ?)"
+        )
+        if not include_complete:
+            sql += " AND description_full IS NULL"
+        found = self._conn.execute(sql + " ORDER BY first_seen_at, uid", (row[0], row[1], row[1]))
+        return [(str(r[0]), str(r[1]), str(r[2]), bool(r[3])) for r in found]
 
     def last_success_started_at(self) -> datetime | None:
         row = self._conn.execute(

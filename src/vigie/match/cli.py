@@ -37,7 +37,8 @@ from vigie.match.scoring import ScoreDetails, scoring_key
 from vigie.match.store import EmbeddingStore, LabelStore, ScoreStore
 from vigie.match.text import clean_text, truncate
 from vigie.radar.config import ConfigError, resolve_config
-from vigie.radar.database import open_database
+from vigie.radar.database import description_source, open_database
+from vigie.radar.descriptions import describe, load_provided_descriptions
 from vigie.radar.models import Offer
 from vigie.settings import Settings
 
@@ -131,6 +132,14 @@ MIN_FOR_EVAL = 10  # en dessous, le découpage réglage/mesure n'a pas de sens
 ANSWERS = {"p": "pertinent", "m": "peut-être", "n": "non pertinent"}
 
 
+def _match_enabled(config: Path | None) -> bool:
+    try:
+        cfg = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    return cfg.match is not None and cfg.match.enabled
+
+
 def _match_setup(config: Path | None) -> tuple[MatchConfig, Profile]:
     try:
         cfg = resolve_config(config)
@@ -162,16 +171,39 @@ def score(
             help="N'écrit rien (ni scores ni cache) ; les appels payants ont tout de même lieu.",
         ),
     ] = False,
+    if_enabled: Annotated[
+        bool,
+        typer.Option(
+            "--if-enabled",
+            help="Ne fait rien (code 0) si le module match est absent ou désactivé.",
+        ),
+    ] = False,
 ) -> None:
     """Score les offres non scorées (ou toutes) ; n'affiche que des compteurs."""
+    if if_enabled and not _match_enabled(config):
+        typer.echo("match : désactivé, rien à scorer")
+        return
     match, _profile = _match_setup(config)
     with open_database(db, write=not dry_run) as store:
         target = store.memory_copy() if dry_run else store
-        report = run_match(match, target, run_id=uuid.uuid4().hex, all_offers=all_)
+        # Les lignes de rapport sont rattachées à la dernière exécution de radar (spec match 10).
+        run_id = target.last_run_id() or uuid.uuid4().hex
+        now = datetime.now(UTC)
+        loaded = load_provided_descriptions(target, description_source(), now=now)
+        report = run_match(match, target, run_id=run_id, all_offers=all_)
+        if run_id == target.last_run_id():
+            if loaded is not None:
+                target.merge_run_source(run_id, loaded.as_source_report())
+            target.merge_run_source(run_id, report.as_source_report())
+            for extra_row in (report.embeddings_source_report(), report.llm_source_report()):
+                if extra_row is not None:
+                    target.add_run_source(run_id, extra_row)  # totaux de l'exécution : remplacés
         if dry_run:
             target.close()
         else:
             store.commit()
+    if loaded is not None:
+        typer.echo(describe(loaded))
     typer.echo(describe_match(report))
     if dry_run:
         typer.echo("dry-run : rien n'a été écrit")
@@ -251,7 +283,7 @@ def _show(offer: Offer, position: int, total: int) -> None:
     )
     if where:
         typer.echo(where)
-    typer.echo(truncate(clean_text(offer.description), 400) or "(pas de description)")
+    typer.echo(truncate(clean_text(offer.usage_description), 400) or "(pas de description)")
 
 
 @app.command()

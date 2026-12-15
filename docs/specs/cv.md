@@ -1,7 +1,7 @@
 # Spécification : module `vigie/cv`
 
-> Version 1.12, 14 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
-> Prérequis : `docs/specs/radar.md` (1.7) et `docs/specs/match.md` (1.7). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
+> Version 1.13, 15 décembre 2026. Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/cv.md`.
+> Prérequis : `docs/specs/radar.md` (1.8) et `docs/specs/match.md` (1.8). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si une bibliothèque ou un modèle ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
@@ -31,7 +31,7 @@ Principes :
 Hors périmètre :
 - Envoi de candidature, remplissage de formulaires, connexion à un site d'emploi (module `agent`, avec validation humaine).
 - Format Word (`.docx`) : piste pour plus tard.
-- Récupération de la description complète de l'offre sur le site d'origine : interdite (section « Exclus » de `radar`).
+- Récupération de la description complète de l'offre sur le site d'origine : interdite (section « Exclus » de `radar`). Une description complète **fournie** par l'utilisateur est en revanche utilisée (section 4).
 
 ## 3. CV de référence
 
@@ -204,8 +204,10 @@ Convention : le mois `1970-01` (dates des emplois et des accomplissements) ou l'
 
 ## 4. Contexte d'une offre
 
+**Description d'usage** (1.13) : avant d'assembler le contexte, `context`, `draft` et `make` chargent la description complète fournie de l'offre si elle existe et n'est pas déjà chargée (spec `radar`, section 6 bis : `GetObject` conditionnel sur `offres/<clé>.md`). Comme l'état S3 est lu sans être réécrit par ces commandes (section 13), le chargement vaut pour l'exécution ; `match score` ou `radar notify` l'enregistrent en base à leur prochain passage. Sans description fournie, l'extrait de la source est utilisé, et le rapport le signale (`description: "extrait"`).
+
 `vigie cv context UID` assemble en JSON tout ce dont la rédaction a besoin, et rien de plus :
-- l'offre (titre, entreprise, lieu, contrat, télétravail, description stockée par `radar`, tronquée à 8 000 caractères), **balisée comme non fiable** (section 7) ; dans la requête au LLM, les chevrons `<` `>` sont remplacés par `‹` `›` ;
+- l'offre (titre, entreprise, lieu, contrat, télétravail, **description d'usage** tronquée à 8 000 caractères, et l'indication `description: "complète"` ou `"extrait"`), **balisée comme non fiable** (section 7) ; dans la requête au LLM, les chevrons `<` `>` sont remplacés par `‹` `›` ;
 - l'évaluation de `match` si elle existe : compétences trouvées, manquantes, points de vigilance, score ;
 - la **langue cible** : `fr` ou `en`, selon `cv.language` ; en mode `auto`, détection simple sur le titre et la description (proportion de mots outils), `fr` en cas de doute ;
 - le **parcours** (`career`) en lecture seule, avec les termes qu'il est permis de mettre en gras ;
@@ -233,7 +235,7 @@ Une **version** = un intitulé (par défaut ou alternatif, section 3) + le résu
   - Réponse observée : `{model, answers: {<question>: {type, noul}}, usage: {input_tokens, output_tokens, cost, …}, id, provider}`. Pour `noul`, la réponse donne la probabilité du oui **sans** champ `confidence` : la confiance est facultative partout. La sortie n'est pas facturée (`upstream_inference_completions_cost: 0`) ; un appel de 335 jetons d'entrée a coûté 0,000014 $.
   - Le `model` renvoyé est une version datée (`typesafe/jev-1.14-20261014` pour `typesafe/jev-1.14`) : il est enregistré dans le cache et le rapport ; si la version renvoyée change, les valeurs en cache ne sont plus réutilisées.
 - **Modèle** : identifiant **épinglé** dans `cv.relevance.model` (par exemple `typesafe/jev-1.14`), jamais l'alias `~typesafe/jev-latest`, pour que les scores soient comparables d'une exécution à l'autre ; jamais écrit dans le code.
-- **Un appel par accomplissement** : `state` = l'offre (titre, entreprise, description tronquée à 8 000 caractères, balisée comme non fiable) et un champ par version (`version_1`…) et par puce (`puce_1`…) ; une question par version et par puce. Un `state` de plus de 30 000 octets de texte est réduit en tronquant la description de l'offre (au-delà d'environ 32 000 octets, Jev passe dans un mode long contexte plus lent et moins précis).
+- **Un appel par accomplissement** : `state` = l'offre (titre, entreprise, description d'usage tronquée à 8 000 caractères, balisée comme non fiable) et un champ par version (`version_1`…) et par puce (`puce_1`…) ; une question par version et par puce. Un `state` de plus de 30 000 octets de texte est réduit en tronquant la description de l'offre (au-delà d'environ 32 000 octets, Jev passe dans un mode long contexte plus lent et moins précis).
 - **Type de question** (`cv.relevance.question`) : 
   - `noul` (défaut) : question oui ou non ; la pertinence est la **probabilité du oui**. Version : « La mission `version_N` démontre-t-elle une compétence ou une expérience demandée par `offre` ? », avec les critères *oui* : « la mission prouve au moins une exigence importante de l'offre (technologie, domaine, responsabilité) » et *non* : « la mission n'a pas de lien avec les exigences de l'offre, ou un lien seulement général ». Puce : même forme, sur `puce_N`.
   - `score` : niveaux ordonnés (« sans rapport », « lien faible », « utile », « très pertinent », « décisif ») ; la pertinence est la position pondérée par les probabilités, ramenée sur 0 à 1.
@@ -241,7 +243,7 @@ Une **version** = un intitulé (par défaut ou alternatif, section 3) + le résu
 - **Non répondu** : une question absente de `answers`, une réponse `refusal`, un type inattendu ou une valeur hors de 0 à 1 n'est jamais interprété comme un verdict. Elle vaut 0 pour le classement, n'est pas écrite en cache (redemandée à l'exécution suivante) et est comptée à part (rapport, `cv_runs.relevance_unanswered`). Si aucune question d'un CV n'est répondue : panne (code 1). Les épinglés ne sont pas concernés.
 - **Pertinence d'un accomplissement** = la meilleure pertinence parmi ses versions répondues ; l'**intitulé retenu** est celui de cette version (à égalité : l'intitulé par défaut). **Pertinence d'une puce** = sa probabilité (ou position) propre.
 - **Aucun seuil dans le code** : les probabilités diffèrent d'un modèle de décision à l'autre ; seuls des classements et des sommes sont utilisés.
-- **Cache** : table `relevance` (section 14), clé (`uid` de l'offre, `id` de la version ou de la puce, empreinte du texte, modèle, type de question, version des questions). Les probabilités varient légèrement d'une exécution à l'autre : le cache rend le CV reproductible et évite de repayer.
+- **Cache** : table `relevance` (section 14), clé (`uid` de l'offre, **empreinte du texte de l'offre envoyé**, `id` de la version ou de la puce, empreinte du texte, modèle, type de question, version des questions). Une offre complétée par une description fournie est donc réévaluée une fois. Les probabilités varient légèrement d'une exécution à l'autre : le cache rend le CV reproductible et évite de repayer.
 - **Coût** : jetons d'entrée seulement (la sortie est gratuite) ; `usage.cost` enregistré par appel et totalisé dans le rapport et `cv_runs`.
 - **Panne** (Jev indisponible, quota, réponse illisible) : pas de repli silencieux ; `make` s'arrête (code 1) avec un message qui nomme `cv.relevance.provider: embeddings` comme alternative. Le message ne cite jamais l'offre ni la réponse.
 - Aucune explication n'est renvoyée par Jev : le rapport affiche les probabilités, pas de raison.
@@ -526,9 +528,9 @@ Le digest de `radar` ajoute, pour chaque offre listée, son `uid` en petit, pour
 
 ## 14. Stockage
 
-Table `cv_runs` dans la base SQLite existante : `uid`, `cv_hash`, `mode` (`no-llm`, `cli`), `model`, `prompt_version`, `created_at`, `layout`, `achievements`, `lines_free`, `trimmed`, `rejections_first`, `rejections_final`, `tokens_in`, `tokens_out`, et depuis la 1.11 (migration 8) `relevance_provider`, `relevance_model`, `relevance_calls`, `relevance_tokens` (`usage.input_tokens`), `relevance_cost`, `relevance_unanswered`.
+Table `cv_runs` dans la base SQLite existante : `uid`, `cv_hash`, `mode` (`no-llm`, `cli`), `model`, `prompt_version`, `created_at`, `layout`, `achievements`, `lines_free`, `trimmed`, `rejections_first`, `rejections_final`, `tokens_in`, `tokens_out`, et depuis la 1.11 (migration 8) `relevance_provider`, `relevance_model`, `relevance_calls`, `relevance_tokens` (`usage.input_tokens`), `relevance_cost`, `relevance_unanswered`, et depuis la 1.13 (migration 9) `offer_description` (`complète` ou `extrait`).
 
-Table `relevance` (1.11, migration 8) : `uid` (offre), `item` (`id` de la version ou de la puce), `text_hash`, `model` (version datée renvoyée par l'API), `question` (`noul` ou `score`), `questions_version`, `value` (probabilité du oui ou position ramenée sur 0 à 1), `confidence` (facultative, absente pour `noul`), `created_at`. Aucune ligne pour une question non répondue. Clé : (`uid`, `item`, `text_hash`, `model`, `question`, `questions_version`). Aucun texte stocké. Comme `cv_runs`, elle n'est conservée dans `vigie-run` que si l'état est réécrit (#80) : sans cela, le cache ne vaut que pour une exécution. **Aucun texte généré n'est stocké en base** ; les documents restent dans le dossier de sortie. Migration 7 de `radar.db`. `cv make` lit l'état S3 sans le réécrire (section 13) : dans `vigie-run`, la ligne `cv_runs` n'est donc pas conservée ; la table ne garde l'historique qu'avec une base locale (#80).
+Table `relevance` (1.11, migration 8) : `uid` (offre), `item` (`id` de la version ou de la puce), `text_hash`, `model` (version datée renvoyée par l'API), `question` (`noul` ou `score`), `questions_version`, `value` (probabilité du oui ou position ramenée sur 0 à 1), `confidence` (facultative, absente pour `noul`), `created_at`. Aucune ligne pour une question non répondue. Clé : (`uid`, `offer_hash`, `item`, `text_hash`, `model`, `question`, `questions_version`) ; la colonne `offer_hash` (empreinte du texte de l'offre envoyé à Jev) est ajoutée par la migration 9, qui recrée la table (c'est un cache : rien n'est perdu d'essentiel). Aucun texte stocké. Comme `cv_runs`, elle n'est conservée dans `vigie-run` que si l'état est réécrit (#80) : sans cela, le cache ne vaut que pour une exécution. **Aucun texte généré n'est stocké en base** ; les documents restent dans le dossier de sortie. Migration 7 de `radar.db`. `cv make` lit l'état S3 sans le réécrire (section 13) : dans `vigie-run`, la ligne `cv_runs` n'est donc pas conservée ; la table ne garde l'historique qu'avec une base locale (#80).
 
 ## 15. CLI
 
@@ -662,6 +664,7 @@ Une PR par étape, version mineure incrémentée à la fin de C1, C2 et C3.
 
 ## Journal des modifications
 
+- **1.13** (15 décembre 2026) : description d'usage de l'offre (description complète fournie si elle existe, spec `radar` 1.8, section 6 bis), chargée par `context`, `draft` et `make` ; indiquée dans le contexte, le rapport et `cv_runs.offer_description` ; empreinte du texte de l'offre dans la clé du cache de pertinence (migration 9).
 - **1.12** (14 décembre 2026) : client d'un accomplissement facultatif et non lié à la description de l'emploi, contrôlé au rendu ; API Decisions vérifiée par un appel réel (`data_collection: "deny"` accepté, respect non démontrable ; pas de `confidence` pour `noul` ; version datée du modèle enregistrée) ; règle des questions non répondues ; colonne `relevance_unanswered`.
 - **1.11** (11 décembre 2026) : **le code choisit la page 2, le LLM rédige seulement la page 1 et la lettre.** Pertinence de chaque version d'accomplissement (un intitulé + résumé + puces) et de chaque puce par le modèle de décision Jev (API Decisions d'OpenRouter, question `noul` par défaut, `score` en option, identifiant épinglé, cache, aucun seuil dans le code) ; méthode par embeddings gardée en option et en variante d'évaluation. Sélection exacte (sac à dos) de la page 2, puces par pertinence, remplissage ; intitulé retenu = celui de la meilleure version. LLM sans choix ni condensation de la page 2 (prompt `cv_v6.md`, `max_tokens` 4000). `cv.yaml` source unique du parcours, schéma dans le module commun `vigie.career`, `profile.yaml` réduit aux attentes (#76). Évaluation sur une vérité de terrain écrite à la main (`expected`), mesure de saturation de Noul. Tables `relevance` et colonnes de `cv_runs` (migration 8). `cv.weights` devient `cv.relevance.weights`. Correction : le prompt de la 1.10 s'appelle `cv_v5.md`.
 - **1.10** (10 décembre 2026) : intitulés multiples par accomplissement : `title_en` facultatif, `alt_titles` (`id`, `text`, `text_en`), choisis par `id` par le LLM selon l'offre, jamais écrits ; mesure de la ligne de titre par intitulé ; contrôle « Intitulés » ; échec fermé vers l'intitulé par défaut ; prompt `cv_v4.md`, avec une consigne de remplissage de la page 2 (3 lignes libres au plus, consigne et non contrôle).

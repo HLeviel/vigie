@@ -1,7 +1,7 @@
 # Spécification : module `vigie/match`
 
-> Version 1.7, 14 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
-> Prérequis : `docs/specs/radar.md` (1.7) et, pour `cv.yaml`, `docs/specs/cv.md` (1.12). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
+> Version 1.8, 15 décembre 2026 (voir le journal des modifications). Document destiné à l'implémentation par Claude Code. Emplacement : `docs/specs/match.md`.
+> Prérequis : `docs/specs/radar.md` (1.8) et, pour `cv.yaml`, `docs/specs/cv.md` (1.12). Les règles transverses de `radar` s'appliquent ici sauf mention contraire : secrets (section 7), confidentialité, fixtures fictives, décisions hors spec (section 18).
 > En cas d'ambiguïté, ou si un modèle ou une API ne se comporte pas comme décrit, **s'arrêter et poser la question** plutôt que deviner.
 
 ## 1. Objectif
@@ -81,7 +81,7 @@ Appliqué aux offres non filtrées par `radar`. Chaque règle donne soit une exc
 Raisons stockées sous forme de codes : `pref:contract`, `pref:remote`, `pref:salary`, `pref:avoid:<compétence>`.
 
 ### Étage 1 : score hybride
-- **Texte de l'offre** pour les embeddings : `titre + entreprise + description`, nettoyé (caractères invisibles retirés, espaces normalisés), tronqué à la limite du modèle. La longueur de la description est conservée comme indicateur de **confiance**.
+- **Texte de l'offre** pour les embeddings : `titre + entreprise + description d'usage` (la description complète fournie si elle existe, sinon l'extrait de la source : spec `radar`, section 6 bis), nettoyé (caractères invisibles retirés, espaces normalisés), tronqué à la limite du modèle. La longueur de la description d'usage est conservée comme indicateur de **confiance** : une offre complétée sort donc de la confiance `faible`.
 - **Troncature** : chaque fournisseur déclare la limite de son modèle en jetons (`Embedder.max_tokens`, section 5) ; les textes de l'offre et du profil sont tronqués à `max_tokens × 4` caractères (estimation de 4 caractères par jeton, non vérifiée : #87). Aucune limite implicite : la limite est toujours celle de l'embedder utilisé, y compris pour chaque modèle comparé par l'évaluation.
 - **Textes du profil** (tirés de `cv.yaml` et de `profile.yaml`), chacun avec son embedding :
   - l'accroche : les phrases de `summary` de `cv.yaml`, réunies en un texte ;
@@ -240,7 +240,7 @@ Recherche par similarité : calcul en mémoire (NumPy) sur les offres de l'exéc
 
 ## 8. Intégration avec `radar`
 
-- `vigie radar run` : quand `match.enabled` est vrai, l'étape de scoring s'insère **entre la collecte et le digest**. Elle ne s'applique qu'aux offres nouvelles, non filtrées, non notifiées.
+- `vigie radar run` : quand `match.enabled` est vrai, l'étape de scoring s'insère **entre la collecte et le digest**, après le chargement des descriptions fournies. Avec les commandes séparées de `radar` (`collect`, `notify`), c'est `vigie match score` qui fait cette étape. Elle ne s'applique qu'aux offres nouvelles, non filtrées, non notifiées.
 - Une panne de `match` (fournisseur indisponible, quota, profil invalide) **ne bloque pas le digest** : les offres sont envoyées sans score, triées par date comme aujourd'hui, avec une mention dans le pied du digest. Nouveau code de sortie `6` = scoring en échec, priorité 5 > 4 > 6 > 3 > 2. Le statut du run n'est pas modifié.
 - **Tout ou rien** : les scores hybrides ne sont écrits qu'après obtention de tous les embeddings ; les offres exclues par les préférences ne sont pas plongées. Si une offre à lister n'a pas de score valide, **tout** le digest repasse en ordre par date, avec la mention.
 - `--dry-run` exécute aussi le scoring et l'étage LLM, sur la copie en mémoire : les appels payants ont lieu (#81).
@@ -325,6 +325,7 @@ vigie match eval    [--config PATH] [--db PATH] [--output PATH] [--llm/--no-llm]
 vigie match check   [--config PATH]                                    # profil, modèle, secrets, sans appel réseau
 ```
 - `explain`, `label` et le CSV exporté contiennent des offres réelles : à n'utiliser qu'en local ou dans le dépôt privé, jamais dans le dépôt public.
+- `score` charge d'abord les descriptions fournies des offres en attente (spec `radar`, section 6 bis) ; une description nouvelle ou modifiée a déjà effacé les scores de l'offre, qui est donc rescorée. Ses lignes de rapport sont rattachées à la dernière exécution de `radar`.
 - `score` est appelé automatiquement par `radar run` (section 8) ; la commande sert au recalcul, par exemple après un changement de profil. Sans option : offres en attente (non filtrées, non notifiées) sans score pour la clé courante ; `--all` : toutes les offres non filtrées, scores recalculés (embeddings en cache non repayés, étage LLM compris). `--dry-run` travaille sur une copie en mémoire : rien n'est écrit, ni scores ni cache, mais les appels payants ont lieu (#81). Sortie : compteurs seulement ; code 6 si l'étage hybride ou LLM échoue.
 - `explain` affiche l'offre, le détail du score hybride et, s'il existe, l'évaluation LLM.
 - `eval --no-llm` ignore les variantes `hybrid+llm` ; sans clé OpenRouter, elles sont ignorées avec un message.
@@ -408,6 +409,7 @@ Livrer par petites PR, une étape par PR, chacune avec ses tests ; décisions ho
 
 ## Journal des modifications
 
+- **1.8 (15/12/2026)** : texte de l'offre fondé sur la description d'usage (description complète fournie si elle existe) ; `match score` charge les descriptions fournies et rattache son rapport à la dernière exécution ; une description modifiée fait rescorer l'offre.
 - **1.7 (14/12/2026)** : propriétaires des embeddings du profil préfixés par type (`summary`, `role:<n>`, `version:<id>`) (#104).
 - **1.6 (11/12/2026)** : `cv.yaml` devient la source unique du parcours (#76) : `profile.yaml` ne garde que les attentes (rôles visés, compétences, préférences), `match` lit l'accroche et les missions de `cv.yaml` par le module commun `vigie.career`. Une version par intitulé de mission (intitulés alternatifs de la spec `cv` 1.10), meilleure version par mission avant la moyenne des `k` meilleures. `profile_hash` couvre aussi `cv_hash`. Explication par `id` de mission et de version. Profil envoyé au juge sans entreprises, clients ni dates.
 - **1.5 (10/12/2026)** : mise à jour sur le code existant (0.8.10), sans changement de comportement voulu. Report des décisions des PR #25 à #37 et #90 : table de synonymes et contrôles du profil ; chemins relatifs au dossier courant ; troncature par la limite déclarée de chaque fournisseur (`Embedder.max_tokens`, 4 caractères par jeton : #86, #87) ; normalisation sémantique et poids provisoires (#82) ; règles des pénalités et du score lexical ; clé du score hybride ; cache des embeddings ; embeddings OpenRouter (`input_type`, sans `require_parameters`, dimensions 1 à 8192) ; étage LLM (filtre avant tri, réponses tronquées, budget de jetons `max_total_tokens_per_run`, panne = code 6, refus de paramètres : #77, chevrons neutralisés, profil sans entreprises ni dates) ; tables `llm_calls` et `embedding_calls`, clés des tables (#71) ; étiquettes indépendantes de la version du profil, `--import` répétable, import en code 0 malgré les erreurs, minimum de 10 étiquettes ; offres sous le seuil marquées notifiées ; `--dry-run` payant (#81) ; méthode de réglage et métriques de l'évaluation ; `score` et `explain`.
