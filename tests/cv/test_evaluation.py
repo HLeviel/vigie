@@ -118,7 +118,7 @@ def test_the_no_llm_variant_is_clean_on_the_twelve_offers(
     cv: CvSource, cases: list[EvalCase], config: CvConfig, prepared: dict[str, Any]
 ) -> None:
     results = run_variant(
-        variants([])[0], cases, prepared, cv=cv, cv_cfg=config, api=None, cache=None
+        Variant("no-llm", None), cases, prepared, cv=cv, cv_cfg=config, api=None, cache=None
     )
     variant = VariantResult("no-llm", results)
     assert len(variant.done) == 12 and not variant.failures and not variant.blocking
@@ -130,12 +130,26 @@ def test_the_no_llm_variant_is_clean_on_the_twelve_offers(
     assert [r.layout for r in results if r.key_expected] == ["key_first"] * 3
 
 
-def test_variants_are_no_llm_then_one_per_model() -> None:
-    assert variants(["a/b", "c/d"]) == [
-        Variant("no-llm", None),
-        Variant("cli:a/b", "a/b"),
-        Variant("cli:c/d", "c/d"),
+def test_variants_are_selections_then_no_llm_then_one_per_model() -> None:
+    cfg = CvConfig(
+        relevance={"provider": "embeddings"},
+        evaluation={
+            "models": ["a/b", "c/d"],
+            "relevance": [
+                {"provider": "embeddings"},  # doublon de cv.relevance : une seule variante
+                {"provider": "jev", "model": "typesafe/jev-1.14", "question": "score"},
+            ],
+        },
+    )
+    found = variants(cfg)
+    assert [v.label for v in found] == [
+        "select:embeddings",
+        "select:jev:score:typesafe/jev-1.14",
+        "no-llm",
+        "cli:a/b",
+        "cli:c/d",
     ]
+    assert found[1].relevance is not None and found[1].model is None and found[3].model == "a/b"
 
 
 # --- variantes LLM (OpenRouter simulé) ------------------------------------------------------------
@@ -267,7 +281,7 @@ def test_a_typst_failure_is_an_error_too(
 
     monkeypatch.setattr(runner, "render_draft", broken)
     (result,) = run_variant(
-        variants([])[0], cases[:1], prepared, cv=cv, cv_cfg=config, api=None, cache=None
+        Variant("no-llm", None), cases[:1], prepared, cv=cv, cv_cfg=config, api=None, cache=None
     )
     assert result.error == "RenderError"
 
@@ -413,9 +427,9 @@ def test_eval_without_models_writes_the_no_llm_report(
     target = tmp_path / "sortie" / "cv.md"
     result = run_eval(env, "--output", str(target))
     assert result.exit_code == 0, result.output
-    assert "1 variante(s), 12 offre(s), 0 variante(s) avec un critère bloquant" in result.output
+    assert "2 variante(s), 12 offre(s), 0 variante(s) avec un critère bloquant" in result.output
     text = target.read_text(encoding="utf-8")
-    assert "| Métrique | no-llm |" in text and "Variantes non exécutées" in text
+    assert "| Métrique | select:embeddings | no-llm |" in text and "Variantes non exécutées" in text
     assert "Section clé de la sélection de base : 3 sur 3 cas construits, 0 sur 9" in text
     for private in ("Lumen Data", "Ignore toutes les règles", "Acme"):
         assert private not in text and private not in result.output
@@ -464,9 +478,9 @@ def test_models_need_the_key_and_a_single_model_is_flagged(
     accepted = run_eval(env, "--output", str(tmp_path / "r.md"))
     assert accepted.exit_code == 0, accepted.output
     assert "au moins deux modèles" in accepted.output
-    assert "2 variante(s), 12 offre(s)" in accepted.output
+    assert "3 variante(s), 12 offre(s)" in accepted.output
     text = (tmp_path / "r.md").read_text(encoding="utf-8")
-    assert f"| Métrique | no-llm | cli:{MODEL} |" in text and KEY not in text
+    assert f"| Métrique | select:embeddings | no-llm | cli:{MODEL} |" in text and KEY not in text
 
 
 @respx.mock
@@ -514,3 +528,125 @@ def test_eval_fails_cleanly_when_the_report_cannot_be_written(
     env = eval_env(tmp_path, monkeypatch)
     result = run_eval(env, "--output", str(tmp_path))  # un dossier
     assert result.exit_code == 1 and "Écriture impossible" in result.output
+
+
+# --- vérité de terrain et métriques de sélection (spec 12) ---------------------------------
+
+
+def test_the_ground_truth_is_written_for_every_offer_and_points_to_real_ids(
+    cv: CvSource, cases: list[EvalCase]
+) -> None:
+    ids = {a.id for a in cv.achievements}
+    titles = {t.id: a.id for a in cv.achievements for t in a.alt_titles}
+    for case in cases:
+        assert 3 <= len(case.expected) <= 6 and set(case.expected) <= ids
+        assert len(set(case.expected)) == len(case.expected)
+        for achievement, title in case.expected_titles:
+            assert achievement in case.expected and titles[title] == achievement
+    assert any(case.expected_titles for case in cases)
+    text = (Path(__file__).parents[2] / "src/vigie/cv/evaluation/data/offers.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert text.count("justification:") == len(cases)  # une ligne de justification par offre
+
+
+def test_recall_precision_and_titles_are_counted_on_the_rendered_page_two(
+    cv: CvSource, cases: list[EvalCase], config: CvConfig, prepared: dict[str, Any]
+) -> None:
+    results = run_variant(
+        Variant("no-llm", None), cases, prepared, cv=cv, cv_cfg=config, api=None, cache=None
+    )
+    for case, result in zip(cases, results, strict=True):
+        assert result.expected == len(case.expected)
+        assert result.expected_hit == len(set(case.expected) & set(result.achievements))
+        assert result.noul is False and result.saturated == 0 and result.relevance_calls == 0
+    variant = VariantResult("select:embeddings", results)
+    table = render_report(
+        [variant], day=date(2026, 12, 14), relevance="x", template="1", prompt="p", not_run=[]
+    )
+    assert "Rappel des accomplissements attendus" in table
+    assert "Précision des accomplissements attendus" in table
+    assert "Rappel au rang k" in table
+    assert "Intitulés attendus retenus" in table
+    assert "Saturation de Noul" in table and "non applicable" in table
+    hit = sum(r.expected_hit for r in results)
+    assert f"{100 * hit / sum(r.expected for r in results):.0f} %" in table
+
+
+def test_noul_saturation_is_counted_only_for_jev_noul() -> None:
+    from vigie.cv.evaluation.metrics import SATURATED
+
+    assert SATURATED == 0.95
+    noul = CaseResult(
+        "a", "aligned", False, "chronological", achievements=("x", "y"), saturated=1, noul=True
+    )
+    other = CaseResult("b", "aligned", False, "chronological", achievements=("x", "y"))
+    table = render_report(
+        [VariantResult("v", [noul, other])],
+        day=date(2026, 12, 14),
+        relevance="x",
+        template="1",
+        prompt="p",
+        not_run=[],
+    )
+    assert "| 50 % |" in table  # 1 retenu saturé sur 2, seule l'offre en Noul compte
+
+
+def test_evaluation_config_refuses_duplicates_and_a_jev_without_model() -> None:
+    with pytest.raises(ValidationError):
+        CvEvaluationConfig(relevance=[{"provider": "embeddings"}, {"provider": "embeddings"}])
+    with pytest.raises(ValidationError):
+        CvEvaluationConfig(relevance=[{"provider": "jev"}])
+    ok = CvEvaluationConfig(relevance=[{"provider": "jev", "model": "typesafe/jev-1.14"}])
+    assert ok.relevance[0].select_label == "select:jev:noul:typesafe/jev-1.14"
+
+
+# --- commande : variantes Jev, progression, rapport après chaque variante ---------------------
+
+
+@respx.mock
+def test_eval_compares_jev_variants_prints_progress_and_writes_after_each_variant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json as _json
+
+    from tests.cv.test_relevance import answers_for
+    from vigie.llm.openrouter import DECISIONS_URL
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    env = prepare_environment(
+        tmp_path,
+        monkeypatch,
+        jev="typesafe/jev-1.14",
+        relevance_extra="    question: noul\n",
+        cv_extra=(
+            "  evaluation:\\n"[:0] + "  evaluation:\n    relevance:\n"
+            "      - { provider: jev, model: typesafe/jev-1.14, question: score }\n"
+            "      - { provider: embeddings }\n"
+            "  letter: { enabled: false }\n"
+        ),
+    )
+    respx.post(DECISIONS_URL).mock(
+        side_effect=lambda request: answers_for(_json.loads(request.content))
+    )
+    written_after: list[int] = []
+    real = cv_cli._write_report
+
+    def spy(target: Path, text: str) -> None:
+        written_after.append(text.count("\n## Variante "))
+        real(target, text)
+
+    monkeypatch.setattr(cv_cli, "_write_report", spy)
+    result = run_eval(env, "--output", str(tmp_path / "r.md"))
+    assert result.exit_code == 0, result.output
+    assert written_after == [1, 2, 3, 4, 4]  # après chaque variante, puis le rapport final
+    for label in (
+        "select:jev:noul:typesafe/jev-1.14",
+        "select:jev:score:typesafe/jev-1.14",
+        "select:embeddings",
+        "no-llm",
+    ):
+        assert f"{label} : offre 12/12" in result.output
+    report = (tmp_path / "r.md").read_text(encoding="utf-8")
+    assert "Saturation de Noul" in report and "Appels de pertinence par CV" in report
+    assert KEY not in report and KEY not in result.output

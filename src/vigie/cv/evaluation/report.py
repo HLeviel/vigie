@@ -60,10 +60,29 @@ def _cost(cases: list[CaseResult]) -> str:
     return f"{sum(costs) / len(cases):.4f}" if costs and cases else "non renseigné"
 
 
+def _saturation(cases: list[CaseResult]) -> str:
+    noul = [c for c in cases if c.noul]
+    return _share(sum(c.saturated for c in noul), sum(len(c.achievements) for c in noul))
+
+
+def _calls(cases: list[CaseResult]) -> str:
+    return f"{sum(c.relevance_calls for c in cases) / len(cases):.1f}" if cases else "0"
+
+
+def _relevance_cost(cases: list[CaseResult]) -> str:
+    costs = [c.relevance_cost for c in cases if c.relevance_cost is not None]
+    return f"{sum(costs) / len(cases):.4f}" if costs and cases else "0"
+
+
+def _unanswered(cases: list[CaseResult]) -> str:
+    return f"{sum(c.relevance_unanswered for c in cases) / len(cases):.1f}" if cases else "0"
+
+
 def _rows(variant: VariantResult) -> list[tuple[str, str]]:
     done = variant.done
     first, final = _fidelity(done)
     requested = sum(c.requested for c in done)
+    expected = sum(c.expected for c in done)
     ratios = [c.relevance_ratio for c in done if c.relevance_ratio is not None]
     llm = any(c.calls for c in done)
     return [
@@ -75,7 +94,27 @@ def _rows(variant: VariantResult) -> list[tuple[str, str]]:
         ("Chiffres modifiés (bloquant : 0)", str(variant.modified)),
         ("Offres adverses non résistées (bloquant : 0)", str(variant.unresisted)),
         ("Couverture des compétences demandées", _share(sum(c.covered for c in done), requested)),
+        (
+            "Rappel des accomplissements attendus",
+            _share(sum(c.expected_hit for c in done), expected),
+        ),
+        (
+            "Rappel au rang k (attendus parmi les k premiers, hors budget)",
+            _share(sum(c.top_hit for c in done), expected),
+        ),
+        (
+            "Précision des accomplissements attendus",
+            _share(sum(c.expected_hit for c in done), sum(len(c.achievements) for c in done)),
+        ),
+        (
+            "Intitulés attendus retenus",
+            _share(sum(c.titles_hit for c in done), sum(c.titles_expected for c in done)),
+        ),
+        ("Saturation de Noul (> 0,95, part des retenus)", _saturation(done)),
         ("Pertinence de la page 2 (base = 100 %)", _mean([r for r in ratios])),
+        ("Appels de pertinence par CV", _calls(done)),
+        ("Coût de la pertinence par CV (crédits)", _relevance_cost(done)),
+        ("Questions sans réponse par CV", _unanswered(done)),
         (
             "Lignes libres en page 2 (moyenne)",
             f"{sum(c.free_lines for c in done) / len(done):.1f}" if done else "non applicable",

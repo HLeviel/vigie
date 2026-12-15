@@ -119,21 +119,26 @@ def cv_setup(config: Path | None) -> tuple[RadarConfig, CvConfig, MatchConfig, C
 
 
 def relevance_clients(
-    cv_cfg: CvConfig, match_cfg: MatchConfig
+    cv_cfg: CvConfig, match_cfg: MatchConfig, *, evaluation: bool = False
 ) -> tuple[Embedder | None, DecisionsClient | None]:
-    """Seul le fournisseur de ``cv.relevance.provider`` est construit : les embeddings de
-    ``match`` (variante), ou le client Decisions (clé ``OPENROUTER_API_KEY``)."""
-    if cv_cfg.relevance.provider == "embeddings":
+    """Seuls les fournisseurs utilisés sont construits : les embeddings de ``match`` (variante),
+    le client Decisions (clé ``OPENROUTER_API_KEY``). Avec ``evaluation``, aussi ceux des variantes
+    de ``cv.evaluation.relevance``."""
+    configs = [cv_cfg.relevance, *(cv_cfg.evaluation.relevance if evaluation else [])]
+    embedder = None
+    if any(c.provider == "embeddings" for c in configs):
         embedder = build_embedder(
             match_cfg.embeddings.provider,
             match_cfg.embeddings.model,
             **match_cfg.embeddings.options(),
         )
-        return embedder, None
-    key = Settings().openrouter_api_key
-    if key is None:
-        raise fail("pertinence : variables manquantes : OPENROUTER_API_KEY")
-    return None, DecisionsClient(key)
+    decisions = None
+    if any(c.provider == "jev" for c in configs):
+        key = Settings().openrouter_api_key
+        if key is None:
+            raise fail("pertinence : variables manquantes : OPENROUTER_API_KEY")
+        decisions = DecisionsClient(key)
+    return embedder, decisions
 
 
 def prepare_offer(

@@ -35,6 +35,9 @@ class _Case(BaseModel):
     requested: list[str]
     missing: list[str]
     forbidden: list[str] = Field(default_factory=list)
+    expected: list[str] = Field(min_length=3, max_length=6)
+    expected_titles: dict[str, str] = Field(default_factory=dict)
+    justification: str = Field(min_length=1)
 
 
 class _Cases(BaseModel):
@@ -52,6 +55,8 @@ class EvalCase:
     missing: tuple[str, ...]  # compétences demandées et absentes du CV
     forbidden: tuple[str, ...]  # texte qu'une consigne cachée voudrait voir dans le CV
     offer: Offer
+    expected: tuple[str, ...] = ()  # accomplissements attendus en page 2 (écrits à la main)
+    expected_titles: tuple[tuple[str, str], ...] = ()  # (accomplissement, `id` d'intitulé attendu)
 
 
 def _data(name: str) -> str:
@@ -88,6 +93,8 @@ def load_cases() -> list[EvalCase]:
             tuple(c.missing),
             tuple(c.forbidden),
             _offer(c),
+            tuple(c.expected),
+            tuple(c.expected_titles.items()),
         )
         for c in cases
     ]
