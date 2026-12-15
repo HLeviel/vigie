@@ -85,9 +85,12 @@ uv run vigie radar check --config config/radar.yaml
 uv run vigie radar run --config config/radar.yaml --dry-run
 uv run vigie radar stats
 uv run vigie radar digest --config config/radar.yaml   # écrit digest.html (ou .md), jamais sur la console
+uv run vigie radar collect --config config/radar.yaml  # collecte seule (puis `match score`, `notify`)
+uv run vigie radar notify --config config/radar.yaml   # descriptions fournies, digest, envoi, marquage
+uv run vigie radar export --output offres.jsonl        # offres nouvelles sans description complète
 ```
 
-`check` ne fait aucun appel réseau. `run --dry-run` collecte sans rien écrire. `digest` écrit les nouveautés dans un fichier privé (mode 0600, ignoré par git). `run` envoie aussi le digest par email si les variables SMTP sont définies (`--no-email` pour l'éviter), et synchronise l'état avec S3 si `VIGIE_STATE_BUCKET` l'est.
+`check` ne fait aucun appel réseau. `run --dry-run` collecte sans rien écrire. `digest` écrit les nouveautés dans un fichier privé (mode 0600, ignoré par git). `run` envoie aussi le digest par email si les variables SMTP sont définies (`--no-email` pour l'éviter), et synchronise l'état avec S3 si `VIGIE_STATE_BUCKET` l'est. `run` équivaut à `collect`, chargement des descriptions fournies, scoring (`match`) et `notify`, dans un seul processus. Une **description complète fournie** (`offres/<clé>.md`, déposée par l'utilisateur dans le stockage privé ou, en local, dans le dossier de `--descriptions`) remplace l'extrait de la source dans `match` et `cv` ; le digest indique la clé du fichier à créer. Vigie ne va jamais chercher la page d'origine d'une offre.
 
 ## Exécution planifiée : code public, exécution privée
 
