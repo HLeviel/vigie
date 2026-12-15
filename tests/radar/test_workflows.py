@@ -343,7 +343,7 @@ def test_readme_explains_how_to_find_the_real_subject_claim() -> None:
     assert "print(json.load" not in snippet
 
 
-def test_aws_permissions_are_limited_to_the_state_object() -> None:
+def test_aws_permissions_are_limited_to_the_state_object_and_the_provided_descriptions() -> None:
     policy = next(b for b in aws_doc_blocks() if "Principal" not in b["Statement"][0])
     actions = {
         a
@@ -352,10 +352,12 @@ def test_aws_permissions_are_limited_to_the_state_object() -> None:
     }
     assert actions == {"s3:GetObject", "s3:PutObject", "s3:ListBucket"}
     assert [s["Resource"] for s in policy["Statement"]] == [
-        "arn:aws:s3:::<BUCKET>/radar.db",
+        ["arn:aws:s3:::<BUCKET>/radar.db", "arn:aws:s3:::<BUCKET>/offres/*"],
         "arn:aws:s3:::<BUCKET>",
     ]
-    assert policy["Statement"][1]["Condition"] == {"StringEquals": {"s3:prefix": "radar.db"}}
+    assert policy["Statement"][1]["Condition"] == {
+        "StringLike": {"s3:prefix": ["radar.db", "offres/*"]}
+    }
     assert all(s["Effect"] == "Allow" for s in policy["Statement"])
 
 
@@ -368,7 +370,12 @@ def test_readme_restricts_the_environment_to_main() -> None:
 # --- workflows d'annotation et d'évaluation du modèle (module match) ---
 
 ANNOTATION = ("match-label-export.yml", "match-label-import.yml", "match-eval.yml")
-SHARED = (*ANNOTATION, "cv-make.yml", "cv-eval.yml")  # mêmes garde-fous que radar.yml
+SHARED = (
+    *ANNOTATION,
+    "cv-make.yml",
+    "cv-eval.yml",
+    "offres-sync.yml",
+)  # mêmes garde-fous que radar.yml
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}( # v[0-9.]+)?$")
 
 
@@ -723,3 +730,38 @@ def test_cleanup_workflow_ignores_drafts_and_prereleases_and_cannot_overlap() ->
     assert workflow["concurrency"] == {"group": "cleanup-releases", "cancel-in-progress": False}
     job = workflow["jobs"]["cleanup-releases"]
     assert isinstance(job["timeout-minutes"], int) and 0 < job["timeout-minutes"] <= 10
+
+
+# --- offres-sync.yml : descriptions complètes fournies (spec radar 1.8, section 14) ---
+
+
+def test_offres_sync_triggers_on_pushed_description_files_or_by_hand() -> None:
+    workflow = annotation_workflow("offres-sync.yml")
+    assert set(triggers(workflow)) == {"push", "workflow_dispatch"}
+    assert triggers(workflow)["push"] == {"branches": ["main"], "paths": ["offres/*.md"]}
+    assert triggers(workflow)["workflow_dispatch"] is None  # aucune entrée : rien d'interpolé
+
+
+def test_offres_sync_copies_with_sse_and_never_prints_a_file_name_or_interpolates_one() -> None:
+    workflow = annotation_workflow("offres-sync.yml")
+    [job] = workflow["jobs"].values()
+    [copy] = [s for s in job["steps"] if "aws s3 cp" in s.get("run", "")]
+    assert "--sse AES256" in copy["run"] and "--only-show-errors" in copy["run"]
+    assert "${VIGIE_STATE_BUCKET}" in copy["run"] and "--delete" not in copy["run"]
+    assert copy["env"] == {"VIGIE_STATE_BUCKET": "${{ secrets.VIGIE_STATE_BUCKET }}"}
+    for command in annotation_runs("offres-sync.yml"):  # ni expression, ni contexte GitHub
+        assert "${{" not in command and "github.event" not in command
+    text = (MODEL_WORKFLOWS / "offres-sync.yml").read_text()
+    assert "upload-artifact" not in text and "git diff" not in text
+
+
+def test_offres_sync_rescores_only_when_match_is_enabled_and_secrets_stay_in_two_steps() -> None:
+    workflow = annotation_workflow("offres-sync.yml")
+    [job] = workflow["jobs"].values()
+    exposed = [s for s in job["steps"] if "secrets." in json.dumps(s)]
+    assert len(exposed) == 2  # la copie S3 et `vigie match score`
+    [score] = [s for s in exposed if "vigie match score" in s["run"]]
+    assert "--if-enabled" in score["run"] and "--config config/radar.yaml" in score["run"]
+    assert set(score["env"]) == {"VIGIE_STATE_BUCKET", "OPENROUTER_API_KEY"}
+    # `offres-sync.yml` est copié avec les autres workflows du modèle
+    assert (MODEL_WORKFLOWS / "offres-sync.yml").is_file()

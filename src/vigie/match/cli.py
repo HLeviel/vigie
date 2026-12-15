@@ -131,6 +131,14 @@ MIN_FOR_EVAL = 10  # en dessous, le découpage réglage/mesure n'a pas de sens
 ANSWERS = {"p": "pertinent", "m": "peut-être", "n": "non pertinent"}
 
 
+def _match_enabled(config: Path | None) -> bool:
+    try:
+        cfg = resolve_config(config)
+    except ConfigError as exc:
+        raise _fail(str(exc)) from None
+    return cfg.match is not None and cfg.match.enabled
+
+
 def _match_setup(config: Path | None) -> tuple[MatchConfig, Profile]:
     try:
         cfg = resolve_config(config)
@@ -162,8 +170,18 @@ def score(
             help="N'écrit rien (ni scores ni cache) ; les appels payants ont tout de même lieu.",
         ),
     ] = False,
+    if_enabled: Annotated[
+        bool,
+        typer.Option(
+            "--if-enabled",
+            help="Ne fait rien (code 0) si le module match est absent ou désactivé.",
+        ),
+    ] = False,
 ) -> None:
     """Score les offres non scorées (ou toutes) ; n'affiche que des compteurs."""
+    if if_enabled and not _match_enabled(config):
+        typer.echo("match : désactivé, rien à scorer")
+        return
     match, _profile = _match_setup(config)
     with open_database(db, write=not dry_run) as store:
         target = store.memory_copy() if dry_run else store
@@ -251,7 +269,7 @@ def _show(offer: Offer, position: int, total: int) -> None:
     )
     if where:
         typer.echo(where)
-    typer.echo(truncate(clean_text(offer.description), 400) or "(pas de description)")
+    typer.echo(truncate(clean_text(offer.usage_description), 400) or "(pas de description)")
 
 
 @app.command()

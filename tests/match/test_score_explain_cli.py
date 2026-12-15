@@ -115,3 +115,30 @@ def test_print_details_of_an_llm_assessment(capsys: pytest.CaptureFixture[str]) 
     assert "recommandation : postuler" in out
     assert "strengths : Python" in out
     assert "score hybride d'origine : 71.5" in out
+
+
+def test_if_enabled_scores_like_the_plain_command_when_match_is_enabled(setup: Setup) -> None:
+    fill_offers(setup)
+    result = invoke(setup, "score", "--if-enabled")
+    assert result.exit_code == 0, result.output
+    assert "à scorer=4 scorées=4" in result.output
+
+
+def test_if_enabled_does_nothing_when_match_is_disabled_or_absent(setup: Setup) -> None:
+    fill_offers(setup)
+    config = setup["config"]
+    text = config.read_text()
+    config.write_text(text.replace("enabled: true", "enabled: false"))
+    off = invoke(setup, "score", "--if-enabled")
+    assert off.exit_code == 0 and "match : désactivé, rien à scorer" in off.output
+    assert score_count(setup) == 0
+    config.write_text(text[: text.index("match:")])  # section absente
+    absent = invoke(setup, "score", "--if-enabled")
+    assert absent.exit_code == 0 and "désactivé" in absent.output
+    # sans l'option, une section absente reste une erreur de configuration
+    assert invoke(setup, "score").exit_code == 1
+
+
+def test_if_enabled_still_reports_an_invalid_configuration(setup: Setup) -> None:
+    setup["config"].write_text("searches: []\nclé_inconnue: 1\n")
+    assert invoke(setup, "score", "--if-enabled").exit_code == 1
