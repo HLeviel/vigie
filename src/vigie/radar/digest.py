@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from vigie.match.scoring import ScoreDetails
 from vigie.match.store import EmbeddingCallStore, LlmCallStore, ScoreStore, ScoringKey
 from vigie.radar.config import DigestConfig
+from vigie.radar.descriptions import DESCRIPTIONS_SOURCE, offer_file_name
 from vigie.radar.models import ContractType, Offer
 from vigie.radar.store import Store
 
@@ -110,6 +111,7 @@ class DigestItem:
     source: str
     url: str
     suspicious: bool
+    full_description: bool = False  # description complète fournie (spec radar 1.8, section 6 bis)
     # Scoring (module match) : absents tant que l'offre n'est pas scorée.
     score: int | None = None
     found_skills: tuple[str, ...] = ()
@@ -130,7 +132,20 @@ class DigestItem:
             source=clean_text(offer.source, 40),
             url=str(offer.url),
             suspicious=offer.suspicious,
+            full_description=offer.has_full_description,
         )
+
+    @property
+    def file_name(self) -> str:
+        """Nom du fichier à créer pour compléter l'offre (caractères sûrs seulement)."""
+        return offer_file_name(self.uid)
+
+    def description_note(self, *, code: bool = False) -> str:
+        """« description complète », ou « extrait seulement · fichier : <clé>.md »."""
+        if self.full_description:
+            return "description complète"
+        name = f"`{self.file_name}`" if code else self.file_name
+        return f"extrait seulement · fichier : {name}"
 
     def with_score(
         self, score: float, details: ScoreDetails, recommendation: str = ""
@@ -196,6 +211,11 @@ class SourceSummary:
             if self.llm_usage is not None:
                 calls, tokens_in, tokens_out = self.llm_usage
                 line += f", appels {calls}, jetons {tokens_in} en entrée et {tokens_out} en sortie"
+        elif self.source == DESCRIPTIONS_SOURCE:  # descriptions fournies : compteurs seulement
+            line = (
+                f"descriptions : vérifiées {self.fetched}, chargées {self.new}, "
+                f"inchangées {self.duplicates}, ignorées {self.filtered}, erreurs {self.errors}"
+            )
         elif self.source == "match":  # ligne du scoring : mêmes colonnes, autre sens
             line = (
                 f"match : à scorer {self.fetched}, scorées {self.new}, "
@@ -275,6 +295,14 @@ class Digest:
         if self.scored:
             text += " Triées par score décroissant."
         return text
+
+    @property
+    def descriptions_line(self) -> str:
+        """Pied : nombre d'offres listées avec une description complète ; vide sans offre."""
+        if not self.items:
+            return ""
+        complete = sum(1 for item in self.items if item.full_description)
+        return f"Descriptions complètes : {complete} sur {len(self.items)} offre(s) listée(s)."
 
     @property
     def run_label(self) -> str:
@@ -449,6 +477,7 @@ def render_markdown(digest: Digest) -> str:
             if item.explanation():
                 lines.append("  " + item.explanation(md_escape))
             lines.append(f"  uid : {md_escape(item.uid)}")  # pour `vigie cv make` (spec cv, 13)
+            lines.append("  " + item.description_note(code=True))
             if item.suspicious:
                 lines.append(
                     "  ⚠ Contenu suspect (instructions ou caractères invisibles) : "
@@ -463,6 +492,8 @@ def render_markdown(digest: Digest) -> str:
         lines += [f"- {line}" for line in digest.run_lines_markdown()]
     else:
         lines.append("Aucune exécution enregistrée.")
+    if digest.descriptions_line:
+        lines += ["", digest.descriptions_line]
     if digest.note:
         lines += ["", f"_{digest.note}_"]
     return "\n".join(lines) + "\n"
@@ -479,6 +510,7 @@ def render_text(digest: Digest) -> str:
                 lines.append("   " + item.explanation())
             lines.append(f"   {item.url}")
             lines.append(f"   uid : {item.uid}")
+            lines.append("   " + item.description_note())
             if item.suspicious:
                 lines.append("   ⚠ Contenu suspect : lire avec prudence.")
             lines.append("")
@@ -486,6 +518,8 @@ def render_text(digest: Digest) -> str:
         lines += ["Aucune nouvelle offre.", ""]
     lines += ["Dernière exécution", digest.run_label or "Aucune exécution enregistrée."]
     lines += [f"- {line.text}" for line in digest.run_lines]
+    if digest.descriptions_line:
+        lines += ["", digest.descriptions_line]
     if digest.note:
         lines += ["", digest.note]
     return "\n".join(lines) + "\n"

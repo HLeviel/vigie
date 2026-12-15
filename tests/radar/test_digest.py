@@ -325,3 +325,59 @@ def test_every_format_shows_the_uid_of_each_offer() -> None:
     html = render_html(digest)
     assert "uid : adzuna:a&lt;b&gt;*c" in html and "<b>" not in html
     assert f"uid : {md_escape(offer.uid)}" in render_markdown(digest)
+
+
+# --- descriptions complètes fournies (spec radar 1.8, section 6 bis) --------------------------
+
+LONG = "Description complète fournie par l'utilisateur. " * 10
+
+
+def provided(store: Store, uid: str) -> None:
+    store.set_provided_description(uid, LONG, "h", None, NOW)
+
+
+def test_every_format_says_whether_the_description_is_complete_and_names_the_file() -> None:
+    store = store_with(
+        make_offer(source_id="a", title="Offre A"),
+        make_offer(source_id="b:c d", title="Offre B"),
+    )
+    provided(store, "adzuna:a")
+    digest = digest_of(store)
+    html = render_html(digest)
+    assert "description complète" in html
+    assert "extrait seulement · fichier : adzuna_b_c-d.md" in html
+    markdown = render_markdown(digest)
+    assert "description complète" in markdown
+    assert "extrait seulement · fichier : `adzuna_b_c-d.md`" in markdown
+    text = render_text(digest)
+    assert "description complète" in text
+    assert "extrait seulement · fichier : adzuna_b_c-d.md" in text
+
+
+def test_footer_counts_listed_offers_with_a_complete_description_in_every_format() -> None:
+    store = store_with(make_offer(source_id="a"), make_offer(source_id="b"))
+    provided(store, "adzuna:a")
+    digest = digest_of(store)
+    line = "Descriptions complètes : 1 sur 2 offre(s) listée(s)."
+    assert digest.descriptions_line == line
+    assert line in render_html(digest) and line in render_markdown(digest)
+    assert line in render_text(digest)
+
+
+def test_no_descriptions_line_without_offers() -> None:
+    assert digest_of(store_with()).descriptions_line == ""
+
+
+def test_the_descriptions_report_row_is_shown_in_the_footer() -> None:
+    store = store_with(make_offer())
+    add_run(store, SourceReport(source="descriptions", fetched=4, new=2, duplicates=1, filtered=1))
+    rendered = render_text(digest_of(store))
+    assert "descriptions : vérifiées 4, chargées 2, inchangées 1, ignorées 1, erreurs 0" in rendered
+
+
+def test_digest_never_shows_the_description_text() -> None:
+    store = store_with(make_offer(source_id="a"))
+    provided(store, "adzuna:a")
+    digest = digest_of(store)
+    for rendered in (render_html(digest), render_markdown(digest), render_text(digest)):
+        assert "fournie par l'utilisateur" not in rendered

@@ -20,6 +20,7 @@
     <div style="color:#57606a;font-size:12px;">{{ item.explanation() }}</div>
     {% endif %}
     <div style="color:#8b949e;font-size:11px;">uid : {{ item.uid }}</div>
+    <div style="color:#8b949e;font-size:11px;">{{ item.description_note() }}</div>
     {% if item.suspicious %}
     <div style="color:#9a3412;font-size:12px;">Contenu suspect (instructions ou caractères invisibles) : lire avec prudence.</div>
     {% endif %}
@@ -40,6 +41,9 @@
 </ul>
 {% else %}
 <p style="margin:0;color:#57606a;font-size:13px;">Aucune exécution enregistrée.</p>
+{% endif %}
+{% if digest.descriptions_line %}
+<p style="margin:12px 0 0 0;color:#57606a;font-size:13px;">{{ digest.descriptions_line }}</p>
 {% endif %}
 {% if digest.note %}
 <p style="margin:12px 0 0 0;color:#9a3412;font-size:13px;">{{ digest.note }}</p>
